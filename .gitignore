@@ -1,6 +1,8 @@
 node_modules/
 build/
 dist/
+dist-browser-check/
+.browser-check-artifacts/
 coverage/
 .DS_Store
 *.log
