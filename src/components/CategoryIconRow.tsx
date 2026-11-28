@@ -256,8 +256,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
 
   return (
     <div id="category-scroll-container" className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-1 w-full max-w-full overflow-hidden scroll-mt-24">
-      <div className="flex items-center justify-between mb-2">
-        <h3 className="text-xs sm:text-sm font-bold text-slate-900 dark:text-slate-100 tracking-tight">
+      <div className="flex items-center justify-between mb-2.5">
+        <h3 className="text-[13px] sm:text-[15px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           Shop by Category
         </h3>
         <button
@@ -265,7 +265,7 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
             onSelectView('marketplace');
             onSelectCategory('All');
           }}
-          className="text-xs text-[#00875A] hover:underline font-bold cursor-pointer shrink-0"
+          className="text-[11px] sm:text-xs text-[#00875A] hover:text-[#00704A] hover:underline font-bold cursor-pointer shrink-0"
         >
           View all items &gt;
         </button>
@@ -279,17 +279,17 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
             <button
               key={idx}
               onClick={item.onClick}
-              className={`flex flex-col items-center justify-center p-2 sm:p-2.5 rounded-2xl transition-all duration-200 group cursor-pointer focus:outline-none border text-center shrink-0 w-[78px] sm:w-[94px] snap-start min-h-[82px] sm:min-h-[96px] ${
+              className={`flex flex-col items-center justify-center p-2 sm:p-2.5 rounded-2xl transition-all duration-200 group cursor-pointer focus:outline-none border text-center shrink-0 w-[84px] sm:w-[102px] snap-start min-h-[92px] sm:min-h-[106px] ${
                 item.isActive
-                  ? 'bg-emerald-50/80 dark:bg-emerald-950/40 border-[#00875A] shadow-xs ring-1 ring-[#00875A]/30'
-                  : 'bg-white dark:bg-[#111D27] border-slate-200/90 dark:border-slate-800 hover:border-slate-300 dark:hover:border-slate-700 hover:shadow-2xs active:scale-[0.98]'
+                  ? 'bg-gradient-to-b from-[#0B3B60] to-[#002541] border-[#0B3B60] text-white shadow-[var(--shadow-card)] dark:from-[#00704A] dark:to-[#00563A] dark:border-[#00875A]'
+                  : 'bg-white dark:bg-[#0F1B26] border-[#E3E9EF] dark:border-[#1C2C3A] hover:-translate-y-0.5 hover:border-[#0B3B60]/50 dark:hover:border-[#38BDF8]/50 hover:shadow-[var(--shadow-card)] active:scale-[0.98]'
               }`}
             >
               {/* Icon Container */}
               <div 
                 className={`w-9 h-9 sm:w-11 sm:h-11 rounded-xl flex items-center justify-center transition-all duration-200 mb-1.5 ${
-                  item.isActive 
-                    ? 'bg-[#00875A] text-white shadow-xs scale-105' 
+                  item.isActive
+                    ? 'bg-white/15 text-[#8df7c1] shadow-inner scale-105'
                     : `${item.bgColor} ${item.textColor} group-hover:scale-105`
                 }`}
               >
@@ -298,9 +298,9 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
 
               {/* Label */}
               <span
-                className={`text-[10px] sm:text-[11px] font-bold leading-tight transition-colors text-center truncate max-w-full block ${
-                  item.isActive 
-                    ? 'text-[#00875A] dark:text-[#8df7c1]' 
+                className={`text-[10.5px] sm:text-[11px] font-extrabold leading-tight transition-colors text-center line-clamp-2 max-w-full block min-h-[26px] ${
+                  item.isActive
+                    ? 'text-white'
                     : 'text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white'
                 }`}
               >
@@ -308,7 +308,7 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
               </span>
 
               {/* Sublabel */}
-              <span className="text-[9px] text-slate-400 dark:text-slate-500 truncate block mt-0.5 max-w-full">
+              <span className={`text-[9px] truncate block mt-0.5 max-w-full ${item.isActive ? 'text-[#d6f5e8]' : 'text-slate-400 dark:text-slate-400'}`}>
                 {item.sublabel}
               </span>
             </button>

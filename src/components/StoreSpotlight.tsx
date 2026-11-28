@@ -58,7 +58,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
         {shown.map((store) => (
           <div
             key={store.id}
-            className="flex items-center gap-3 rounded-lg border border-[#E7ECF0] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] p-3 hover:border-[#0B3B60] dark:hover:border-[#38BDF8] hover:shadow-2xs transition-colors"
+            className="flex items-center gap-3 rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] bg-white dark:bg-[#0F1B26] p-3.5 shadow-[var(--shadow-card)] hover:border-[#0B3B60]/70 dark:hover:border-[#38BDF8]/60 hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-0.5 transition-all duration-200"
           >
             <div className="w-12 h-12 shrink-0 overflow-hidden rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#F8F9FA] dark:bg-[#0E1720]">
               <img
@@ -100,7 +100,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
             <button
               type="button"
               onClick={() => onSelectStore(store)}
-              className="shrink-0 rounded bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 px-2.5 py-1.5 text-[11px] font-bold text-white transition-colors cursor-pointer"
+              className="shrink-0 rounded-full bg-[#0B3B60] hover:bg-[#00875A] dark:bg-sky-600 dark:hover:bg-sky-700 px-3 py-1.5 text-[11px] font-bold text-white transition-colors shadow-sm cursor-pointer"
             >
               Visit
             </button>

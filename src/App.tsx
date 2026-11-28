@@ -43,6 +43,7 @@ import {
   StoresDirectoryView 
 } from './components/StoresDirectoryView';
 import { StoreSpotlight } from './components/StoreSpotlight';
+import { StorefrontCatalogSkeleton, StorefrontEmptyState } from './components/StorefrontEmptyState';
 import { 
   PropertyVehiclesView 
 } from './components/PropertyVehiclesView';
@@ -811,6 +812,26 @@ export default function App() {
     showToast(`Viewing storefront: ${store.name}`);
   };
 
+  /** Clears only the storefront filters, keeping the shopper inside the store. */
+  const handleClearStoreFilters = () => {
+    setSearchQuery('');
+    setSelectedCategory('All');
+    setInStockOnly(false);
+    setSortBy('featured');
+  };
+
+  /** Sends a shopper from an empty storefront to the approved-store directory. */
+  const handleBrowseVerifiedStores = () => {
+    handleClearStoreFilters();
+    setSelectedStoreFilter(null);
+    setActiveView('stores');
+  };
+
+  /** Leaves a storefront for the full marketplace catalog. */
+  const handleContinueShopping = () => {
+    setSelectedStoreFilter(null);
+  };
+
   /** Copies the current storefront URL, including its active filters. */
   const handleCopyStoreLink = async () => {
     if (!selectedStoreFilter || typeof window === 'undefined') return;
@@ -1262,7 +1283,7 @@ export default function App() {
           )}
           {activeUser && intent === 'seller' && (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#E7ECF0] bg-white px-3 py-2 shadow-2xs dark:border-[#1E2E3D] dark:bg-[#111D27]">
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E3E9EF] bg-white px-3.5 py-2.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]">
                 <p className="mr-auto min-w-0 truncate text-[11px] font-semibold text-[#5A6872] dark:text-slate-400">
                   Signed in as <strong className="text-[#1A242D] dark:text-white">{activeUser.name}</strong>
                 </p>
@@ -1312,7 +1333,7 @@ export default function App() {
               operate on this store's own catalog. */}
           {selectedStoreFilter && (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-2">
-              <div className="bg-white dark:bg-[#111D27] border border-[#E7ECF0] dark:border-[#1E2E3D] rounded shadow-2xs p-3">
+              <div className="bg-white dark:bg-[#0F1B26] border border-[#E3E9EF] dark:border-[#1C2C3A] rounded-xl shadow-[var(--shadow-card)] p-3.5">
                 <div className="flex items-start sm:items-center gap-3">
                   <div className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 overflow-hidden rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#F8F9FA] dark:bg-[#0E1720]">
                     <img
@@ -1447,11 +1468,11 @@ export default function App() {
 
           {/* Sectioned Feed matching Screenshot */}
           {isSectionedHome ? (
-            <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-4 space-y-6 sm:space-y-8 overflow-hidden">
+            <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-5 space-y-8 sm:space-y-10 overflow-hidden">
               {/* SECTION 1: Top Picks */}
               <section className="w-full">
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
+                  <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
                     Top Picks & Best Sellers
                   </h2>
                   <button
@@ -1490,7 +1511,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Sparkles className="w-4 h-4 text-[#D84315] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Fashion & Footwear Spotlight
                     </h2>
                   </div>
@@ -1520,7 +1541,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Sun className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Solar & Power Backup Systems
                     </h2>
                   </div>
@@ -1550,7 +1571,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Smartphone className="w-4 h-4 text-[#00875A] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Phones & Mobile Tech
                     </h2>
                   </div>
@@ -1580,7 +1601,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Headphones className="w-4 h-4 text-[#7A1CAC] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Electronics & Audio Gear
                     </h2>
                   </div>
@@ -1610,7 +1631,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <UtensilsCrossed className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Home & Kitchen Living
                     </h2>
                   </div>
@@ -1641,7 +1662,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <ShoppingBag className="w-4 h-4 text-[#059669] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Groceries, Pantry Foods & Beverages
                       </h2>
                     </div>
@@ -1673,7 +1694,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <UtensilsCrossed className="w-4 h-4 text-[#EA580C] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Kitchen Utensils, Cookware & Home Appliances
                       </h2>
                     </div>
@@ -1705,7 +1726,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Armchair className="w-4 h-4 text-[#B45309] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Home & Office Furniture (Lumbar Chairs & Desks)
                       </h2>
                     </div>
@@ -1737,7 +1758,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Bike className="w-4 h-4 text-[#0D9488] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Vehicles, E-Bikes & Electric Scooters
                       </h2>
                     </div>
@@ -1769,7 +1790,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Hammer className="w-4 h-4 text-[#E11D48] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Power Tools & Certified Safety Gear (Boots & Vests)
                       </h2>
                     </div>
@@ -1801,7 +1822,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Trophy className="w-4 h-4 text-[#10B981] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Sports Gears & Official Leone Stars Match Jerseys
                       </h2>
                     </div>
@@ -1833,7 +1854,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <BookOpen className="w-4 h-4 text-[#4F46E5] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Books, Sierra Leone Fine Art & Stationery Supplies
                       </h2>
                     </div>
@@ -1865,7 +1886,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Sparkles className="w-4 h-4 text-[#EC4899] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Skincare, Arabian Oud Perfumes & Hygiene
                       </h2>
                     </div>
@@ -1897,7 +1918,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Baby className="w-4 h-4 text-[#8B5CF6] shrink-0" />
-                      <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Baby Essentials & Educational Kids Toys
                       </h2>
                     </div>
@@ -1924,11 +1945,11 @@ export default function App() {
               )}
 
               {/* SECTION 7: Certified Blue-Collar Technicians Strip */}
-              <section className="bg-white dark:bg-[#111D27] rounded-lg border border-[#E7ECF0] dark:border-[#1E2E3D] p-4 sm:p-5 shadow-2xs">
+              <section className="bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-4 sm:p-5 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between mb-3 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Wrench className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
-                    <h2 className="text-sm sm:text-base font-bold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Blue-Collar Artisans On Call
                     </h2>
                   </div>
@@ -2010,22 +2031,26 @@ export default function App() {
                 )}
               </div>
 
-              {filteredProducts.length === 0 ? (
-                <div className="bg-white dark:bg-[#111D27] rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-12 text-center my-4">
+              {selectedStoreFilter && filteredProducts.length === 0 ? (
+                isStoreCatalogLoading && !storeCatalog ? (
+                  <StorefrontCatalogSkeleton />
+                ) : (
+                  <StorefrontEmptyState
+                    store={selectedStoreFilter}
+                    filtered={storefrontItems.length > 0}
+                    onClearFilters={handleClearStoreFilters}
+                    onBrowseStores={handleBrowseVerifiedStores}
+                    onContinueShopping={handleContinueShopping}
+                  />
+                )
+              ) : filteredProducts.length === 0 ? (
+                <div className="bg-white dark:bg-[#0F1B26] rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-12 text-center my-4 shadow-[var(--shadow-card)]">
                   <PackageSearch className="w-12 h-12 text-gray-300 dark:text-slate-600 mx-auto mb-2" />
-                  <h3 className="font-bold text-sm text-[#1A242D] dark:text-[#F1F5F9] mb-1">
-                    {isStoreCatalogLoading && !storeCatalog && selectedStoreFilter
-                      ? `Loading ${selectedStoreFilter.name} catalog…`
-                      : selectedStoreFilter
-                        ? storefrontItems.length > 0
-                          ? 'No items in this store match your filters'
-                          : `${selectedStoreFilter.name} has not listed any products yet`
-                        : matchingStores.length > 0
-                          ? 'No products match this search'
-                          : 'No items found matching criteria'}
+                  <h3 className="font-bold text-sm text-[#12202C] dark:text-[#F1F5F9] mb-1">
+                    {matchingStores.length > 0 ? 'No products match this search' : 'No items found matching criteria'}
                   </h3>
-                  {matchingStores.length > 0 && !selectedStoreFilter && (
-                    <p className="text-xs text-[#5A6872] dark:text-slate-400">
+                  {matchingStores.length > 0 && (
+                    <p className="text-xs text-[#5B6B78] dark:text-slate-400">
                       The matching stores above are live — visit one to see what they offer.
                     </p>
                   )}
@@ -2033,9 +2058,8 @@ export default function App() {
                     onClick={() => {
                       setSelectedCategory('All');
                       setSearchQuery('');
-                      setSelectedStoreFilter(null);
                     }}
-                    className="px-3.5 py-1.5 bg-[#0B3B60] dark:bg-[#00875A] text-white rounded text-xs font-bold hover:bg-[#002541] dark:hover:bg-[#00704A] mt-2 cursor-pointer"
+                    className="px-3.5 py-1.5 bg-[#0B3B60] dark:bg-[#00875A] text-white rounded-full text-xs font-bold hover:bg-[#002541] dark:hover:bg-[#00704A] mt-2 cursor-pointer"
                   >
                     Reset Filter
                   </button>

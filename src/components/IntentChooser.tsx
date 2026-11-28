@@ -43,11 +43,12 @@ export const IntentSwitcher: React.FC<{
     <div
       role="group"
       aria-label="Marketplace experience"
-      className="flex items-center gap-1 rounded-lg border border-[#E7ECF0] bg-white px-2 py-1.5 shadow-2xs dark:border-[#1E2E3D] dark:bg-[#111D27]"
+      className="flex items-center gap-1 rounded-2xl border border-[#E3E9EF] bg-white p-1.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]"
     >
-      <span className="hidden pl-1 pr-1.5 text-[10px] font-bold uppercase tracking-wider text-[#5A6872] dark:text-slate-400 sm:inline">
+      <span className="hidden pl-1.5 pr-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#5B6B78] dark:text-slate-400 sm:inline">
         Experience
       </span>
+      <span className="mx-0.5 hidden h-4 w-px bg-[#E3E9EF] dark:bg-[#1C2C3A] sm:block" aria-hidden="true" />
       {INTENT_OPTIONS.map((option) => {
         const Icon = option.icon;
         const isActive = intent === option.id;
@@ -57,10 +58,10 @@ export const IntentSwitcher: React.FC<{
             type="button"
             onClick={() => onSelect(option.id)}
             aria-pressed={isActive}
-            className={`flex h-7 flex-1 items-center justify-center gap-1.5 rounded px-2 text-[11px] font-bold transition-colors cursor-pointer sm:flex-none ${
+            className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all cursor-pointer sm:flex-none ${
               isActive
-                ? 'bg-[#0B3B60] text-white dark:bg-[#00875A]'
-                : 'text-[#5A6872] hover:bg-[#F4F6F8] hover:text-[#1A242D] dark:text-slate-400 dark:hover:bg-[#1E2E3D] dark:hover:text-white'
+                ? 'bg-gradient-to-b from-[#0B3B60] to-[#002541] text-white shadow-sm dark:from-[#00875A] dark:to-[#00704A]'
+                : 'text-[#5B6B78] hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-400 dark:hover:bg-[#1C2C3A] dark:hover:text-white'
             }`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -68,7 +69,7 @@ export const IntentSwitcher: React.FC<{
           </button>
         );
       })}
-      <span className="ml-auto hidden pr-1 text-[10px] text-[#8A98A5] dark:text-slate-500 md:inline">
+      <span className="ml-auto hidden pr-2 text-[10px] font-medium text-[#8A98A5] dark:text-slate-400 md:inline">
         Switch anytime
       </span>
     </div>

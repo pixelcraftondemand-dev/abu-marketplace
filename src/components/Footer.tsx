@@ -29,7 +29,7 @@ export const Footer: React.FC<FooterProps> = ({
       {/* 4 Trust Pillars */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pb-6 border-b border-[#144b77]">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 text-xs">
-          <div className="flex items-start gap-3 p-3 bg-[#082d49] rounded border border-[#144b77]">
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <Truck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-white text-xs">Provincial Delivery</h4>
@@ -39,7 +39,7 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-3 bg-[#082d49] rounded border border-[#144b77]">
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <ShieldCheck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-white text-xs">Verified Merchants</h4>
@@ -49,7 +49,7 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-3 bg-[#082d49] rounded border border-[#144b77]">
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <div className="font-extrabold text-[10px] bg-[#144b77] text-[#8df7c1] px-1.5 py-0.5 rounded shrink-0 border border-[#8df7c1]/30">
               SLE
             </div>
@@ -61,7 +61,7 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
           </div>
 
-          <div className="flex items-start gap-3 p-3 bg-[#082d49] rounded border border-[#144b77]">
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <RotateCcw className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-white text-xs">Buyer Protection</h4>

@@ -90,7 +90,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
         {stores.map((store) => (
           <div
             key={store.id}
-            className="bg-white dark:bg-[#111D27] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] p-4 flex flex-col justify-between hover:border-[#0B3B60] dark:hover:border-[#38BDF8] hover:shadow-md transition-all w-full"
+            className="bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-5 flex flex-col justify-between shadow-[var(--shadow-card)] hover:border-[#0B3B60]/70 dark:hover:border-[#38BDF8]/60 hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-0.5 transition-all duration-200 w-full"
           >
             <div>
               <div className="flex items-start gap-3 mb-3">
@@ -138,7 +138,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                 {store.description}
               </p>
 
-              <div className="bg-[#f5faff] dark:bg-[#0E1720] p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] grid grid-cols-3 gap-2 text-center text-xs mb-3">
+              <div className="bg-[#F5F8FC] dark:bg-[#0A141D] p-3 rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] grid grid-cols-3 gap-2 text-center text-xs mb-3.5">
                 <div>
                   <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Rating</span>
                   <span className="font-extrabold text-[#d97706] flex items-center justify-center gap-0.5">
@@ -169,7 +169,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
 
               <button
                 onClick={() => onSelectStore(store)}
-                className="px-3 py-1.5 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 text-white rounded text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                className="px-3.5 py-2 bg-[#0B3B60] hover:bg-[#00875A] dark:bg-sky-600 dark:hover:bg-sky-700 text-white rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
               >
                 <span>Browse Store Products</span>
                 <ArrowRight className="w-3.5 h-3.5" />

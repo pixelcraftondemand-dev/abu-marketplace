@@ -80,9 +80,9 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-[#002541] text-white shadow-sm border-b border-[#0B3B60] w-full max-w-full overflow-x-clip">
+    <header className="sticky top-0 z-40 bg-gradient-to-r from-[#002541] via-[#032C4A] to-[#002541] text-white shadow-[0_8px_24px_-12px_rgba(0,21,38,0.8)] border-b border-[#144b77]/70 w-full max-w-full overflow-x-clip">
       {/* Container with responsive padding */}
-      <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 py-2 sm:py-2.5">
+      <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 py-2.5 sm:py-3">
         {/* Main Row: Logo + (Desktop Search) + Action Buttons */}
         <div className="flex items-center justify-between gap-1.5 sm:gap-4 md:gap-6">
           {/* Brand & Monogram Logo + "Create Shop / My Shop" Portal */}
@@ -112,10 +112,10 @@ export const Header: React.FC<HeaderProps> = ({
               type="button"
               onClick={() => onSelectView('stores')}
               aria-current={activeView === 'stores' ? 'page' : undefined}
-              className={`ml-0.5 hidden md:flex items-center gap-1.5 rounded-full border px-2.5 py-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+              className={`ml-0.5 hidden md:flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 activeView === 'stores'
-                  ? 'border-[#8df7c1]/60 bg-white/10 text-white'
-                  : 'border-transparent text-[#d0e4ff] hover:bg-white/5 hover:text-white'
+                  ? 'border-[#8df7c1]/60 bg-[#8df7c1]/15 text-white shadow-inner'
+                  : 'border-white/10 text-[#d0e4ff] hover:border-white/25 hover:bg-white/10 hover:text-white'
               }`}
               title="Browse verified merchant storefronts"
             >
@@ -128,18 +128,18 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Desktop Center Search Bar (Hidden on mobile, placed below for true mobile layout) */}
           <div className="hidden md:block flex-1 max-w-xl mx-auto min-w-[200px]">
             <div className="relative w-full flex items-center">
-              <Search className="w-4 h-4 text-[#73777f] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#6B7B88] dark:text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
-                placeholder="What are you looking for?"
-                className="w-full h-9.5 pl-9.5 pr-20 bg-[#F4F6F8] text-[#1A242D] placeholder-[#73777f] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white focus:outline-none transition-all shadow-2xs"
+                placeholder="Search products, stores and services…"
+                className="w-full h-10 pl-10 pr-24 bg-white/95 text-[#12202C] placeholder-[#6B7B88] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white focus:outline-none transition-all shadow-[0_2px_10px_-4px_rgba(0,0,0,0.35)] dark:bg-[#0B2134] dark:text-[#F1F5F9] dark:placeholder-[#94A3B8] dark:focus:border-[#8df7c1]/70 dark:focus:bg-[#0E2A42]"
               />
               {searchQuery && (
                 <button
                   onClick={() => onSearchChange('')}
-                  className="absolute right-16 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1 cursor-pointer"
+                  className="absolute right-16 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 dark:text-slate-400 dark:hover:text-white p-1 cursor-pointer"
                   aria-label="Clear search"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -148,7 +148,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={scrollToResults}
-                className="absolute right-1 top-1 bottom-1 px-3 bg-[#00875A] hover:bg-[#00704A] text-white text-xs font-bold rounded-full flex items-center gap-1 transition-colors cursor-pointer shrink-0"
+                className="absolute right-1 top-1 bottom-1 px-3.5 bg-gradient-to-r from-[#00875A] to-[#00A36C] hover:from-[#00704A] hover:to-[#00875A] text-white text-xs font-bold rounded-full flex items-center gap-1 transition-all shadow-sm cursor-pointer shrink-0"
               >
                 <Search className="w-3 h-3" />
                 <span className="hidden lg:inline">Search</span>
@@ -161,7 +161,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* 1. Contextual Delivery Location Selector (Desktop/Tablet) */}
             <button
               onClick={onOpenLocationPicker}
-              className="hidden lg:flex items-center gap-1.5 text-xs text-[#d0e4ff] hover:text-white px-2 sm:px-2.5 py-1.5 rounded-lg hover:bg-white/5 transition-colors cursor-pointer"
+              className="hidden lg:flex items-center gap-1.5 text-xs text-[#d0e4ff] hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
               title="Change Delivery Destination"
             >
               <MapPin className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
@@ -190,7 +190,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* 3. Shopping Cart */}
             <button
               onClick={onOpenCart}
-              className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-xs cursor-pointer shrink-0 border border-[#7fa6d0]/30 min-h-[36px]"
+              className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-md cursor-pointer shrink-0 border border-[#7fa6d0]/30 min-h-[36px]"
               title="View Shopping Cart"
               aria-label="Cart"
             >
