@@ -65,6 +65,8 @@ import { AuthHealthBanner } from './components/AuthHealthBanner';
 import { ApplicationInbox } from './components/ApplicationInbox';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
+import { cartItemKey, getProductOptions } from './lib/productOptions';
+import { productMatchesQuery, productSearchScore, storeMatchesQuery } from './lib/search';
 import {
   buildApplicationInbox,
   readInboxReadIds,
@@ -950,14 +952,8 @@ export default function App() {
       if (selectedCategory !== 'All' && p.category !== selectedCategory) {
         return false;
       }
-      // Search query
-      if (searchQuery.trim()) {
-        const q = searchQuery.toLowerCase();
-        const matchesTitle = p.title.toLowerCase().includes(q);
-        const matchesDesc = p.description.toLowerCase().includes(q);
-        const matchesSeller = p.sellerName.toLowerCase().includes(q) || p.sellerLocation.toLowerCase().includes(q);
-        if (!matchesTitle && !matchesDesc && !matchesSeller) return false;
-      }
+      // Search query: whole-word matching keeps "rice" from finding "price".
+      if (searchQuery.trim() && !productMatchesQuery(p, searchQuery)) return false;
       // Verified only
       if (onlyVerified && !p.isVerifiedSeller) return false;
       // In stock only
@@ -965,6 +961,10 @@ export default function App() {
 
       return true;
     }).sort((a, b) => {
+      // An active search leads with the closest match; an explicit sort still wins.
+      if (searchQuery.trim() && sortBy === 'featured') {
+        return productSearchScore(b, searchQuery) - productSearchScore(a, searchQuery);
+      }
       if (sortBy === 'price-asc') return a.priceSLE - b.priceSLE;
       if (sortBy === 'price-desc') return b.priceSLE - a.priceSLE;
       if (sortBy === 'rating') return b.rating - a.rating;
@@ -978,10 +978,7 @@ export default function App() {
   const matchingStores = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
-    return stores.filter((store) =>
-      [store.name, store.tagline, store.description, store.locationHub, store.province, store.streetAddress]
-        .some((field) => (field || '').toLowerCase().includes(q)),
-    );
+    return stores.filter((store) => storeMatchesQuery(store, q));
   }, [stores, searchQuery]);
 
   // Approved merchant shopfronts, newest decision first, lead the homepage shelf so a
@@ -1029,47 +1026,77 @@ export default function App() {
   };
 
   // Cart Handlers
-  const handleAddToCart = (product: Product, quantity: number = 1, e?: React.MouseEvent) => {
+  const handleAddToCart = (
+    product: Product,
+    quantity: number = 1,
+    e?: React.MouseEvent,
+    variant?: string,
+  ) => {
     if (e) e.stopPropagation();
+    // A clothing listing cannot be ordered in an unspecified size: open the product
+    // page so the shopper picks one instead of dropping a size-less line in the cart.
+    const options = getProductOptions(product);
+    if (options && !variant) {
+      setSelectedProduct(product);
+      showToast(`Choose a ${options.label.toLowerCase()} before adding to cart`);
+      return;
+    }
     setCartItems((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
+      const existing = prev.find(
+        (item) => item.product.id === product.id && (item.variant ?? '') === (variant ?? ''),
+      );
       if (existing) {
         return prev.map((item) =>
-          item.product.id === product.id
+          item === existing
             ? { ...item, quantity: Math.min(product.stockCount, item.quantity + quantity) }
-            : item
+            : item,
         );
       }
-      return [...prev, { product, quantity }];
+      return [...prev, { product, quantity, ...(variant ? { variant } : {}) }];
     });
-    showToast(`Added "${product.title.slice(0, 24)}..." to cart`);
+    showToast(
+      `Added "${product.title.slice(0, 24)}..."${variant ? ` (${variant})` : ''} to cart`,
+    );
   };
 
-  const handleUpdateQuantity = (productId: string, quantity: number) => {
+  const handleUpdateQuantity = (lineKey: string, quantity: number) => {
     if (quantity <= 0) {
-      handleRemoveFromCart(productId);
+      handleRemoveFromCart(lineKey);
       return;
     }
     setCartItems((prev) =>
       prev.map((item) =>
-        item.product.id === productId ? { ...item, quantity } : item
+        cartItemKey(item) === lineKey ? { ...item, quantity } : item
       )
     );
   };
 
-  const handleRemoveFromCart = (productId: string) => {
-    setCartItems((prev) => prev.filter((item) => item.product.id !== productId));
+  const handleRemoveFromCart = (lineKey: string) => {
+    setCartItems((prev) => prev.filter((item) => cartItemKey(item) !== lineKey));
   };
 
-  const handleFastBuy = (product: Product, quantity: number, paymentMethod: MobileMoneyProvider) => {
+  const handleFastBuy = (
+    product: Product,
+    quantity: number,
+    paymentMethod: MobileMoneyProvider,
+    variant?: string,
+  ) => {
+    const options = getProductOptions(product);
+    if (options && !variant) {
+      setSelectedProduct(product);
+      showToast(`Choose a ${options.label.toLowerCase()} before ordering`);
+      return;
+    }
     setCartItems((prev) => {
-      const existing = prev.find((item) => item.product.id === product.id);
+      const existing = prev.find(
+        (item) => item.product.id === product.id && (item.variant ?? '') === (variant ?? ''),
+      );
       if (existing) {
         return prev.map((item) =>
-          item.product.id === product.id ? { ...item, quantity } : item
+          item === existing ? { ...item, quantity } : item
         );
       }
-      return [{ product, quantity }];
+      return [{ product, quantity, ...(variant ? { variant } : {}) }];
     });
     setCheckoutInitialMethod(paymentMethod);
     setIsCheckoutOpen(true);
@@ -2151,7 +2178,7 @@ export default function App() {
         <ProductDetailModal
           product={selectedProduct}
           onClose={() => setSelectedProduct(null)}
-          onAddToCart={(prod, qty) => handleAddToCart(prod, qty)}
+          onAddToCart={(prod, qty, variant) => handleAddToCart(prod, qty, undefined, variant)}
           onFastBuy={handleFastBuy}
           currentLocation={currentLocation}
           onOpenLocationPicker={() => setIsLocationPickerOpen(true)}

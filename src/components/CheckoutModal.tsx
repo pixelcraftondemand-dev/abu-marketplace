@@ -15,6 +15,11 @@ import {
 import { CartItem, LocationNode, MobileMoneyProvider, Order, UserProfile } from '../types';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
 import { api } from '../services/api';
+import {
+  DeliveryErrors,
+  hasDeliveryErrors,
+  validateDeliveryDetails,
+} from '../lib/checkoutValidation';
 import { MessageSquare } from 'lucide-react';
 
 interface CheckoutModalProps {
@@ -45,6 +50,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<MobileMoneyProvider>('cash');
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderError, setOrderError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<DeliveryErrors>({});
   const [ussdTimer, setUssdTimer] = useState(45);
 
   React.useEffect(() => {
@@ -67,6 +73,25 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   const handlePhoneChange = (val: string) => {
     setRawPhone(val);
+    if (fieldErrors.phone) setFieldErrors((prev) => ({ ...prev, phone: undefined }));
+  };
+
+  /** Clears a field's error as soon as the shopper starts fixing it. */
+  const clearFieldError = (field: keyof DeliveryErrors) => {
+    if (fieldErrors[field]) setFieldErrors((prev) => ({ ...prev, [field]: undefined }));
+  };
+
+  /** Delivery details are mandatory: a blank form must not reach the payment step. */
+  const handleContinueToPayment = () => {
+    const errors = validateDeliveryDetails({
+      recipientName,
+      phone: rawPhone,
+      streetAddress,
+      landmark,
+    });
+    setFieldErrors(errors);
+    if (hasDeliveryErrors(errors)) return;
+    setStep('payment');
   };
 
   const handleInitiatePayment = async () => {
@@ -124,7 +149,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 ABU Marketplace Secure Checkout
               </h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                Sierra Leone Leones (SLE) · Direct Mobile Money Settlement
+                Sierra Leone Leones (SLE) · Pay on Delivery
               </p>
             </div>
           </div>
@@ -205,7 +230,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   Recipient & Contact
                 </h3>
                 <p className="text-xs text-[#5A6872]">
-                  We will contact this number for arrival notification and mobile money push.
+                  We will call this number to confirm arrival. Delivery details are required before payment.
                 </p>
               </div>
 
@@ -218,10 +243,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <input
                     type="text"
                     value={recipientName}
-                    onChange={(e) => setRecipientName(e.target.value)}
+                    onChange={(e) => {
+                      setRecipientName(e.target.value);
+                      clearFieldError('recipientName');
+                    }}
                     placeholder="Enter recipient full name"
-                    className="w-full h-10 px-3 bg-white dark:bg-[#0E1720] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                    aria-invalid={Boolean(fieldErrors.recipientName)}
+                    aria-describedby={fieldErrors.recipientName ? 'checkout-error-recipientName' : undefined}
+                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.recipientName ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                   />
+                  {fieldErrors.recipientName && (
+                    <p id="checkout-error-recipientName" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
+                      {fieldErrors.recipientName}
+                    </p>
+                  )}
                 </div>
 
                 {/* Phone Input with +232 prefix and live network detection */}
@@ -248,9 +283,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       value={rawPhone}
                       onChange={(e) => handlePhoneChange(e.target.value)}
                       placeholder="Enter mobile number"
-                      className="w-full h-10 px-3 bg-white dark:bg-[#0E1720] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-r text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                      inputMode="tel"
+                      aria-invalid={Boolean(fieldErrors.phone)}
+                      aria-describedby={fieldErrors.phone ? 'checkout-error-phone' : undefined}
+                      className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded-r text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.phone ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                     />
                   </div>
+                  {fieldErrors.phone && (
+                    <p id="checkout-error-phone" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
+                      {fieldErrors.phone}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -286,10 +329,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <input
                     type="text"
                     value={streetAddress}
-                    onChange={(e) => setStreetAddress(e.target.value)}
+                    onChange={(e) => {
+                      setStreetAddress(e.target.value);
+                      clearFieldError('streetAddress');
+                    }}
                     placeholder="e.g. 24 Campbell Street, Brookfields"
-                    className="w-full h-10 px-3 bg-white dark:bg-[#0E1720] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                    aria-invalid={Boolean(fieldErrors.streetAddress)}
+                    aria-describedby={fieldErrors.streetAddress ? 'checkout-error-streetAddress' : undefined}
+                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.streetAddress ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                   />
+                  {fieldErrors.streetAddress && (
+                    <p id="checkout-error-streetAddress" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
+                      {fieldErrors.streetAddress}
+                    </p>
+                  )}
                 </div>
 
                 <div>
@@ -299,10 +352,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <input
                     type="text"
                     value={landmark}
-                    onChange={(e) => setLandmark(e.target.value)}
+                    onChange={(e) => {
+                      setLandmark(e.target.value);
+                      clearFieldError('landmark');
+                    }}
                     placeholder="Near Youyi Building / Total Station"
-                    className="w-full h-10 px-3 bg-white dark:bg-[#0E1720] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                    aria-invalid={Boolean(fieldErrors.landmark)}
+                    aria-describedby={fieldErrors.landmark ? 'checkout-error-landmark' : undefined}
+                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.landmark ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                   />
+                  {fieldErrors.landmark && (
+                    <p id="checkout-error-landmark" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
+                      {fieldErrors.landmark}
+                    </p>
+                  )}
                 </div>
               </div>
 
@@ -315,10 +378,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </span>
                 </div>
                 <div className="space-y-1 text-[#5A6872] dark:text-slate-400 max-h-24 overflow-y-auto">
-                  {cartItems.map(({ product, quantity }) => (
-                    <div key={product.id} className="flex justify-between items-center text-[11px]">
+                  {cartItems.map(({ product, quantity, variant }) => (
+                    <div key={`${product.id}-${variant ?? ''}`} className="flex justify-between items-center text-[11px]">
                       <span className="truncate max-w-[240px] sm:max-w-[280px]">
-                        {quantity}x {product.title}
+                        {quantity}x {product.title}{variant ? ` (${variant})` : ''}
                       </span>
                       <span className="tabular-nums font-semibold text-[#1A242D] dark:text-slate-200">
                         SLE {new Intl.NumberFormat('en-US').format(product.priceSLE * quantity)}
@@ -330,7 +393,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               {/* Continue Button */}
               <button
-                onClick={() => setStep('payment')}
+                onClick={handleContinueToPayment}
                 className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
                 <span>Continue to Payment Method</span>

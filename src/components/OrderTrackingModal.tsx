@@ -78,8 +78,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     },
     streetAddress: '19 Siaka Stevens Street, Freetown',
     landmark: 'Opposite Cotton Tree',
-    paymentMethod: 'orange',
-    paymentStatus: 'authorized',
+    paymentMethod: 'cash',
+    paymentStatus: 'pending',
     orderStatus: 'in_transit',
     placedAt: '10:15 AM Today',
     estimatedDelivery: 'Within 2 hours',
@@ -88,8 +88,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
   const steps = [
     {
-      title: 'Order Placed & Payment Authorized',
-      desc: `Paid via ${displayOrder.paymentMethod === 'orange' ? 'Orange Money' : displayOrder.paymentMethod === 'afrimoney' ? 'Afrimoney' : 'Pay on Delivery'}`,
+      title: 'Order Placed',
+      desc: `Payment method: ${displayOrder.paymentMethod === 'orange' ? 'Orange Money' : displayOrder.paymentMethod === 'afrimoney' ? 'Afrimoney' : 'Pay on Delivery'}`,
       time: displayOrder.placedAt,
       completed: true,
     },

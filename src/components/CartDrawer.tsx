@@ -1,13 +1,15 @@
 import React from 'react';
 import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, MapPin } from 'lucide-react';
 import { CartItem, LocationNode } from '../types';
+import { cartItemKey } from '../lib/productOptions';
 
 interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   items: CartItem[];
-  onUpdateQuantity: (productId: string, quantity: number) => void;
-  onRemoveItem: (productId: string) => void;
+  /** Keyed by cart line (product + chosen size), so two sizes stay separate lines. */
+  onUpdateQuantity: (lineKey: string, quantity: number) => void;
+  onRemoveItem: (lineKey: string) => void;
   onProceedToCheckout: () => void;
   currentLocation: LocationNode;
 }
@@ -69,9 +71,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               </button>
             </div>
           ) : (
-            items.map(({ product, quantity }) => (
+            items.map(({ product, quantity, variant }) => (
               <div
-                key={product.id}
+                key={cartItemKey({ product, variant })}
                 className="p-3 bg-white dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] flex gap-3 items-center justify-between"
               >
                 {/* Thumbnail */}
@@ -92,8 +94,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <h4 className="text-xs font-semibold text-[#1A242D] dark:text-[#F1F5F9] line-clamp-1">
                     {product.title}
                   </h4>
-                  <div className="text-[11px] text-[#00875A] dark:text-[#8df7c1] font-medium">
-                    {product.sellerLocation}
+                  <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                    {variant ? `Size: ${variant} · ` : ''}{product.sellerLocation}
                   </div>
                   <div className="text-xs font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums mt-0.5">
                     SLE {new Intl.NumberFormat('en-US').format(product.priceSLE)}
@@ -103,7 +105,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 {/* Quantity Controls & Remove */}
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
                   <button
-                    onClick={() => onRemoveItem(product.id)}
+                    onClick={() => onRemoveItem(cartItemKey({ product, variant }))}
                     className="text-red-500 hover:text-red-700 p-1 text-xs cursor-pointer"
                     title="Remove item"
                   >
@@ -112,7 +114,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
                   <div className="flex items-center border border-[#DCE1E5] dark:border-[#1E2E3D] rounded bg-white dark:bg-[#111D27]">
                     <button
-                      onClick={() => onUpdateQuantity(product.id, quantity - 1)}
+                      onClick={() => onUpdateQuantity(cartItemKey({ product, variant }), quantity - 1)}
                       className="px-2 py-0.5 text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:bg-[#eaf5ff] dark:hover:bg-slate-800 cursor-pointer"
                     >
                       -
@@ -121,7 +123,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       {quantity}
                     </span>
                     <button
-                      onClick={() => onUpdateQuantity(product.id, Math.min(product.stockCount, quantity + 1))}
+                      onClick={() => onUpdateQuantity(cartItemKey({ product, variant }), Math.min(product.stockCount, quantity + 1))}
                       disabled={quantity >= product.stockCount}
                       className="px-2 py-0.5 text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:bg-[#eaf5ff] dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                     >

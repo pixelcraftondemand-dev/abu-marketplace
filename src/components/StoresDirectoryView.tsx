@@ -49,6 +49,11 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
           <p className="text-xs sm:text-sm text-[#d0e4ff] mt-1 max-w-2xl leading-relaxed">
             Browse verified electronics importers, solar distributors, home emporiums, and fashion boutiques on ABU Marketplace. Every merchant operates inspected inventory with buyer protection.
           </p>
+          <p className="text-[11px] text-[#8df7c1] mt-1.5 max-w-2xl leading-relaxed">
+            Verified means ABU reviewed the merchant&apos;s identity, contact details and physical location. A storefront
+            lists only that merchant&apos;s own managed catalog; products from other verified sellers appear in the main
+            marketplace catalog.
+          </p>
         </div>
 
         {showCreateStoreCta && (
@@ -86,6 +91,13 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
           </div>
         )
       ) : (
+      <>
+      <p className="mb-3 rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] px-3 py-2 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
+        Counts are specific to each storefront: “Merchant orders” is what that merchant has reported, and “Live
+        listings” is what it currently has on sale. Rating and review counts on a product come from buyers of that
+        item, so they can differ from a store&apos;s total order count. A store with no live listings is still open for
+        contact and will show its products here once the merchant publishes them.
+      </p>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {stores.map((store) => (
           <div
@@ -146,16 +158,16 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                     <span>{store.rating.toFixed(2)}</span>
                   </span>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Orders</span>
+                <div title="Orders reported by this merchant on ABU">
+                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Merchant orders</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-200 tabular-nums">
                     {store.totalSales}+
                   </span>
                 </div>
-                <div>
-                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Listed SKUs</span>
+                <div title="Products this store currently lists on its own storefront">
+                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Live listings</span>
                   <span className="font-bold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums">
-                    {store.productCount} item{store.productCount === 1 ? '' : 's'}
+                    {store.productCount === 0 ? 'None yet' : `${store.productCount} item${store.productCount === 1 ? '' : 's'}`}
                   </span>
                 </div>
               </div>
@@ -178,6 +190,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
           </div>
         ))}
       </div>
+      </>
       )}
     </div>
   );

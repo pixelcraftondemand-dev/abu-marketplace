@@ -28,7 +28,9 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
           </div>
           <h2 className="text-xl font-extrabold">Order Confirmed!</h2>
           <p className="text-xs text-white/90 mt-1">
-            Payment verified. Your merchant is preparing dispatch.
+            {order.paymentMethod === 'cash'
+              ? 'Order placed. Pay in cash after inspecting your items on delivery.'
+              : 'Payment verified. Your merchant is preparing dispatch.'}
           </p>
           <div className="mt-3 inline-block bg-white/20 px-3 py-1 rounded text-xs font-mono font-bold tracking-wider">
             Tracking #: {order.trackingNumber}

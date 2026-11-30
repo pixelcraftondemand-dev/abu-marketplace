@@ -9,6 +9,8 @@ import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, ServiceBooking } from './src/types';
 import { INITIAL_PRODUCTS, INITIAL_SERVICES } from './src/data/mockData.ts';
+import { productMatchesQuery, productSearchScore } from './src/lib/search.ts';
+import { hasDeliveryErrors, validateDeliveryDetails } from './src/lib/checkoutValidation.ts';
 
 import {
   getSessionUser,
@@ -383,13 +385,11 @@ app.get('/api/products', async (req: Request, res: Response) => {
   }
 
   if (search && typeof search === 'string') {
-    const q = search.toLowerCase();
-    result = result.filter(
-      (p) =>
-        p.title.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.sellerName.toLowerCase().includes(q)
-    );
+    // Whole-word matching, so a search for "rice" does not return products that only
+    // contain it inside another word such as "price".
+    result = result
+      .filter((p) => productMatchesQuery(p, search))
+      .sort((a, b) => productSearchScore(b, search) - productSearchScore(a, search));
   }
 
   res.json({ success: true, count: result.length, data: result });
@@ -447,7 +447,7 @@ app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Re
     },
     features: [
       'Inspected for authentic quality standards',
-      'Eligible for same-day delivery across Western Area',
+      'Delivery arranged through ABU provincial logistics',
     ],
   };
 
@@ -662,6 +662,22 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
   }
   if (items.length > 50) {
     return res.status(400).json({ success: false, error: 'Too many items in one order' });
+  }
+
+  // The browser validates these before payment; repeating the check here means an order
+  // can never be created with a blank name, unreachable phone or no street address.
+  const deliveryErrors = validateDeliveryDetails({
+    recipientName: String(body.recipientName ?? ''),
+    phone: String(body.phone ?? ''),
+    streetAddress: String(body.streetAddress ?? ''),
+    landmark: String(body.landmark ?? ''),
+  });
+  if (hasDeliveryErrors(deliveryErrors)) {
+    return res.status(400).json({
+      success: false,
+      error: 'Please complete the delivery details before placing the order.',
+      fields: deliveryErrors,
+    });
   }
 
   // Price and resolve every line item on the server: client-supplied prices
@@ -1381,7 +1397,8 @@ CORE INSTRUCTIONS & BEHAVIOR:
 1. Answer ANY question the user asks thoroughly, professionally, and directly! You are not restricted to basic shopping questions—you have full knowledge of e-commerce, web & mobile UX design, software architecture, login/authentication workflows, store management, Sierra Leone commerce, and general technical inquiries.
 2. NEVER give evasive, repetitive, or generic canned responses. If the user asks about improving login or sign-in/signing pages, give concrete, actionable UI/UX and security suggestions (e.g. phone/WhatsApp OTP, clear form labels, password toggles, social login, auto-focus, responsive mobile touch targets, session persistence).
 3. PAYMENT POLICY RULE: Abu Marketplace currently uses Cash on Delivery / Pay on Delivery upon physical inspection of goods. Mention payment methods or the Pay on Delivery policy ONLY IF the user explicitly asks about payments, money, or checkout. NEVER inject payment or mobile money disclaimers into unrelated questions.
-4. Format responses cleanly with bold headings or numbered bullet points where appropriate so they are easy to scan on mobile or desktop screens.`;
+4. DELIVERY ESTIMATE RULE: Use only these estimates, never a same-day promise for Waterloo: Freetown Central 2–4 hrs (SLE 15), Aberdeen & Lumley 3–5 hrs (SLE 20), Kissy & Wellington 4–6 hrs (SLE 20), Waterloo & Hastings Next-Day 24 hrs (SLE 30), Bo City and Makeni 24–48 hrs (SLE 40), Kenema 48–72 hrs (SLE 50), Koidu/Kono 48–72 hrs (SLE 55).
+5. Format responses cleanly with bold headings or numbered bullet points where appropriate so they are easy to scan on mobile or desktop screens.`;
 
       // Build conversation turns if history exists
       const contents: any[] = [];
@@ -1504,7 +1521,7 @@ CORE INSTRUCTIONS & BEHAVIOR:
     reply = "At Abu Marketplace, all orders are currently fulfilled via Pay on Delivery / Cash on Delivery. Buyers physically inspect their items upon arrival before paying in cash. Mobile money checkout (Orange Money / Afrimoney) is not active at this initial launch stage.";
     action = { type: 'view_cart', label: 'View Cart & Checkout' };
   } else if (normalizedQuery.includes('deliver') || normalizedQuery.includes('ship') || normalizedQuery.includes('transit') || normalizedQuery.includes('fee')) {
-    reply = "We offer same-day delivery (2–4 hours) across Western Area (Freetown CBD, Aberdeen, Lumley, Kissy, Waterloo) starting from SLE 15, and 24–48 hour fulfillment to our provincial distribution centers in Bo City, Makeni, Kenema, and Kono.";
+    reply = "Delivery estimates by destination: Same-Day to Freetown Central (2–4 hrs, SLE 15), Aberdeen & Lumley (3–5 hrs, SLE 20) and Kissy & Wellington (4–6 hrs, SLE 20). Waterloo & Hastings is Next-Day (24 hrs, SLE 30). Bo City and Makeni arrive in 24–48 hrs (SLE 40); Kenema and Koidu/Kono in 48–72 hrs (SLE 50–55).";
     action = { type: 'open_location', label: 'Check Delivery Hubs' };
   } else if (normalizedQuery.includes('store') || normalizedQuery.includes('vendor') || normalizedQuery.includes('sell') || normalizedQuery.includes('merchant')) {
     reply = "Opening your store on Abu Marketplace is simple! Click 'Sell & Provide Services' or open the Merchant Hub. You can set up a verified storefront, list products, or register as a certified trade artisan to receive customer bookings.";

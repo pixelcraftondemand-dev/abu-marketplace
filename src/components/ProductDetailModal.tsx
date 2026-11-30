@@ -16,6 +16,7 @@ import {
   Check
 } from 'lucide-react';
 import { Product, LocationNode, MobileMoneyProvider } from '../types';
+import { getProductOptions } from '../lib/productOptions';
 
 // A shared product link must point at the public site, not at whatever host the
 // sharer happens to be browsing (a preview or proxy URL). In development the local
@@ -25,8 +26,8 @@ const PRODUCTION_ORIGIN = import.meta.env.PROD ? 'https://abumarketplace.shop' :
 interface ProductDetailModalProps {
   product: Product;
   onClose: () => void;
-  onAddToCart: (product: Product, quantity: number) => void;
-  onFastBuy: (product: Product, quantity: number, paymentMethod: MobileMoneyProvider) => void;
+  onAddToCart: (product: Product, quantity: number, variant?: string) => void;
+  onFastBuy: (product: Product, quantity: number, paymentMethod: MobileMoneyProvider, variant?: string) => void;
   currentLocation: LocationNode;
   onOpenLocationPicker: () => void;
   isWishlisted: boolean;
@@ -46,6 +47,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [quantity, setQuantity] = useState(1);
   const [activeTab, setActiveTab] = useState<'specs' | 'reviews'>('specs');
   const [shareSuccess, setShareSuccess] = useState(false);
+  const [selectedVariant, setSelectedVariant] = useState('');
+  const options = getProductOptions(product);
+  const needsVariant = Boolean(options && !selectedVariant);
 
   // Web Share API with WhatsApp and Clipboard Fallback
   const handleShareProduct = async () => {
@@ -191,9 +195,15 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 <div className="text-[11px] text-[#42474e] dark:text-slate-300">
                   {product.sellerLocation} · {product.sellerRating} ★ Merchant Score
                 </div>
+                <div className="text-[10px] text-[#5A6872] dark:text-slate-400">
+                  Verified = identity, contact details and stock reviewed by ABU.
+                </div>
               </div>
-              <span className="text-[11px] font-bold text-[#00875A] dark:text-emerald-300 bg-white dark:bg-[#0E1720] px-2 py-1 rounded border border-[#00875A]/20 dark:border-emerald-500/30">
-                Verified Seller
+                              <span
+                title="ABU has reviewed this seller's identity, contact details and listed stock."
+                className="text-[11px] font-bold text-[#00875A] dark:text-emerald-300 bg-white dark:bg-[#0E1720] px-2 py-1 rounded border border-[#00875A]/20 dark:border-emerald-500/30"
+              >
+                Verified merchant
               </span>
             </div>
           </div>
@@ -265,6 +275,38 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
               </div>
 
+              {/* Required Size / Variant */}
+              {options && (
+                <div className="mb-4">
+                  <div className="flex items-center justify-between mb-1.5">
+                    <span className="text-xs font-bold text-[#1A242D] dark:text-slate-200">
+                      {options.label}: <span className="text-[#D84315]">*</span>
+                    </span>
+                    <span className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                      {selectedVariant ? `Selected: ${selectedVariant}` : 'Required before adding to cart'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`Choose a ${options.label.toLowerCase()}`}>
+                    {options.values.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={selectedVariant === value}
+                        onClick={() => setSelectedVariant(value)}
+                        className={`px-3 py-1.5 rounded border text-xs font-semibold transition-colors cursor-pointer ${
+                          selectedVariant === value
+                            ? 'border-[#0B3B60] bg-[#eaf5ff] text-[#0B3B60] dark:border-[#38BDF8] dark:bg-[#152738] dark:text-[#38BDF8]'
+                            : 'border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-200 hover:border-[#0B3B60] dark:hover:border-[#38BDF8]'
+                        }`}
+                      >
+                        {value}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* Quantity Stepper */}
               <div className="flex items-center gap-3 mb-4">
                 <span className="text-xs font-bold text-[#1A242D] dark:text-slate-200">Quantity:</span>
@@ -297,11 +339,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <div className="space-y-2 pt-2 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
               {/* Add to Cart */}
               <button
+                disabled={needsVariant}
+                title={needsVariant ? `Choose a ${options?.label.toLowerCase()} first` : undefined}
                 onClick={() => {
-                  onAddToCart(product, quantity);
+                  onAddToCart(product, quantity, selectedVariant || undefined);
                   onClose();
                 }}
-                className="w-full h-10 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
+                className="w-full h-10 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
                 <span>Add to Cart (SLE {new Intl.NumberFormat('en-US').format(product.priceSLE * quantity)})</span>
@@ -310,11 +354,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {/* Pay on Delivery Instant Checkout */}
               <div>
                 <button
+                  disabled={needsVariant}
+                  title={needsVariant ? `Choose a ${options?.label.toLowerCase()} first` : undefined}
                   onClick={() => {
-                    onFastBuy(product, quantity, 'cash');
+                    onFastBuy(product, quantity, 'cash', selectedVariant || undefined);
                     onClose();
                   }}
-                  className="w-full h-10 bg-[#00875A] hover:bg-[#00704a] text-white rounded font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
+                  className="w-full h-10 bg-[#00875A] hover:bg-[#00704a] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5" />
                   <span>Order Now (Pay on Delivery)</span>

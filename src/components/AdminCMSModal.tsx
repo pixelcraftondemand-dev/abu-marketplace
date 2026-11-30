@@ -332,7 +332,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
       },
       features: [
         'Inspected for authentic performance',
-        'Eligible for same-day delivery across Western Area',
+        'Delivery arranged through ABU provincial logistics',
       ],
     };
     setEditingProduct(newProd);

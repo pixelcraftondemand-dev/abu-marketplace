@@ -63,6 +63,8 @@ export interface Product {
 export interface CartItem {
   product: Product;
   quantity: number;
+  /** The chosen size/variant, for listings that offer options. */
+  variant?: string;
 }
 
 export type MobileMoneyProvider = 'orange' | 'afrimoney' | 'cash';
