@@ -44,6 +44,7 @@ import {
 } from './components/StoresDirectoryView';
 import { StoreSpotlight } from './components/StoreSpotlight';
 import { StorefrontCatalogSkeleton, StorefrontEmptyState } from './components/StorefrontEmptyState';
+import { MarketplaceCatalogSkeleton, MarketplaceEmptyState } from './components/MarketplaceEmptyState';
 import { 
   PropertyVehiclesView 
 } from './components/PropertyVehiclesView';
@@ -86,11 +87,7 @@ import {
   ViewMode,
   VisitorIntent
 } from './types';
-import { 
-  INITIAL_PRODUCTS, 
-  SIERRA_LEONE_LOCATIONS,
-  INITIAL_SERVICES
-} from './data/mockData';
+import { SIERRA_LEONE_LOCATIONS } from './data/mockData';
 import { api, setClerkTokenProvider, type StoreSubmission } from './services/api';
 import { 
   PackageSearch,
@@ -583,24 +580,17 @@ export default function App() {
   }, [activeView]);
 
 
-  // 2. Core Datasets (Cached for instant 0ms homepage initial render)
-  const [products, setProducts] = useState<Product[]>(() => {
-    try {
-      const saved = localStorage.getItem('abu_cms_products');
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-      }
-    } catch {
-      // fallback
-    }
-    return INITIAL_PRODUCTS;
-  });
+  // 2. Core Datasets — the catalog comes from the API; nothing is seeded client-side.
+  // The old local CMS cache is ignored so previously seeded demo products cannot
+  // reappear for returning visitors.
+  const [products, setProducts] = useState<Product[]>([]);
   // The directory holds approved merchants only; nothing is seeded client-side. Loading is
   // tracked separately so the first paint shows "loading" rather than an empty directory.
   const [stores, setStores] = useState<VendorStore[]>([]);
   const [isStoresLoading, setIsStoresLoading] = useState(true);
-  const [services, setServices] = useState<BlueCollarService[]>(INITIAL_SERVICES);
+  // The artisan directory is approved-listing-only too; nothing is seeded client-side.
+  const [isProductsLoading, setIsProductsLoading] = useState(true);
+  const [services, setServices] = useState<BlueCollarService[]>([]);
   // Filters open straight from a shared storefront URL on first paint.
   const initialStorefrontFilters = useMemo(() => storefrontFiltersFromLocation(), []);
   const [selectedCategory, setSelectedCategory] = useState<Category>(initialStorefrontFilters?.category ?? 'All');
@@ -757,6 +747,7 @@ export default function App() {
         console.warn('Backend hydration notice:', e);
       } finally {
         setIsStoresLoading(false);
+        setIsProductsLoading(false);
       }
     }
     loadBackendData();
@@ -1197,7 +1188,7 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    setProducts(INITIAL_PRODUCTS);
+    setProducts([]);
   };
 
   const totalCartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
@@ -1495,6 +1486,16 @@ export default function App() {
 
           {/* Sectioned Feed matching Screenshot */}
           {isSectionedHome ? (
+            isProductsLoading ? (
+              <MarketplaceCatalogSkeleton />
+            ) : products.length === 0 ? (
+              <MarketplaceEmptyState
+                onStartSelling={() => handleOpenMerchantHub('store')}
+                onBrowseStores={handleBrowseVerifiedStores}
+                onBrowseServices={() => setActiveView('services')}
+                storesLoading={isStoresLoading}
+              />
+            ) : (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-5 space-y-8 sm:space-y-10 overflow-hidden">
               {/* SECTION 1: Top Picks */}
               <section className="w-full">
@@ -1972,6 +1973,7 @@ export default function App() {
               )}
 
               {/* SECTION 7: Certified Blue-Collar Technicians Strip */}
+              {services.length > 0 && (
               <section className="bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-4 sm:p-5 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between mb-3 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
@@ -2017,7 +2019,9 @@ export default function App() {
                   ))}
                 </div>
               </section>
+              )}
             </div>
+            )
           ) : (
             /* Filtered Catalog Grid */
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-3">

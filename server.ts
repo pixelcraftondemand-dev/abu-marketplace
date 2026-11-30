@@ -8,7 +8,6 @@ import { fileURLToPath } from 'url';
 import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, ServiceBooking } from './src/types';
-import { INITIAL_PRODUCTS, INITIAL_SERVICES } from './src/data/mockData.ts';
 import { productMatchesQuery, productSearchScore } from './src/lib/search.ts';
 import { hasDeliveryErrors, validateDeliveryDetails } from './src/lib/checkoutValidation.ts';
 
@@ -203,40 +202,19 @@ const LOCATIONS = [
   },
 ];
 
-// In-memory catalog seeded with verified products from mockData
-let products: Product[] = [...INITIAL_PRODUCTS];
+// No seeded catalog: the public marketplace shows merchant products and approved
+// listing submissions only. This array holds items created through the legacy
+// in-memory endpoints below.
+let products: Product[] = [];
 
-// In-memory orders store
-let orders: any[] = [
-  {
-    id: 'ord-seed-001',
-    trackingNumber: 'ABU-SL-78214',
-    recipientName: 'Verified Customer',
-    phone: '232-XXXXXXXX',
-    destination: LOCATIONS[0],
-    streetAddress: '19 Siaka Stevens Street, Freetown',
-    landmark: 'Opposite Cotton Tree',
-    paymentMethod: 'orange',
-    paymentStatus: 'authorized',
-    orderStatus: 'in_transit',
-    subtotalSLE: 1850,
-    deliveryFeeSLE: 15,
-    totalSLE: 1865,
-    placedAt: '10:15 AM',
-    estimatedDelivery: 'Within 2 hours',
-    items: [
-      {
-        product: products[0],
-        quantity: 1,
-      },
-    ],
-  },
-];
+// In-memory orders store (orders placed through this server process)
+let orders: any[] = [];
 
 // No seeded demo storefronts: the public directory is approved merchants only. This array
 // still holds stores created through the legacy in-memory endpoint below.
 let stores: VendorStore[] = [];
-let services: BlueCollarService[] = [...INITIAL_SERVICES];
+// No seeded artisans either: services are approved listing submissions only.
+let services: BlueCollarService[] = [];
 let bookings: ServiceBooking[] = [];
 
 // ----------------------------------------------------
@@ -540,13 +518,14 @@ app.post('/api/products/:id/duplicate', requireSupabaseForBearer, async (req: Re
   res.status(201).json({ success: true, data: duplicated });
 });
 
-// CMS Factory Reset: Reverts catalog to initial 105 verified products
+// CMS Factory Reset: clears locally created products, leaving merchant and approved
+// listings untouched.
 app.post('/api/cms/reset', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'cms', 10, 10 * 60 * 1000)) return;
   const actor = await currentActor(req);
   if (!allowAdmin(actor, res)) return;
-  products = [...INITIAL_PRODUCTS];
-  res.json({ success: true, count: products.length, message: 'Catalog reset to standard verified inventory' });
+  products = [];
+  res.json({ success: true, count: 0, message: 'Local catalog cleared; merchant listings remain live' });
 });
 
 // CMS Media Assets: List verified local product assets
