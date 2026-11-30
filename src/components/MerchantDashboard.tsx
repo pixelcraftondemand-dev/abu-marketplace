@@ -29,6 +29,7 @@ import {
   type MerchantStoreProfile,
 } from '../services/api';
 import { prepareStoreLogo, STORE_LOGO_MAX_BYTES } from '../lib/logoImage';
+import { PRODUCT_CATEGORIES } from '../lib/categories';
 
 /** A failed dashboard call said this to the merchant, with sign-in kept separate from outages. */
 function describeFailure(error: unknown, action: string): string {
@@ -657,7 +658,7 @@ const ProductsPanel: React.FC<{
                 onChange={(event) => setDraft({ ...draft, category: event.target.value })}
                 className={fieldClass}
               >
-                {Array.from(new Set([draft.category, 'Phones & Tablets', 'Electronics & Audio', 'Solar & Power', 'Fashion & Footwear', 'Home & Living', 'Beauty & Health', 'Groceries & Food', 'Baby & Kids', 'Sports & Outdoors', 'Building & Hardware'])).map((category) => (
+                {Array.from(new Set([draft.category, ...PRODUCT_CATEGORIES])).map((category) => (
                   <option key={category} value={category}>{category}</option>
                 ))}
               </select>

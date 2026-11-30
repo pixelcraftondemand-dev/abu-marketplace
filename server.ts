@@ -852,9 +852,12 @@ app.get('/api/stores/:idOrSlug', async (req: Request, res: Response) => {
   const all = [...merchant, ...approved, ...products];
   const byStoreId = all.filter((p) => p.storeId === store.id);
   const storeName = store.name.trim().toLowerCase();
+  // A listing approved before it carried a store id still belongs to the shop whose
+  // seller name it carries, so the fallback searches every live source, not only the
+  // (now empty) in-memory catalog.
   const catalog = byStoreId.length > 0
     ? byStoreId
-    : products.filter((p) => p.sellerName.trim().toLowerCase() === storeName);
+    : all.filter((p) => p.sellerName.trim().toLowerCase() === storeName);
   res.json({ success: true, data: { store, products: catalog } });
 });
 

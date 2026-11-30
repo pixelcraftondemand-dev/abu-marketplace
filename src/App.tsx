@@ -68,6 +68,7 @@ import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
 import { cartItemKey, getProductOptions } from './lib/productOptions';
 import { productMatchesQuery, productSearchScore, storeMatchesQuery } from './lib/search';
+import { HOMEPAGE_SECTION_CATEGORIES, normalizeCategory } from './lib/categories';
 import {
   buildApplicationInbox,
   readInboxReadIds,
@@ -528,24 +529,40 @@ export default function App() {
     [userStore?.slug, userStoreNote, refreshMyStore],
   );
 
-  /** Re-reads the public directory after an admin decision so approvals go live immediately. */
-  const refreshStores = useCallback(async () => {
+  /**
+   * Re-reads the public catalog after an admin decision or while the tab sits idle, so a
+   * newly approved store or product goes live without a full page reload. Products are
+   * only replaced by a non-empty answer, so a transient API failure cannot blank a catalog
+   * that is already on screen.
+   */
+  const refreshCatalog = useCallback(async () => {
     try {
-      const remote = await api.getStores();
+      const [remoteProducts, remoteStores, remoteServices] = await Promise.all([
+        api.getProducts(),
+        api.getStores(),
+        api.getServices(),
+      ]);
+      if (Array.isArray(remoteProducts) && remoteProducts.length > 0) {
+        setProducts(remoteProducts.map((product) => ({
+          ...product,
+          category: normalizeCategory(product.category),
+        })));
+      }
       // Accept an empty list too, so a directory that loses its last store does not keep
       // showing the previous one.
-      if (Array.isArray(remote)) setStores(remote);
+      if (Array.isArray(remoteStores)) setStores(remoteStores);
+      if (Array.isArray(remoteServices)) setServices(remoteServices);
     } catch {
-      // Keep the current directory when the API is unreachable.
+      // Keep the current catalog when the API is unreachable.
     }
   }, []);
 
-  // An approval can land while a shopper keeps browsing, so the directory is refreshed
+  // An approval can land while a shopper keeps browsing, so the catalog is refreshed
   // when the tab regains focus and quietly once a minute. Without this a newly approved
-  // store only appeared after a full reload.
+  // store or product only appeared after a full reload.
   useEffect(() => {
     const refreshIfVisible = () => {
-      if (document.visibilityState === 'visible') void refreshStores();
+      if (document.visibilityState === 'visible') void refreshCatalog();
     };
     window.addEventListener('focus', refreshIfVisible);
     const timer = window.setInterval(refreshIfVisible, 60_000);
@@ -553,7 +570,7 @@ export default function App() {
       window.removeEventListener('focus', refreshIfVisible);
       window.clearInterval(timer);
     };
-  }, [refreshStores]);
+  }, [refreshCatalog]);
 
   // 1. Navigation View Mode ('marketplace' | 'services' | 'stores' | 'property')
   const [activeView, setActiveView] = useState<ViewMode>(() => {
@@ -629,7 +646,12 @@ export default function App() {
     const key = selectedStoreFilter.slug || selectedStoreFilter.id;
     void api.getStore(key).then((result) => {
       if (cancelled) return;
-      setStoreCatalog(result ? result.products : null);
+      setStoreCatalog(result
+        ? result.products.map((product) => ({
+            ...product,
+            category: normalizeCategory(product.category),
+          }))
+        : null);
       setIsStoreCatalogLoading(false);
     });
     return () => {
@@ -730,7 +752,10 @@ export default function App() {
           api.getServices(),
         ]);
         if (remoteProducts && remoteProducts.length > 0) {
-          setProducts(remoteProducts);
+          setProducts(remoteProducts.map((product) => ({
+            ...product,
+            category: normalizeCategory(product.category),
+          })));
         }
         if (remoteLocations && remoteLocations.length > 0) {
           const matched = remoteLocations.find((l) => l.id === currentLocation.id);
@@ -992,6 +1017,13 @@ export default function App() {
   // Sections for Minimalist Screenshot Layout when on default "All" view without active search/store filter
   const isSectionedHome = activeView === 'marketplace' && selectedCategory === 'All' && !searchQuery.trim() && !selectedStoreFilter && !onlyVerified && !inStockOnly && sortBy === 'featured';
 
+  // Every live listing belongs on the homepage. Products in a category without its own
+  // section ("Others" or an older label) are collected here so they cannot go missing.
+  const moreProducts = useMemo(
+    () => products.filter((p) => !HOMEPAGE_SECTION_CATEGORIES.includes(p.category)),
+    [products],
+  );
+
   const fashionProducts = useMemo(() => products.filter((p) => p.category === 'Fashion & Footwear'), [products]);
   const solarProducts = useMemo(() => products.filter((p) => p.category === 'Solar & Power'), [products]);
   const phoneProducts = useMemo(() => products.filter((p) => p.category === 'Phones & Tablets'), [products]);
@@ -1123,7 +1155,8 @@ export default function App() {
 
   // Creation track handlers
   const handleAddNewProduct = (newProd: Product) => {
-    setProducts((prev) => [newProd, ...prev]);
+    const normalized = { ...newProd, category: normalizeCategory(newProd.category) };
+    setProducts((prev) => [normalized, ...prev]);
     showToast(`"${newProd.title.slice(0, 24)}..." is now listed live!`);
   };
 
@@ -1159,8 +1192,9 @@ export default function App() {
   };
 
   const handleCreateProductCMS = (newProd: Product) => {
+    const normalized = { ...newProd, category: normalizeCategory(newProd.category) };
     setProducts((prev) => {
-      const next = [newProd, ...prev];
+      const next = [normalized, ...prev];
       try {
         localStorage.setItem('abu_cms_products', JSON.stringify(next));
       } catch (e) {
@@ -1489,12 +1523,27 @@ export default function App() {
             isProductsLoading ? (
               <MarketplaceCatalogSkeleton />
             ) : products.length === 0 ? (
-              <MarketplaceEmptyState
-                onStartSelling={() => handleOpenMerchantHub('store')}
-                onBrowseStores={handleBrowseVerifiedStores}
-                onBrowseServices={() => setActiveView('services')}
-                storesLoading={isStoresLoading}
-              />
+              <>
+                <MarketplaceEmptyState
+                  onStartSelling={() => handleOpenMerchantHub('store')}
+                  onBrowseStores={handleBrowseVerifiedStores}
+                  onBrowseServices={() => setActiveView('services')}
+                  storesLoading={isStoresLoading}
+                />
+                {/* An approved store is worth showing even before it lists its first
+                    product, so the directory is not hidden behind the catalog empty state. */}
+                {homeStores.length > 0 && (
+                  <div className="mx-auto w-full max-w-[1440px] px-3 pb-8 sm:px-6">
+                    <StoreSpotlight
+                      stores={homeStores}
+                      title="Verified Stores & Showrooms"
+                      subtitle="Newly approved merchants appear first"
+                      onSelectStore={handleSelectStore}
+                      onViewAll={() => setActiveView('stores')}
+                    />
+                  </div>
+                )}
+              </>
             ) : (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-5 space-y-8 sm:space-y-10 overflow-hidden">
               {/* SECTION 1: Top Picks */}
@@ -1972,6 +2021,35 @@ export default function App() {
                 </section>
               )}
 
+              {/* SECTION: live listings outside the standard categories */}
+              {moreProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <ShoppingBag className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
+                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        More From The Marketplace
+                      </h2>
+                    </div>
+                    <span className="text-xs font-semibold text-[#5A6872] dark:text-slate-400 shrink-0 whitespace-nowrap">
+                      {moreProducts.length} {moreProducts.length === 1 ? 'listing' : 'listings'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {moreProducts.map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
               {/* SECTION 7: Certified Blue-Collar Technicians Strip */}
               {services.length > 0 && (
               <section className="bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-4 sm:p-5 shadow-[var(--shadow-card)]">
@@ -2285,8 +2363,10 @@ export default function App() {
         isOpen={isMerchantHubOpen}
         onClose={() => {
           setIsMerchantHubOpen(false);
-          // An approval may have landed while the hub was open, so pick it up on exit.
+          // An approval, or a product saved from the dashboard, may have landed while the
+          // hub was open, so pick both the merchant's store and the public catalog up.
           void refreshMyStore();
+          void refreshCatalog();
         }}
         onAddProduct={handleAddNewProduct}
         onAddStore={handleAddNewStore}
@@ -2364,7 +2444,7 @@ export default function App() {
         onClose={handleCloseApprovals}
         onShowToast={showToast}
         onReviewed={() => {
-          void refreshStores();
+          void refreshCatalog();
         }}
       />
 
