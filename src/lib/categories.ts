@@ -1,4 +1,4 @@
-import type { Category } from '../types';
+import type { Category } from '../types.js';
 
 /**
  * Every product category the homepage renders as its own section. A live product whose

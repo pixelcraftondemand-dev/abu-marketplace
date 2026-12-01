@@ -56,7 +56,7 @@ export const LEGAL_DOCS: LegalDocument[] = [
       },
       {
         heading: '5. Limitation of Liability & Dispute Resolution',
-        content: 'ABU Marketplace is governed by and construed in accordance with the Laws of the Republic of Sierra Leone. Any dispute arising under these Terms shall first be submitted to informal mediation via the ABU Freetown Customer Support Desk (Siaka Stevens Street, Freetown) before escalation to the High Court of Sierra Leone.'
+        content: 'ABU Marketplace is governed by and construed in accordance with the Laws of the Republic of Sierra Leone. Any dispute arising under these Terms shall first be submitted to informal mediation via the ABU Freetown Customer Support Desk (30 Pratt Street, New England Ville, Freetown) before escalation to the High Court of Sierra Leone.'
       }
     ]
   },

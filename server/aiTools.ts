@@ -1,6 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
-import { isSupabaseConfigured, supabaseAdmin } from './supabase.ts';
-import { categorizeProduct } from '../src/lib/autoCategory.ts';
+import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
+import { categorizeProduct } from '../src/lib/autoCategory.js';
 
 /**
  * Paid AI tools for merchants: a product description writer and a product photo

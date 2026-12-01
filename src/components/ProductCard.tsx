@@ -71,7 +71,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           onSelect(product);
         }
       }}
-      className="group bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] hover:border-[#0B3B60]/70 dark:hover:border-[#38BDF8]/60 transition-all duration-200 cursor-pointer flex flex-col justify-between overflow-hidden shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-0.5 h-full"
+      className="group relative bg-white dark:bg-[#0F1B26] rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] hover:border-[#0B3B60]/60 dark:hover:border-[#38BDF8]/60 transition-all duration-300 ease-out cursor-pointer flex flex-col justify-between overflow-hidden shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-1 h-full"
     >
       {/* 1:1 Image Container with Strict Aspect Ratio & Zero Layout Shift */}
       <div className="relative aspect-square w-full bg-[#F4F6F8] dark:bg-[#091118] overflow-hidden flex items-center justify-center">
@@ -84,7 +84,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
             decoding="async"
             fetchPriority={priority ? 'high' : 'auto'}
             onError={handleImageError}
-            className="w-full h-full object-cover object-center group-hover:scale-105 transition-transform duration-300"
+            className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.06]"
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8FAFC] to-[#EDF2F7] dark:from-[#091118] dark:to-[#15222E] p-3 text-center select-none">
@@ -97,6 +97,12 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
             </span>
           </div>
         )}
+
+        {/* A quiet vignette on hover makes the photograph feel lit rather than flat. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#002541]/20 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+        />
 
         {/* Discount Badge if available */}
         {product.discountPercent && product.discountPercent > 0 && (
@@ -154,7 +160,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           <button
             type="button"
             onClick={(e) => onAddToCart(product, e)}
-            className="w-8 h-8 rounded-full bg-[#0B3B60] hover:bg-[#00875A] text-white flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 shadow-sm"
+            className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0B3B60] to-[#002541] hover:from-[#00875A] hover:to-[#00704A] text-white flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 shadow-sm ring-2 ring-transparent hover:ring-[#8df7c1]/40"
             title="Add to cart"
             aria-label="Add to cart"
           >

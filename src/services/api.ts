@@ -258,31 +258,44 @@ export const api = {
     destinationId: string;
     streetAddress: string;
     landmark?: string;
+    /** Optional receipt address; guests may leave it blank. */
+    email?: string;
     paymentMethod: MobileMoneyProvider;
     buyerId?: string;
-  }): Promise<Order | null> {
-    try {
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-        ...await authHeaders(),
-      };
+    /** Stable per checkout attempt, so a retried submission cannot duplicate the order. */
+    idempotencyKey?: string;
+  }): Promise<Order> {
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      ...await authHeaders(),
+    };
 
-      const res = await fetch('/api/orders', {
+    let res: Response;
+    try {
+      res = await fetch('/api/orders', {
         method: 'POST',
         headers,
         body: JSON.stringify(orderPayload),
       });
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to create order');
-      }
-      const data = await res.json();
-      return data.data;
-    } catch (err) {
-      console.warn('API error creating order:', err);
-      return null;
+    } catch {
+      // A dropped connection is retryable: the idempotency key makes the retry safe.
+      throw new ApiError(
+        'We could not reach the server. Check your connection and try again.',
+        0,
+        'NETWORK_ERROR',
+      );
     }
+
+    // The server's message names the real problem (sold out, missing address, storage
+    // failure), so the shopper gets something actionable instead of a generic failure.
+    if (!res.ok) {
+      return throwApiError(res, 'We could not confirm your order. It was not placed. Please try again.');
+    }
+    const data = await res.json();
+    if (!data?.data?.id) {
+      throw new ApiError('The server did not confirm an order. Please try again.', 500, 'BAD_RESPONSE');
+    }
+    return data.data;
   },
 
   // 4b. Fetch Orders with Better Auth Row-Level Security

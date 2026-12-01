@@ -1,0 +1,410 @@
+/**
+ * Order placement: the single place where a checkout request becomes a priced,
+ * persisted order.
+ *
+ * The catalog the storefront shows is assembled from three sources (merchant-owned
+ * products, admin-approved listings and the legacy in-memory catalog). Order placement
+ * must resolve items from that same union, otherwise a product a shopper can put in the
+ * basket is answered with "unavailable" at the last step.
+ *
+ * Nothing here trusts client prices or totals: every line is re-priced from the live
+ * catalog before the order is written.
+ */
+
+import { createHash } from 'node:crypto';
+import type { LocationNode, Order, Product } from '../src/types.js';
+import { hasDeliveryErrors, validateDeliveryDetails } from '../src/lib/checkoutValidation.js';
+import { sanitizeLongText, sanitizeNumber, sanitizePhone, sanitizeText } from './security.js';
+
+/** A checkout request the shopper can fix (bad address, missing stock, sold-out item). */
+export class OrderRequestError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly fields?: Record<string, string>;
+
+  constructor(message: string, status: number, code: string, fields?: Record<string, string>) {
+    super(message);
+    this.name = 'OrderRequestError';
+    this.status = status;
+    this.code = code;
+    this.fields = fields;
+  }
+}
+
+/** A stored order row, as read back from the `orders` table. */
+export interface StoredOrderRow {
+  id: string;
+  tracking_number: string;
+  buyer_id: string | null;
+  recipient_name: string;
+  phone: string;
+  destination_id: string;
+  street_address: string;
+  landmark: string | null;
+  payment_method: string;
+  payment_status: string;
+  order_status: string;
+  subtotal_sle: number | string;
+  delivery_fee_sle: number | string;
+  total_sle: number | string;
+  created_at: string;
+}
+
+/** A stored line item, as read back from `order_items`. */
+export interface StoredOrderItemRow {
+  order_id: string;
+  product_id: string;
+  store_id: string | null;
+  title: string;
+  quantity: number | string;
+  unit_price_sle: number | string;
+}
+
+/** One priced line, ready to be persisted. */
+export interface PricedOrderLine {
+  product: Product;
+  quantity: number;
+}
+
+/** The order fields the persistence layer writes. */
+export interface PersistedOrder {
+  id: string;
+  trackingNumber: string;
+  buyerId?: string;
+  recipientName: string;
+  phone: string;
+  destinationId: string;
+  streetAddress: string;
+  landmark: string;
+  paymentMethod: string;
+  paymentStatus: string;
+  orderStatus: string;
+  subtotalSLE: number;
+  deliveryFeeSLE: number;
+  totalSLE: number;
+}
+
+export interface PlaceOrderInput {
+  items?: unknown;
+  recipientName?: unknown;
+  phone?: unknown;
+  destinationId?: unknown;
+  streetAddress?: unknown;
+  landmark?: unknown;
+  paymentMethod?: unknown;
+  /** Client-generated key so a retried submission cannot duplicate an order. */
+  idempotencyKey?: unknown;
+  buyerId?: string | null;
+}
+
+export interface PlaceOrderDeps {
+  /** The same locations the storefront renders (ids and fees must match). */
+  locations: LocationNode[];
+  /** Every sellable product, from every catalog source. */
+  loadCatalog: () => Promise<Product[]>;
+  /** Writes the order and its line items; throws a duplicate-marked error on a clash. */
+  saveOrder: (order: PersistedOrder, items: PricedOrderLine[]) => Promise<void>;
+  /** Reads back an order previously written with this id, if any. */
+  findOrder: (orderId: string) => Promise<Order | null>;
+  /** Best-effort stock decrement; a failure here must not fail the order. */
+  decrementStock?: (lines: Array<{ productId: string; quantity: number }>) => Promise<void>;
+  log?: (message: string, details?: Record<string, unknown>) => void;
+}
+
+export interface PlaceOrderResult {
+  order: Order;
+  /** True when this request replayed an order that was already stored. */
+  duplicate: boolean;
+}
+
+const DEFAULT_PRODUCT_IMAGE = '/products/flagship_smartphone_device_1791485459581.jpg';
+const ALLOWED_PAYMENT_METHODS = ['cash', 'orange', 'afrimoney'];
+const TRACKING_ATTEMPTS = 3;
+
+/**
+ * The storefront catalog union. Approved listings used to be left out of the order
+ * resolver while still being sold in the browser, which is precisely how a product a
+ * shopper could add to the basket became "unavailable" at confirmation. Order matters:
+ * the first source with an id wins, so a merchant's live row beats a stale copy.
+ */
+export function sellableCatalog(...sources: Product[][]): Product[] {
+  const byId = new Map<string, Product>();
+  for (const source of sources) {
+    for (const product of source) {
+      if (product?.id && !byId.has(product.id)) byId.set(product.id, product);
+    }
+  }
+  return [...byId.values()];
+}
+
+function isDuplicateError(error: unknown): boolean {
+  return Boolean((error as { isDuplicate?: boolean } | null)?.isDuplicate);
+}
+
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+function trackingNumber(): string {
+  return `ABU-SL-${Math.floor(10000 + Math.random() * 90000)}`;
+}
+
+/**
+ * A retried submission reuses the same order id, so the database's primary key is the
+ * idempotency guard. The buyer id is part of the hash so two shoppers can never share a
+ * key by accident (or on purpose).
+ */
+function idempotentOrderId(key: string | null, buyerId: string | null | undefined, phone: string): string | null {
+  if (!key) return null;
+  const scope = buyerId ? `buyer:${buyerId}` : `guest:${phone.replace(/\D/g, '')}`;
+  return `ord-${createHash('sha256').update(`${scope}:${key}`).digest('hex').slice(0, 24)}`;
+}
+
+/** Where a customer sees their order again: a newly placed one, or a stored one. */
+export function toApiOrder(
+  row: StoredOrderRow,
+  itemRows: StoredOrderItemRow[],
+  locations: LocationNode[],
+): Order {
+  const destination =
+    locations.find((location) => location.id === row.destination_id) || locations[0];
+  const placedAt = new Date(row.created_at);
+  return {
+    id: row.id,
+    trackingNumber: row.tracking_number,
+    items: itemRows.map((item) => ({
+      quantity: Number(item.quantity) || 1,
+      product: {
+        id: item.product_id,
+        title: item.title,
+        category: 'Others',
+        priceSLE: Number(item.unit_price_sle) || 0,
+        originalPriceSLE: Number(item.unit_price_sle) || 0,
+        rating: 0,
+        reviewCount: 0,
+        soldCount: 0,
+        stockCount: 0,
+        image: DEFAULT_PRODUCT_IMAGE,
+        sellerName: 'ABU Verified Merchant',
+        sellerLocation: 'Sierra Leone',
+        isVerifiedSeller: true,
+        sellerRating: 0,
+        description: '',
+        specifications: {},
+        features: [],
+        ...(item.store_id ? { storeId: item.store_id } : {}),
+      },
+    })),
+    subtotalSLE: Number(row.subtotal_sle) || 0,
+    deliveryFeeSLE: Number(row.delivery_fee_sle) || 0,
+    totalSLE: Number(row.total_sle) || 0,
+    recipientName: row.recipient_name,
+    phone: row.phone,
+    destination,
+    streetAddress: row.street_address,
+    landmark: row.landmark || '',
+    paymentMethod: (ALLOWED_PAYMENT_METHODS.includes(row.payment_method)
+      ? row.payment_method
+      : 'cash') as Order['paymentMethod'],
+    // The stored status is richer than the browser union; pass it through for display.
+    paymentStatus: row.payment_status as Order['paymentStatus'],
+    orderStatus: (['placed', 'packed', 'in_transit', 'delivered'].includes(row.order_status)
+      ? row.order_status
+      : 'placed') as Order['orderStatus'],
+    placedAt: Number.isNaN(placedAt.getTime())
+      ? ''
+      : placedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    estimatedDelivery: destination?.transitTime || '',
+  };
+}
+
+/**
+ * Validates and prices a checkout request, persists it once, and returns the order the
+ * browser should show. Throws `OrderRequestError` for anything a shopper can act on,
+ * including a storage failure (which is never reported as a placed order).
+ */
+export async function placeOrder(
+  input: PlaceOrderInput,
+  deps: PlaceOrderDeps,
+): Promise<PlaceOrderResult> {
+  const log = deps.log ?? (() => {});
+  const items: any[] = Array.isArray(input.items) ? input.items : [];
+
+  if (!items.length) {
+    throw new OrderRequestError('Your cart is empty. Add an item before checking out.', 400, 'EMPTY_CART');
+  }
+  if (items.length > 50) {
+    throw new OrderRequestError('Too many items in one order.', 400, 'TOO_MANY_ITEMS');
+  }
+
+  // The browser validates these before payment; repeating the check here means an order
+  // can never be created with a blank name, unreachable phone or no street address.
+  const deliveryErrors = validateDeliveryDetails({
+    recipientName: String(input.recipientName ?? ''),
+    phone: String(input.phone ?? ''),
+    streetAddress: String(input.streetAddress ?? ''),
+    landmark: String(input.landmark ?? ''),
+  });
+  if (hasDeliveryErrors(deliveryErrors)) {
+    throw new OrderRequestError(
+      'Please complete the delivery details before placing the order.',
+      400,
+      'INVALID_DELIVERY_DETAILS',
+      deliveryErrors,
+    );
+  }
+
+  const catalog = await deps.loadCatalog();
+  const sellable = new Map(catalog.map((product) => [product.id, product]));
+  const pricedItems: PricedOrderLine[] = [];
+
+  for (const item of items) {
+    const productId = String(item?.product?.id ?? '');
+    const product = sellable.get(productId);
+    if (!product || !(product.priceSLE > 0)) {
+      log('[orders] cart item is not in the sellable catalog', { productId });
+      throw new OrderRequestError(
+        'One of the items in your cart is no longer available. Please remove it and try again.',
+        400,
+        'ITEM_UNAVAILABLE',
+      );
+    }
+    const quantity = sanitizeNumber(item.quantity, 1, 99) || 1;
+    pricedItems.push({ product, quantity });
+  }
+
+  // Two lines for the same product are merged so stock is checked and taken once.
+  const merged = new Map<string, PricedOrderLine>();
+  for (const line of pricedItems) {
+    const existing = merged.get(line.product.id);
+    if (existing) existing.quantity += line.quantity;
+    else merged.set(line.product.id, { ...line });
+  }
+  const lines = [...merged.values()];
+  // Stock is checked after merging two lines for the same product, so 6 + 6 cannot
+  // slip past a stock of 10 as two "allowed" lines.
+  for (const line of lines) {
+    if (line.product.storeId && line.quantity > line.product.stockCount) {
+      throw new OrderRequestError(
+        `${line.product.title} only has ${line.product.stockCount} left in stock.`,
+        409,
+        'INSUFFICIENT_STOCK',
+      );
+    }
+  }
+
+  const destination =
+    deps.locations.find((location) => location.id === String(input.destinationId ?? '')) ||
+    deps.locations[0];
+  if (!destination) {
+    throw new OrderRequestError('Choose a delivery destination.', 400, 'INVALID_DESTINATION');
+  }
+
+  const subtotal = round(lines.reduce((sum, line) => sum + line.product.priceSLE * line.quantity, 0));
+  const deliveryFee = destination.deliveryFeeSLE;
+  const total = round(subtotal + deliveryFee);
+  const paymentMethod = ALLOWED_PAYMENT_METHODS.includes(String(input.paymentMethod ?? ''))
+    ? String(input.paymentMethod)
+    : 'cash';
+  const phone = sanitizePhone(input.phone) || '';
+  const recipientName = sanitizeText(input.recipientName, 120) || 'Sierra Leone Customer';
+  const streetAddress = sanitizeLongText(input.streetAddress, 200) || 'Central';
+  const landmark = sanitizeText(input.landmark, 120);
+
+  const rawKey = typeof input.idempotencyKey === 'string' ? input.idempotencyKey.trim() : '';
+  const key = rawKey.length >= 8 && rawKey.length <= 200 ? rawKey : null;
+  const stableId = idempotentOrderId(key, input.buyerId, phone);
+  const orderId = stableId || `ord-${Date.now()}-${Math.floor(Math.random() * 1_000_000)}`;
+
+  // A repeat submission (double click, browser retry, reconnect) returns the order that
+  // already exists instead of creating a second one.
+  if (stableId) {
+    const existing = await deps.findOrder(stableId);
+    if (existing) return { order: existing, duplicate: true };
+  }
+
+  const persisted: PersistedOrder = {
+    id: orderId,
+    trackingNumber: trackingNumber(),
+    buyerId: input.buyerId || undefined,
+    recipientName,
+    phone: phone || '076 000 000',
+    destinationId: destination.id,
+    streetAddress,
+    landmark,
+    paymentMethod,
+    // Pay on Delivery is unpaid until the shopper inspects and pays on arrival.
+    paymentStatus: paymentMethod === 'cash' ? 'pending_delivery_inspection' : 'authorized',
+    orderStatus: 'placed',
+    subtotalSLE: subtotal,
+    deliveryFeeSLE: deliveryFee,
+    totalSLE: total,
+  };
+
+  let saved = false;
+  for (let attempt = 0; attempt < TRACKING_ATTEMPTS && !saved; attempt += 1) {
+    try {
+      await deps.saveOrder(persisted, lines);
+      saved = true;
+    } catch (error) {
+      if (!isDuplicateError(error)) {
+        log('[orders] could not persist the order', { orderId, error });
+        throw new OrderRequestError(
+          'We could not save your order right now. Please try again in a moment.',
+          503,
+          'ORDER_NOT_SAVED',
+        );
+      }
+      // The same request may have won the race, or the tracking number collided.
+      const existing = stableId ? await deps.findOrder(stableId) : null;
+      if (existing) return { order: existing, duplicate: true };
+      persisted.trackingNumber = trackingNumber();
+    }
+  }
+
+  if (!saved) {
+    log('[orders] order could not be saved after retries', { orderId });
+    throw new OrderRequestError(
+      'We could not save your order right now. Please try again in a moment.',
+      503,
+      'ORDER_NOT_SAVED',
+    );
+  }
+
+  // Stock is secondary to the order itself: a failed decrement is logged, never turned
+  // into a checkout failure for a shopper whose order is already placed.
+  if (deps.decrementStock) {
+    await deps.decrementStock(
+      lines
+        .filter((line) => line.product.storeId)
+        .map((line) => ({ productId: line.product.id, quantity: line.quantity })),
+    ).catch((error) => log('[orders] could not decrement merchant stock', { orderId, error }));
+  }
+
+  const order: Order = {
+    id: persisted.id,
+    trackingNumber: persisted.trackingNumber,
+    items: lines.map((line) => ({ product: line.product, quantity: line.quantity })),
+    subtotalSLE: subtotal,
+    deliveryFeeSLE: deliveryFee,
+    totalSLE: total,
+    recipientName,
+    phone: persisted.phone,
+    destination,
+    streetAddress,
+    landmark,
+    paymentMethod: paymentMethod as Order['paymentMethod'],
+    paymentStatus: persisted.paymentStatus as Order['paymentStatus'],
+    orderStatus: 'placed',
+    placedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+    estimatedDelivery: destination.transitTime,
+  };
+
+  log('[orders] placed', {
+    orderId,
+    itemCount: lines.length,
+    totalSLE: total,
+    paymentMethod,
+  });
+  return { order, duplicate: false };
+}

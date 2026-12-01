@@ -7,10 +7,9 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
-import type { Product, VendorStore, BlueCollarService, ServiceBooking } from './src/types';
-import { productMatchesQuery, productSearchScore } from './src/lib/search.ts';
-import { categorizeProduct } from './src/lib/autoCategory.ts';
-import { hasDeliveryErrors, validateDeliveryDetails } from './src/lib/checkoutValidation.ts';
+import type { Product, VendorStore, BlueCollarService, ServiceBooking, LocationNode, Order } from './src/types.js';
+import { productMatchesQuery, productSearchScore } from './src/lib/search.js';
+import { categorizeProduct } from './src/lib/autoCategory.js';
 
 import {
   getSessionUser,
@@ -18,7 +17,7 @@ import {
   SupabaseConfigurationError,
   supabaseAdmin,
   withAuthCode,
-} from './server/supabase.ts';
+} from './server/supabase.js';
 import {
   approveSubmission,
   approvedListings,
@@ -33,9 +32,9 @@ import {
   updateApprovalNote,
   warmApprovedCache,
   type SubmissionStatus,
-} from './server/storeSubmissions.ts';
-import { merchantApplicationsHandler } from './server/merchantApplications.ts';
-import { submissionErrorResponse } from './server/submissionErrors.ts';
+} from './server/storeSubmissions.js';
+import { merchantApplicationsHandler } from './server/merchantApplications.js';
+import { submissionErrorResponse } from './server/submissionErrors.js';
 import {
   activeMerchantProducts,
   approvedStoreForOwner,
@@ -43,6 +42,9 @@ import {
   createMerchantProduct,
   decrementMerchantStock,
   deleteMerchantProduct,
+  findOrderByTracking,
+  findStoredOrder,
+  listBuyerOrders,
   listMerchantProducts,
   merchantOverview,
   readProductInput,
@@ -54,8 +56,9 @@ import {
   updateMerchantStore,
   updateOrderFulfillment,
   type FulfillmentStatus,
-} from './server/merchant.ts';
-import { recentMail } from './server/mailer.ts';
+} from './server/merchant.js';
+import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
+import { recentMail, sendOrderConfirmation } from './server/mailer.js';
 import {
   AiToolsError,
   PRO_PLAN,
@@ -63,9 +66,9 @@ import {
   generateDescription,
   generateProductImage,
   readEntitlement,
-} from './server/aiTools.ts';
-import { getStoreLogoExtension, MAX_STORE_LOGO_BYTES } from './server/storeLogo.ts';
-import { getClerkKeys } from './server/clerkKeys.ts';
+} from './server/aiTools.js';
+import { getStoreLogoExtension, MAX_STORE_LOGO_BYTES } from './server/storeLogo.js';
+import { getClerkKeys } from './server/clerkKeys.js';
 import {
   applySecurity,
   rateLimit,
@@ -75,7 +78,7 @@ import {
   sanitizeImageAsset,
   sanitizeNumber,
   pickAllowed,
-} from './server/security.ts';
+} from './server/security.js';
 
 /** Resolves the signed-in caller, or null. Used to gate submissions and the admin queue. */
 async function currentActor(req: Request) {
@@ -144,7 +147,7 @@ app.use('/products', express.static(path.resolve(__dirname, 'public', 'products'
 app.use('/images', express.static(path.resolve(__dirname, 'public', 'images'), STATIC_CACHE_OPTIONS));
 
 // Sierra Leone logistics locations
-const LOCATIONS = [
+const LOCATIONS: LocationNode[] = [
   {
     id: 'freetown-central',
     name: 'Freetown (Central / CBD)',
@@ -589,6 +592,20 @@ app.get('/api/orders', requireSupabaseForBearer, async (req: Request, res: Respo
   const callerPhone = authUser?.phoneNumber || null;
   const callerUserId = authUser?.id || null;
 
+  // Persisted history comes first: the in-memory array is empty after every cold start,
+  // so a paid order placed yesterday used to disappear from the shopper's account.
+  const persistedOrders: any[] = [];
+  const storedIds = new Set<string>();
+  if (callerUserId) {
+    const { orders: storedRows, items: storedItems } = await listBuyerOrders(callerUserId);
+    for (const row of storedRows) {
+      persistedOrders.push(
+        toApiOrder(row, storedItems.filter((item) => item.order_id === row.id), LOCATIONS),
+      );
+      storedIds.add(row.id);
+    }
+  }
+
   // Row-Level Security (RLS) enforcement
   if (callerRole === 'admin' || callerRole === 'logistics_agent') {
     return res.json({ success: true, count: orders.length, data: orders, rlsEnforced: true, scope: 'admin' });
@@ -596,6 +613,7 @@ app.get('/api/orders', requireSupabaseForBearer, async (req: Request, res: Respo
 
   // Filter orders where caller is the verified buyer
   const sanitizedOrders = orders.filter((o) => {
+    if (storedIds.has(o.id)) return false;
     if (callerUserId && o.buyerId === callerUserId) return true;
     if (callerPhone) {
       const clean1 = String(callerPhone).replace(/\D/g, '');
@@ -607,39 +625,80 @@ app.get('/api/orders', requireSupabaseForBearer, async (req: Request, res: Respo
     return false;
   });
 
+  const visibleOrders = [...persistedOrders, ...sanitizedOrders];
   res.json({ 
     success: true, 
-    count: sanitizedOrders.length, 
-    data: sanitizedOrders,
+    count: visibleOrders.length, 
+    data: visibleOrders,
     rlsEnforced: true,
     scope: 'user_restricted',
   });
 });
 
-app.get('/api/orders/:trackingNumber', (req: Request, res: Response) => {
-  const trackingNumber = req.params.trackingNumber.toUpperCase();
-  const order = orders.find((o) => o.trackingNumber.toUpperCase() === trackingNumber);
-  if (!order) {
-    return res.status(404).json({ success: false, error: 'Order not found with tracking number: ' + trackingNumber });
+/**
+ * The public tracking view: enough to reassure a shopper, never the delivery address,
+ * phone number or line-item prices.
+ */
+function publicOrderView(order: Order) {
+  return {
+    trackingNumber: order.trackingNumber,
+    orderStatus: order.orderStatus,
+    placedAt: order.placedAt,
+    estimatedDelivery: order.estimatedDelivery,
+    destination: {
+      name: order.destination?.name || 'Sierra Leone Hub',
+      hubName: order.destination?.hubName || 'Provincial Logistics Hub',
+    },
+    itemCount: order.items?.length || 1,
+    paymentStatus: order.paymentStatus,
+    paymentMethod: order.paymentMethod,
+  };
+}
+
+app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
+  const trackingNumber = req.params.trackingNumber.trim().toUpperCase();
+  if (!/^ABU-[A-Z0-9-]{4,24}$/.test(trackingNumber)) {
+    return res.status(400).json({
+      success: false,
+      code: 'INVALID_TRACKING_NUMBER',
+      error: 'Enter the tracking number printed on your receipt, for example ABU-SL-12345.',
+    });
   }
 
-  // Public order tracking view returns sanitized data conforming to privacy policy
-  res.json({ 
-    success: true, 
-    data: {
-      trackingNumber: order.trackingNumber,
-      orderStatus: order.orderStatus,
-      placedAt: order.placedAt,
-      estimatedDelivery: order.estimatedDelivery,
-      destination: {
-        name: order.destination?.name || 'Sierra Leone Hub',
-        hubName: order.destination?.hubName || 'Provincial Logistics Hub'
-      },
-      itemCount: order.items?.length || 1,
-      paymentStatus: order.paymentStatus,
-      paymentMethod: order.paymentMethod
-    },
-    rlsEnforced: true
+  // A shipment status is live data; a cached reply would show yesterday's step.
+  res.set('Cache-Control', 'no-store');
+
+  const inMemory = orders.find((o) => o.trackingNumber.toUpperCase() === trackingNumber);
+  if (inMemory) {
+    return res.json({ success: true, data: publicOrderView(inMemory), rlsEnforced: true });
+  }
+
+  // The in-memory list is empty after every cold start, so a guest checking yesterday's
+  // receipt is answered from the persisted order rather than a false 404.
+  try {
+    const stored = await findOrderByTracking(trackingNumber);
+    if (stored) {
+      return res.json({
+        success: true,
+        data: publicOrderView(toApiOrder(stored.order, stored.items, LOCATIONS)),
+        rlsEnforced: true,
+      });
+    }
+  } catch (err) {
+    // A database outage is not the same as a bogus tracking number, and telling a paying
+    // customer their order does not exist would be worse than asking them to retry.
+    console.error('[orders] tracking lookup failed:', err);
+    return res.status(503).json({
+      success: false,
+      code: 'TRACKING_UNAVAILABLE',
+      error: 'We could not reach order records just now. Please try again in a moment.',
+    });
+  }
+
+  return res.status(404).json({
+    success: false,
+    code: 'ORDER_NOT_FOUND',
+    error: 'Order not found with tracking number: ' + trackingNumber,
   });
 });
 
@@ -647,141 +706,117 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
   if (!rateLimit(req, res, 'order-post', 20, 10 * 60 * 1000)) return;
   const body = pickAllowed(req.body, [
     'items', 'recipientName', 'phone', 'destinationId',
-    'streetAddress', 'landmark', 'paymentMethod',
+    'streetAddress', 'landmark', 'paymentMethod', 'idempotencyKey', 'email',
   ]);
-  const items: any[] = Array.isArray(body.items) ? body.items : [];
+  const sessionUser: any = await getSessionUser(req);
 
-  if (!items.length) {
-    return res.status(400).json({ success: false, error: 'Order items cannot be empty' });
-  }
-  if (items.length > 50) {
-    return res.status(400).json({ success: false, error: 'Too many items in one order' });
-  }
+  try {
+    const result = await placeOrder(
+      {
+        items: body.items,
+        recipientName: body.recipientName,
+        phone: body.phone,
+        destinationId: body.destinationId,
+        streetAddress: body.streetAddress,
+        landmark: body.landmark,
+        paymentMethod: body.paymentMethod,
+        idempotencyKey: body.idempotencyKey,
+        buyerId: sessionUser?.id || null,
+      },
+      {
+        locations: LOCATIONS,
+        // Resolve items from the exact union the storefront sells from. Approved
+        // listings were missing here, so any product that reached the catalog through
+        // the approval queue was rejected as "unavailable" at the final step.
+        loadCatalog: async () => {
+          const [merchant, approved] = await Promise.all([
+            merchantCatalog(),
+            approvedListings<Product>('product'),
+          ]);
+          return sellableCatalog(merchant, approved, products);
+        },
+        saveOrder: async (order, lines) => {
+          await recordOrder(
+            { ...order },
+            lines.map((line) => ({
+              orderId: order.id,
+              productId: line.product.id,
+              storeId: line.product.storeId || null,
+              title: line.product.title,
+              quantity: line.quantity,
+              unitPriceSLE: line.product.priceSLE,
+            })),
+          );
+        },
+        findOrder: async (orderId) => {
+          const inMemory = orders.find((order) => order.id === orderId);
+          if (inMemory) return inMemory;
+          const stored = await findStoredOrder(orderId);
+          return stored ? toApiOrder(stored.order, stored.items, LOCATIONS) : null;
+        },
+        decrementStock: decrementMerchantStock,
+        log: (message, details) => console.info(message, details ?? ''),
+      },
+    );
 
-  // The browser validates these before payment; repeating the check here means an order
-  // can never be created with a blank name, unreachable phone or no street address.
-  const deliveryErrors = validateDeliveryDetails({
-    recipientName: String(body.recipientName ?? ''),
-    phone: String(body.phone ?? ''),
-    streetAddress: String(body.streetAddress ?? ''),
-    landmark: String(body.landmark ?? ''),
-  });
-  if (hasDeliveryErrors(deliveryErrors)) {
-    return res.status(400).json({
-      success: false,
-      error: 'Please complete the delivery details before placing the order.',
-      fields: deliveryErrors,
-    });
-  }
-
-  // Price and resolve every line item on the server: client-supplied prices
-  // must never be trusted when totals and stock are computed. Merchant catalog
-  // products are resolved here too, so a merchant's own stock can be sold.
-  const merchant = await merchantCatalog();
-  const sellable = [...merchant, ...products];
-  const pricedItems = [];
-  for (const item of items) {
-    const prod = sellable.find((p) => p.id === item?.product?.id);
-    if (!prod || !prod.priceSLE) {
-      return res.status(400).json({ success: false, error: 'One of the cart items is unavailable' });
+    if (!result.duplicate) {
+      // The in-memory copy drives this process's order list; buyerId lets the RLS
+      // filter above still match it when Supabase is not configured.
+      orders.unshift({ ...result.order, ...(sessionUser?.id ? { buyerId: sessionUser.id } : {}) });
+      // Legacy catalog stock lives in process memory; merchant stock is decremented in
+      // the database by decrementMerchantStock above.
+      for (const line of result.order.items) {
+        const prod = products.find((p) => p.id === line.product.id);
+        if (prod) {
+          prod.stockCount = Math.max(0, prod.stockCount - line.quantity);
+          prod.soldCount += line.quantity;
+        }
+      }
     }
-    const quantity = sanitizeNumber(item.quantity, 1, 99) || 1;
-    // A merchant product carries its live stock, so an order cannot oversell it.
-    if (prod.storeId && quantity > prod.stockCount) {
-      return res.status(409).json({
+
+    res.status(result.duplicate ? 200 : 201).json({
+      success: true,
+      data: result.order,
+      duplicate: result.duplicate,
+    });
+
+    // The receipt is best-effort and deliberately outside the response path: the order is
+    // already committed, so a missing Resend key, provider outage or bad address can
+    // only lose the email, never the sale or the confirmation screen.
+    if (!result.duplicate) {
+      const receiptTo = String(body.email || sessionUser?.email || '').trim().toLowerCase();
+      if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(receiptTo) && receiptTo.length <= 254) {
+        void sendOrderConfirmation({
+          to: receiptTo,
+          recipientName: result.order.recipientName,
+          trackingNumber: result.order.trackingNumber,
+          totalSLE: result.order.totalSLE,
+          deliveryFeeSLE: result.order.deliveryFeeSLE,
+          paymentMethod: result.order.paymentMethod,
+          destinationName: result.order.destination?.name || 'Sierra Leone',
+          itemCount: result.order.items.reduce((sum, line) => sum + line.quantity, 0),
+        }).catch((err) => {
+          console.error('[mail] order confirmation could not be sent:', err?.message || err);
+        });
+      }
+    }
+  } catch (err) {
+    if (err instanceof OrderRequestError) {
+      console.warn('[orders] checkout rejected:', err.code, err.message);
+      return res.status(err.status).json({
         success: false,
-        error: `${prod.title} only has ${prod.stockCount} left in stock`,
+        error: err.message,
+        code: err.code,
+        ...(err.fields ? { fields: err.fields } : {}),
       });
     }
-    pricedItems.push({ product: prod, quantity });
+    console.error('[orders] unexpected checkout failure:', err);
+    res.status(500).json({
+      success: false,
+      error: 'Something went wrong while placing your order. Please try again.',
+      code: 'ORDER_FAILED',
+    });
   }
-
-  const destination = LOCATIONS.find((l) => l.id === body.destinationId) || LOCATIONS[0];
-  const subtotal = pricedItems.reduce(
-    (sum: number, item: any) => sum + item.product.priceSLE * item.quantity,
-    0
-  );
-  const deliveryFee = destination.deliveryFeeSLE;
-  const totalAmount = subtotal + deliveryFee;
-  const trackingNumber = `ABU-SL-${Math.floor(10000 + Math.random() * 90000)}`;
-
-  const sessionUser: any = await getSessionUser(req);
-  const buyerId = sessionUser?.id || undefined;
-  const paymentMethod = ['cash', 'orange', 'afrimoney'].includes(body.paymentMethod)
-    ? body.paymentMethod
-    : 'cash';
-
-  const newOrder = {
-    id: `ord-${Date.now()}`,
-    buyerId,
-    trackingNumber,
-    items: pricedItems,
-    subtotalSLE: subtotal,
-    deliveryFeeSLE: deliveryFee,
-    totalSLE: totalAmount,
-    recipientName: sanitizeText(body.recipientName, 120) || 'Sierra Leone Customer',
-    phone: sanitizePhone(body.phone) || '076 000 000',
-    destination,
-    streetAddress: sanitizeLongText(body.streetAddress, 200) || 'Central',
-    landmark: sanitizeText(body.landmark, 120),
-    paymentMethod,
-    paymentStatus: paymentMethod === 'cash' ? 'pending_delivery_inspection' : 'authorized',
-    orderStatus: 'placed',
-    placedAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    estimatedDelivery: destination.transitTime,
-  };
-
-  orders.unshift(newOrder);
-
-  // Update stock counts
-  pricedItems.forEach((item: any) => {
-    const prod = products.find((p) => p.id === item.product.id);
-    if (prod) {
-      prod.stockCount = Math.max(0, prod.stockCount - item.quantity);
-      prod.soldCount += item.quantity;
-    }
-  });
-
-  // Persist the order and its line items so merchants can see real sales. The order
-  // itself has already been accepted, so a storage failure is logged rather than
-  // turning a placed order into an error for the buyer.
-  try {
-    await recordOrder(
-      {
-        id: newOrder.id,
-        trackingNumber: newOrder.trackingNumber,
-        buyerId: newOrder.buyerId,
-        recipientName: newOrder.recipientName,
-        phone: newOrder.phone,
-        destinationId: destination.id,
-        streetAddress: newOrder.streetAddress,
-        landmark: newOrder.landmark,
-        paymentMethod: newOrder.paymentMethod,
-        paymentStatus: newOrder.paymentStatus,
-        orderStatus: newOrder.orderStatus,
-        subtotalSLE: newOrder.subtotalSLE,
-        deliveryFeeSLE: newOrder.deliveryFeeSLE,
-        totalSLE: newOrder.totalSLE,
-      },
-      pricedItems.map((item: any) => ({
-        orderId: newOrder.id,
-        productId: item.product.id,
-        storeId: item.product.storeId || null,
-        title: item.product.title,
-        quantity: item.quantity,
-        unitPriceSLE: item.product.priceSLE,
-      })),
-    );
-    await decrementMerchantStock(
-      pricedItems
-        .filter((item: any) => item.product.storeId)
-        .map((item: any) => ({ productId: item.product.id, quantity: item.quantity })),
-    );
-  } catch (err) {
-    console.error('[orders] could not persist the order:', err);
-  }
-
-  res.status(201).json({ success: true, data: newOrder });
 });
 
 // 5. Mobile Money USSD Gateway Simulation

@@ -281,8 +281,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
               onClick={item.onClick}
               className={`flex flex-col items-center justify-center p-2 sm:p-2.5 rounded-2xl transition-all duration-200 group cursor-pointer focus:outline-none border text-center shrink-0 w-[84px] sm:w-[102px] snap-start min-h-[92px] sm:min-h-[106px] ${
                 item.isActive
-                  ? 'bg-gradient-to-b from-[#0B3B60] to-[#002541] border-[#0B3B60] text-white shadow-[var(--shadow-card)] dark:from-[#00704A] dark:to-[#00563A] dark:border-[#00875A]'
-                  : 'bg-white dark:bg-[#0F1B26] border-[#E3E9EF] dark:border-[#1C2C3A] hover:-translate-y-0.5 hover:border-[#0B3B60]/50 dark:hover:border-[#38BDF8]/50 hover:shadow-[var(--shadow-card)] active:scale-[0.98]'
+                  ? 'bg-gradient-to-b from-[#0B3B60] to-[#002541] border-[#0B3B60] text-white shadow-[0_12px_24px_-16px_rgba(11,59,96,0.9)] ring-1 ring-[#8df7c1]/20 dark:from-[#00704A] dark:to-[#00563A] dark:border-[#00875A]'
+                  : 'bg-white dark:bg-[#0F1B26] border-[#E3E9EF] dark:border-[#1C2C3A] hover:-translate-y-0.5 hover:border-[#0B3B60]/50 dark:hover:border-[#38BDF8]/50 hover:shadow-[0_10px_22px_-16px_rgba(11,59,96,0.75)] active:scale-[0.98]'
               }`}
             >
               {/* Icon Container */}

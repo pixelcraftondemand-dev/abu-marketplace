@@ -1,7 +1,9 @@
-import { isSupabaseConfigured, supabaseAdmin } from './supabase.ts';
-import type { SubmissionRow } from './storeSubmissions.ts';
-import { categorizeProduct } from '../src/lib/autoCategory.ts';
-import type { Product } from '../src/types';
+import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
+import type { SubmissionRow } from './storeSubmissions.js';
+import { categorizeProduct } from '../src/lib/autoCategory.js';
+import type { Product } from '../src/types.js';
+
+import type { StoredOrderItemRow, StoredOrderRow } from './orders.js';
 
 /**
  * Merchant self-service data.
@@ -750,7 +752,17 @@ export async function recordOrder(
     delivery_fee_sle: order.deliveryFeeSLE,
     total_sle: order.totalSLE,
   });
-  if (error) throw new Error(`Could not save the order: ${error.message}`);
+  if (error) {
+    // The caller needs to tell a retried submission (same order id) apart from a
+    // tracking-number collision; PostgREST reports both as 23505.
+    const failure = new Error(`Could not save the order: ${error.message}`) as Error & {
+      code?: string;
+      isDuplicate?: boolean;
+    };
+    failure.code = error.code;
+    failure.isDuplicate = error.code === '23505';
+    throw failure;
+  }
 
   if (items.length) {
     const { error: itemsError } = await supabaseAdmin.from('order_items').insert(
@@ -791,4 +803,89 @@ export async function decrementMerchantStock(
       .eq('id', row.id);
     if (updateError) console.error('[orders] could not update merchant stock:', updateError.message);
   }
+}
+
+/**
+ * A stored order and its lines, used to answer a retried checkout with the order that
+ * already exists instead of creating a duplicate.
+ */
+export async function findStoredOrder(
+  orderId: string,
+): Promise<{ order: StoredOrderRow; items: StoredOrderItemRow[] } | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) {
+    // A read failure must not block a fresh checkout; the duplicate guard is best-effort
+    // and the order id is derived from the client's key either way.
+    console.error('[orders] could not check for an existing order:', error.message);
+    return null;
+  }
+  if (!data) return null;
+  const { data: items, error: itemsError } = await supabaseAdmin
+    .from('order_items')
+    .select('*')
+    .eq('order_id', orderId);
+  if (itemsError) console.error('[orders] could not load order items:', itemsError.message);
+  return { order: data as StoredOrderRow, items: (items || []) as StoredOrderItemRow[] };
+}
+
+/**
+ * Looks up one order by its public tracking number.
+ *
+ * Guest tracking used to read only the in-memory list, which is empty after every cold
+ * start, so a shopper checking yesterday's receipt got "not found" on a real order.
+ */
+export async function findOrderByTracking(
+  trackingNumber: string,
+): Promise<{ order: StoredOrderRow; items: StoredOrderItemRow[] } | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('tracking_number', trackingNumber)
+    .maybeSingle();
+  if (error) {
+    // Unlike the idempotency probe, a failure here must be visible: answering "not found"
+    // for a database outage would tell a paying customer their order does not exist.
+    throw new Error(`Could not look up the tracking number: ${error.message}`);
+  }
+  if (!data) return null;
+  const { data: items, error: itemsError } = await supabaseAdmin
+    .from('order_items')
+    .select('*')
+    .eq('order_id', data.id);
+  if (itemsError) {
+    console.error('[orders] could not load tracked order items:', itemsError.message);
+  }
+  return { order: data as StoredOrderRow, items: (items || []) as StoredOrderItemRow[] };
+}
+
+/** Every order the signed-in buyer placed, newest first, with its line items. */
+export async function listBuyerOrders(
+  buyerId: string,
+  limit = 50,
+): Promise<{ orders: StoredOrderRow[]; items: StoredOrderItemRow[] }> {
+  if (!isSupabaseConfigured()) return { orders: [], items: [] };
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('buyer_id', buyerId)
+    .order('created_at', { ascending: false })
+    .limit(limit);
+  if (error) {
+    console.error('[orders] could not load the buyer history:', error.message);
+    return { orders: [], items: [] };
+  }
+  const orders = (data || []) as StoredOrderRow[];
+  if (orders.length === 0) return { orders, items: [] };
+  const { data: items, error: itemsError } = await supabaseAdmin
+    .from('order_items')
+    .select('*')
+    .in('order_id', orders.map((order) => order.id));
+  if (itemsError) console.error('[orders] could not load the buyer line items:', itemsError.message);
+  return { orders, items: (items || []) as StoredOrderItemRow[] };
 }

@@ -1367,13 +1367,10 @@ export default function App() {
           {activeUser && intent === 'seller' && (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
               <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E3E9EF] bg-white px-3.5 py-2.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]">
-                <p className="mr-auto min-w-0 truncate text-[11px] font-semibold text-[#5A6872] dark:text-slate-400">
-                  Signed in as <strong className="text-[#1A242D] dark:text-white">{activeUser.name}</strong>
-                </p>
                 <button
                   type="button"
                   onClick={() => handleOpenMerchantHub(isShopApproved ? 'dashboard' : 'store')}
-                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#00875A] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] cursor-pointer"
+                  className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#00875A] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] cursor-pointer"
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
                   {isShopApproved ? 'My Store' : 'Create Store'}
@@ -1583,7 +1580,7 @@ export default function App() {
               {/* SECTION 1: Top Picks */}
               <section className="w-full">
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
+                  <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
                     Top Picks & Best Sellers
                   </h2>
                   <button
@@ -1622,7 +1619,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Sparkles className="w-4 h-4 text-[#D84315] shrink-0" />
-                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Fashion & Footwear Spotlight
                     </h2>
                   </div>
@@ -1652,7 +1649,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Sun className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Solar & Power Backup Systems
                     </h2>
                   </div>
@@ -1682,7 +1679,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Smartphone className="w-4 h-4 text-[#00875A] shrink-0" />
-                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Phones & Mobile Tech
                     </h2>
                   </div>
@@ -1712,7 +1709,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Headphones className="w-4 h-4 text-[#7A1CAC] shrink-0" />
-                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Electronics & Audio Gear
                     </h2>
                   </div>
@@ -1742,7 +1739,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <UtensilsCrossed className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
-                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Home & Kitchen Living
                     </h2>
                   </div>
@@ -1773,7 +1770,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <ShoppingBag className="w-4 h-4 text-[#059669] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Groceries, Pantry Foods & Beverages
                       </h2>
                     </div>
@@ -1805,7 +1802,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <UtensilsCrossed className="w-4 h-4 text-[#EA580C] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Kitchen Utensils, Cookware & Home Appliances
                       </h2>
                     </div>
@@ -1837,7 +1834,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Armchair className="w-4 h-4 text-[#B45309] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Home & Office Furniture (Lumbar Chairs & Desks)
                       </h2>
                     </div>
@@ -1869,7 +1866,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Bike className="w-4 h-4 text-[#0D9488] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Vehicles, E-Bikes & Electric Scooters
                       </h2>
                     </div>
@@ -1901,7 +1898,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Hammer className="w-4 h-4 text-[#E11D48] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Power Tools & Certified Safety Gear (Boots & Vests)
                       </h2>
                     </div>
@@ -1933,7 +1930,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Trophy className="w-4 h-4 text-[#10B981] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Sports Gears & Official Leone Stars Match Jerseys
                       </h2>
                     </div>
@@ -1965,7 +1962,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <BookOpen className="w-4 h-4 text-[#4F46E5] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Books, Sierra Leone Fine Art & Stationery Supplies
                       </h2>
                     </div>
@@ -1997,7 +1994,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Sparkles className="w-4 h-4 text-[#EC4899] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Skincare, Arabian Oud Perfumes & Hygiene
                       </h2>
                     </div>
@@ -2029,7 +2026,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Baby className="w-4 h-4 text-[#8B5CF6] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         Baby Essentials & Educational Kids Toys
                       </h2>
                     </div>
@@ -2061,7 +2058,7 @@ export default function App() {
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <ShoppingBag className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
-                      <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         More From The Marketplace
                       </h2>
                     </div>
@@ -2090,7 +2087,7 @@ export default function App() {
                 <div className="flex items-center justify-between mb-3 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Wrench className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
-                    <h2 className="text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                       Blue-Collar Artisans On Call
                     </h2>
                   </div>

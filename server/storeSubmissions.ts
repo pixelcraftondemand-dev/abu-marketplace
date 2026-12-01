@@ -1,4 +1,4 @@
-import { isSupabaseConfigured, supabaseAdmin } from './supabase.ts';
+import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 import {
   buildListingApprovalEmail,
   buildStoreApprovalEmail,
@@ -10,9 +10,9 @@ import {
   sendListingRejected,
   type BuiltEmail,
   type MailResult,
-} from './mailer.ts';
-import { categorizeProduct } from '../src/lib/autoCategory.ts';
-import type { VendorStore, Product, BlueCollarService } from '../src/types';
+} from './mailer.js';
+import { categorizeProduct } from '../src/lib/autoCategory.js';
+import type { VendorStore, Product, BlueCollarService } from '../src/types.js';
 
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 /** Store applications, single-item listings and artisan registrations share one queue. */

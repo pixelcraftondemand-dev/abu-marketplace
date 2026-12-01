@@ -1,6 +1,18 @@
 import React from 'react';
-import { ShieldCheck, Truck, Phone, MapPin, Store, RotateCcw, Sliders } from 'lucide-react';
+import {
+  ShieldCheck,
+  Truck,
+  Phone,
+  MapPin,
+  Store,
+  RotateCcw,
+  Sliders,
+  Clock,
+  MessageCircle,
+  ArrowUpRight,
+} from 'lucide-react';
 import { AbuLogo } from './AbuLogo';
+import { SITE_CONTACT } from '../lib/contact';
 
 interface FooterProps {
   onOpenLocationPicker: () => void;
@@ -25,7 +37,17 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenStoreApprovals,
 }) => {
   return (
-    <footer className="bg-[#002541] text-white pt-8 pb-8 border-t border-[#144b77] mt-12 w-full max-w-full overflow-hidden">
+    <footer className="relative bg-[#002541] text-white pt-8 pb-8 border-t border-[#144b77] mt-12 w-full max-w-full overflow-hidden">
+      {/* A single warm-to-cool hairline marks where the storefront ends and the
+          institutional footer begins. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/70 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 right-0 h-64 w-64 rounded-full bg-[#8df7c1]/10 blur-3xl"
+      />
       {/* 4 Trust Pillars */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pb-6 border-b border-[#144b77]">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 text-xs">
@@ -168,24 +190,73 @@ export const Footer: React.FC<FooterProps> = ({
             </ul>
           </div>
 
-          {/* Column 3: Freetown Support Desk (4 cols) */}
-          <div className="md:col-span-4 space-y-3">
-            <h4 className="font-bold text-white uppercase text-[11px] tracking-wider border-b border-[#144b77] pb-1.5">
-              Freetown Support Desk
-            </h4>
-            <div className="space-y-2.5 pt-0.5 text-[#7fa6d0]">
-              <div className="flex items-start gap-2.5">
-                <Phone className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
-                <div>
-                  <span className="text-white font-bold block">+232 76 000 888 / +232 88 111 222</span>
-                  <span className="text-[11px] text-[#7fa6d0]">Mon–Sat: 8:00 AM – 7:00 PM GMT</span>
-                </div>
-              </div>
-              <div className="flex items-start gap-2.5">
-                <MapPin className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
-                <span className="text-white/90">
-                  Siaka Stevens Street, Freetown, Sierra Leone
-                </span>
+          {/* Column 3: Freetown studio & support desk (4 cols) */}
+          <div className="md:col-span-4">
+            <div className="relative overflow-hidden rounded-2xl border border-[#144b77] bg-gradient-to-br from-[#082d49] via-[#06263e] to-[#002541] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/60 to-transparent"
+              />
+              <h4 className="mb-3 border-b border-[#144b77] pb-2 text-[11px] font-bold uppercase tracking-wider text-white">
+                Freetown Studio &amp; Support Desk
+              </h4>
+
+              <div className="space-y-3 text-[#7fa6d0]">
+                <a
+                  href={`tel:${SITE_CONTACT.phoneE164}`}
+                  className="group flex items-start gap-3 rounded-lg transition-colors hover:text-white"
+                >
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#8df7c1]/25 bg-[#8df7c1]/10 text-[#8df7c1] transition-colors group-hover:bg-[#8df7c1]/20">
+                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
+                      Call or order by phone
+                    </span>
+                    <span className="block text-sm font-extrabold tracking-tight text-white group-hover:text-[#8df7c1]">
+                      {SITE_CONTACT.phoneDisplay}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[10.5px]">
+                      <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {SITE_CONTACT.hours}
+                    </span>
+                  </span>
+                </a>
+
+                <a
+                  href={SITE_CONTACT.directionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex items-start gap-3 rounded-lg transition-colors hover:text-white"
+                >
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#8df7c1]/25 bg-[#8df7c1]/10 text-[#8df7c1] transition-colors group-hover:bg-[#8df7c1]/20">
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
+                      Visit the studio
+                    </span>
+                    <span className="block leading-snug text-white/95">
+                      {SITE_CONTACT.street}, {SITE_CONTACT.area}
+                      <br />
+                      {SITE_CONTACT.city}, {SITE_CONTACT.country}
+                    </span>
+                  </span>
+                  <ArrowUpRight
+                    className="ml-auto mt-1 h-3.5 w-3.5 shrink-0 text-[#7fa6d0] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#8df7c1]"
+                    aria-hidden="true"
+                  />
+                </a>
+
+                <a
+                  href={`https://wa.me/${SITE_CONTACT.whatsappNumber}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-full border border-[#8df7c1]/35 bg-[#8df7c1]/10 text-[11px] font-bold text-[#d6f5e8] transition-colors hover:border-[#8df7c1]/60 hover:bg-[#8df7c1]/20 hover:text-white"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Chat on WhatsApp
+                </a>
               </div>
             </div>
           </div>

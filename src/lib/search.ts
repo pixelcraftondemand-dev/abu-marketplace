@@ -1,4 +1,4 @@
-import type { Product, VendorStore } from '../types';
+import type { Product, VendorStore } from '../types.js';
 
 /**
  * Catalog search matches whole words, not arbitrary substrings. The old `includes`

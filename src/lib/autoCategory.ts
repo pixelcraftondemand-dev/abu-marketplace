@@ -1,5 +1,5 @@
-import type { Category } from '../types';
-import { PRODUCT_CATEGORIES, normalizeCategory } from './categories';
+import type { Category } from '../types.js';
+import { PRODUCT_CATEGORIES, normalizeCategory } from './categories.js';
 
 /**
  * Automatic product shelf placement.

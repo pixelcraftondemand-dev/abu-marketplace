@@ -1,0 +1,377 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { LocationNode, Order, Product } from '../src/types.ts';
+import {
+  OrderRequestError,
+  placeOrder,
+  sellableCatalog,
+  toApiOrder,
+  type PersistedOrder,
+  type PricedOrderLine,
+  type StoredOrderRow,
+} from '../server/orders.ts';
+
+const freetown: LocationNode = {
+  id: 'freetown-central',
+  name: 'Freetown (Central / CBD)',
+  province: 'Western Area',
+  transitTime: 'Same-Day (2–4 hrs)',
+  deliveryFeeSLE: 15,
+  hubName: 'Siaka Stevens Hub',
+};
+
+const bo: LocationNode = {
+  id: 'bo-city',
+  name: 'Bo City',
+  province: 'Southern Province',
+  transitTime: '24–48 hrs',
+  deliveryFeeSLE: 40,
+  hubName: 'Bo Provincial Logistics Hub',
+};
+
+const LOCATIONS = [freetown, bo];
+
+function product(overrides: Partial<Product> & Pick<Product, 'id' | 'priceSLE'>): Product {
+  return {
+    title: `Product ${overrides.id}`,
+    category: 'Others',
+    originalPriceSLE: overrides.priceSLE,
+    rating: 5,
+    reviewCount: 0,
+    soldCount: 0,
+    stockCount: 10,
+    image: '/products/test.jpg',
+    sellerName: 'Test Merchant',
+    sellerLocation: 'Freetown',
+    isVerifiedSeller: true,
+    sellerRating: 5,
+    description: '',
+    specifications: {},
+    features: [],
+    ...overrides,
+  };
+}
+
+const rice = product({ id: 'prod-rice', priceSLE: 120, title: 'Rice 5kg', storeId: 'store_1' });
+const lamp = product({ id: 'prod-lamp-uploaded', priceSLE: 80, title: 'Solar Lamp' });
+
+const delivery = {
+  recipientName: 'Fatmata Bangura',
+  phone: '076 123 456',
+  streetAddress: '24 Campbell Street',
+  landmark: 'Opposite Cotton Tree',
+  destinationId: 'freetown-central',
+  paymentMethod: 'cash',
+};
+
+/** In-memory stand-in for the order tables. */
+function harness(overrides: {
+  saveOrder?: (order: PersistedOrder, items: PricedOrderLine[]) => Promise<void>;
+  findOrder?: (orderId: string) => Promise<Order | null>;
+} = {}) {
+  const saved: Array<{ order: PersistedOrder; items: PricedOrderLine[] }> = [];
+  const stock: Array<{ productId: string; quantity: number }> = [];
+  const deps = {
+    locations: LOCATIONS,
+    loadCatalog: async () => [rice, lamp],
+    saveOrder:
+      overrides.saveOrder ??
+      (async (order: PersistedOrder, items: PricedOrderLine[]) => {
+        saved.push({ order, items });
+      }),
+    findOrder: overrides.findOrder ?? (async () => null),
+    decrementStock: async (lines: Array<{ productId: string; quantity: number }>) => {
+      stock.push(...lines);
+    },
+  };
+  return { deps, saved, stock };
+}
+
+test('the sellable catalog includes approved listings, not just merchant rows', () => {
+  const merchant = [rice];
+  const approved = [lamp];
+  const catalog = sellableCatalog(merchant, approved, []);
+  assert.deepEqual(
+    catalog.map((item) => item.id).sort(),
+    ['prod-lamp-uploaded', 'prod-rice'],
+  );
+  // A duplicate id from a stale source never shadows the live row.
+  const stale = product({ id: 'prod-rice', priceSLE: 999 });
+  assert.equal(sellableCatalog(merchant, [stale])[0].priceSLE, 120);
+});
+
+test('a Pay on Delivery order is priced, persisted and returned as placed', async () => {
+  const { deps, saved, stock } = harness();
+
+  const result = await placeOrder(
+    { ...delivery, items: [{ product: rice, quantity: 2 }], buyerId: 'user_1' },
+    deps,
+  );
+
+  assert.equal(result.duplicate, false);
+  assert.equal(result.order.totalSLE, 255); // 2 × 120 + 15 delivery
+  assert.equal(result.order.paymentMethod, 'cash');
+  assert.equal(result.order.paymentStatus, 'pending_delivery_inspection');
+  assert.equal(result.order.orderStatus, 'placed');
+  assert.equal(result.order.deliveryFeeSLE, 15);
+  assert.equal(result.order.items[0].quantity, 2);
+  assert.equal(saved.length, 1);
+  assert.equal(saved[0].order.totalSLE, 255);
+  assert.equal(saved[0].order.paymentStatus, 'pending_delivery_inspection');
+  assert.equal(saved[0].items[0].product.id, 'prod-rice');
+  assert.deepEqual(stock, [{ productId: 'prod-rice', quantity: 2 }]);
+});
+
+test('a multi-product order to a different destination keeps the right fee', async () => {
+  const { deps, saved } = harness();
+  const result = await placeOrder(
+    {
+      ...delivery,
+      destinationId: 'bo-city',
+      items: [
+        { product: rice, quantity: 1 },
+        { product: lamp, quantity: 3 },
+      ],
+    },
+    deps,
+  );
+  assert.equal(result.order.deliveryFeeSLE, 40);
+  assert.equal(result.order.totalSLE, 120 + 240 + 40);
+  assert.equal(result.order.items.length, 2);
+  assert.equal(saved[0].items.length, 2);
+});
+
+test('client-supplied prices are ignored; the catalog price is charged', async () => {
+  const { deps } = harness();
+  const tampered = { ...rice, priceSLE: 1 };
+  const result = await placeOrder(
+    { ...delivery, items: [{ product: tampered, quantity: 1 }] },
+    deps,
+  );
+  // The resolver looks the id up in the catalog, so the tampered price never counts.
+  assert.equal(result.order.subtotalSLE, 120);
+});
+
+test('an unavailable or expired cart item is a fixable 400, not a success', async () => {
+  const { deps, saved } = harness();
+  await assert.rejects(
+    () =>
+      placeOrder(
+        { ...delivery, items: [{ product: product({ id: 'gone', priceSLE: 10 }), quantity: 1 }] },
+        deps,
+      ),
+    (error: unknown) => {
+      assert.ok(error instanceof OrderRequestError);
+      assert.equal(error.status, 400);
+      assert.equal(error.code, 'ITEM_UNAVAILABLE');
+      return true;
+    },
+  );
+  assert.equal(saved.length, 0);
+});
+
+test('an empty cart and missing delivery details never reach persistence', async () => {
+  const { deps, saved } = harness();
+  await assert.rejects(
+    () => placeOrder({ ...delivery, items: [] }, deps),
+    (error: unknown) => error instanceof OrderRequestError && error.code === 'EMPTY_CART',
+  );
+  await assert.rejects(
+    () => placeOrder({ ...delivery, landmark: '', items: [{ product: rice, quantity: 1 }] }, deps),
+    (error: unknown) =>
+      error instanceof OrderRequestError &&
+      error.code === 'INVALID_DELIVERY_DETAILS' &&
+      Boolean(error.fields?.landmark),
+  );
+  assert.equal(saved.length, 0);
+});
+
+test('merchant stock is respected before an order is written', async () => {
+  const scarce = product({ id: 'prod-scarce', priceSLE: 50, storeId: 'store_1', stockCount: 1 });
+  const { deps, saved } = harness();
+  (deps as any).loadCatalog = async () => [scarce];
+  await assert.rejects(
+    () => placeOrder({ ...delivery, items: [{ product: scarce, quantity: 2 }] }, deps),
+    (error: unknown) => error instanceof OrderRequestError && error.code === 'INSUFFICIENT_STOCK',
+  );
+  assert.equal(saved.length, 0);
+});
+
+test('two lines for the same product cannot oversell merged stock', async () => {
+  const scarce = product({ id: 'prod-scarce-2', priceSLE: 50, storeId: 'store_1', stockCount: 10 });
+  const { deps } = harness();
+  (deps as any).loadCatalog = async () => [scarce];
+  await assert.rejects(
+    () =>
+      placeOrder(
+        {
+          ...delivery,
+          items: [
+            { product: scarce, quantity: 6 },
+            { product: scarce, quantity: 5 },
+          ],
+        },
+        deps,
+      ),
+    (error: unknown) => error instanceof OrderRequestError && error.code === 'INSUFFICIENT_STOCK',
+  );
+});
+
+test('a repeated submission with the same key replays the stored order', async () => {
+  const { deps, saved } = harness();
+  const first = await placeOrder(
+    { ...delivery, items: [{ product: rice, quantity: 1 }], idempotencyKey: 'checkout-key-0001' },
+    deps,
+  );
+  assert.equal(first.duplicate, false);
+
+  // The same key after the order exists: the save is never called again.
+  const replayDeps = {
+    ...deps,
+    findOrder: async (orderId: string) => (orderId === first.order.id ? first.order : null),
+  };
+  const second = await placeOrder(
+    { ...delivery, items: [{ product: rice, quantity: 1 }], idempotencyKey: 'checkout-key-0001' },
+    replayDeps,
+  );
+  assert.equal(second.duplicate, true);
+  assert.equal(second.order.id, first.order.id);
+  assert.equal(saved.length, 1);
+});
+
+test('a duplicate-key race returns the order that won, without writing twice', async () => {
+  const existing: Order = {
+    id: 'race-order',
+    trackingNumber: 'ABU-SL-11111',
+    items: [{ product: rice, quantity: 1 }],
+    subtotalSLE: 120,
+    deliveryFeeSLE: 15,
+    totalSLE: 135,
+    recipientName: 'Fatmata Bangura',
+    phone: '076 123 456',
+    destination: freetown,
+    streetAddress: '24 Campbell Street',
+    landmark: 'Opposite Cotton Tree',
+    paymentMethod: 'cash',
+    paymentStatus: 'pending_delivery_inspection' as Order['paymentStatus'],
+    orderStatus: 'placed',
+    placedAt: '10:00 AM',
+    estimatedDelivery: freetown.transitTime,
+  };
+  let writes = 0;
+  let lookups = 0;
+  const deps = {
+    locations: LOCATIONS,
+    loadCatalog: async () => [rice],
+    saveOrder: async () => {
+      writes += 1;
+      // The competing request inserted between our check and our insert.
+      throw Object.assign(new Error('duplicate key'), { isDuplicate: true });
+    },
+    findOrder: async () => {
+      lookups += 1;
+      return lookups === 1 ? null : existing;
+    },
+    decrementStock: async () => {},
+  };
+  const raced = await placeOrder(
+    {
+      ...delivery,
+      items: [{ product: rice, quantity: 1 }],
+      buyerId: 'user_1',
+      idempotencyKey: 'race-key-000001',
+    },
+    deps,
+  );
+  assert.equal(raced.duplicate, true);
+  assert.equal(raced.order.id, existing.id);
+  assert.equal(writes, 1);
+});
+
+test('a database failure is reported as a failure, never as a placed order', async () => {
+  const { deps, stock } = harness({
+    saveOrder: async () => {
+      throw new Error('connection reset');
+    },
+  });
+  await assert.rejects(
+    () => placeOrder({ ...delivery, items: [{ product: rice, quantity: 1 }] }, deps),
+    (error: unknown) => {
+      assert.ok(error instanceof OrderRequestError);
+      assert.equal(error.status, 503);
+      assert.equal(error.code, 'ORDER_NOT_SAVED');
+      return true;
+    },
+  );
+  // No order means no stock movement either.
+  assert.equal(stock.length, 0);
+});
+
+test('a tracking-number collision retries instead of failing the checkout', async () => {
+  let writes = 0;
+  const { deps } = harness({
+    saveOrder: async () => {
+      writes += 1;
+      if (writes === 1) {
+        throw Object.assign(new Error('duplicate key'), { isDuplicate: true });
+      }
+    },
+  });
+  const result = await placeOrder(
+    { ...delivery, items: [{ product: rice, quantity: 1 }] },
+    deps,
+  );
+  assert.equal(result.duplicate, false);
+  assert.equal(writes, 2);
+});
+
+test('a failed stock decrement or email does not undo a placed order', async () => {
+  const { deps } = harness();
+  (deps as any).decrementStock = async () => {
+    throw new Error('stock service unavailable');
+  };
+  const result = await placeOrder(
+    { ...delivery, items: [{ product: rice, quantity: 1 }] },
+    deps,
+  );
+  assert.equal(result.order.orderStatus, 'placed');
+});
+
+test('stored orders map back into the shape the confirmation and history screens use', () => {
+  const row: StoredOrderRow = {
+    id: 'ord-1',
+    tracking_number: 'ABU-SL-12345',
+    buyer_id: 'user_1',
+    recipient_name: 'Fatmata Bangura',
+    phone: '076 123 456',
+    destination_id: 'bo-city',
+    street_address: '24 Campbell Street',
+    landmark: null,
+    payment_method: 'cash',
+    payment_status: 'pending_delivery_inspection',
+    order_status: 'placed',
+    subtotal_sle: '240',
+    delivery_fee_sle: '40',
+    total_sle: '280',
+    created_at: '2026-12-01T10:00:00.000Z',
+  };
+  const order = toApiOrder(
+    row,
+    [
+      {
+        order_id: 'ord-1',
+        product_id: 'prod-rice',
+        store_id: null,
+        title: 'Rice 5kg',
+        quantity: '2',
+        unit_price_sle: '120',
+      },
+    ],
+    LOCATIONS,
+  );
+  assert.equal(order.totalSLE, 280);
+  assert.equal(order.destination.id, 'bo-city');
+  assert.equal(order.items[0].product.title, 'Rice 5kg');
+  assert.equal(order.items[0].quantity, 2);
+  assert.equal(order.paymentMethod, 'cash');
+});

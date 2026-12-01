@@ -14,13 +14,20 @@ import {
 } from 'lucide-react';
 import { CartItem, LocationNode, MobileMoneyProvider, Order, UserProfile } from '../types';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
-import { api } from '../services/api';
+import { ApiError, api } from '../services/api';
 import {
   DeliveryErrors,
   hasDeliveryErrors,
   validateDeliveryDetails,
 } from '../lib/checkoutValidation';
 import { MessageSquare } from 'lucide-react';
+
+/** A value the API can hash into a stable order id, where crypto.randomUUID may be absent. */
+function newOrderKey(): string {
+  return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
 
 interface CheckoutModalProps {
   isOpen: boolean;
@@ -47,9 +54,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [selectedLocation, setSelectedLocation] = useState<LocationNode>(currentLocation);
   const [streetAddress, setStreetAddress] = useState('');
   const [landmark, setLandmark] = useState('');
+  // Optional: guests have no account email, and a missing address must never block a sale.
+  const [email, setEmail] = useState(currentUser?.email || '');
+  const [emailError, setEmailError] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<MobileMoneyProvider>('cash');
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderError, setOrderError] = useState('');
+  // One key per checkout: a double click, a reconnect or a manual retry replays the
+  // same order instead of creating a second one. A fresh key is minted only after an
+  // order is confirmed, so retries can never turn into duplicates.
+  const [idempotencyKey, setIdempotencyKey] = useState(newOrderKey);
+  const inFlightRef = React.useRef(false);
   const [fieldErrors, setFieldErrors] = useState<DeliveryErrors>({});
   const [ussdTimer, setUssdTimer] = useState(45);
 
@@ -57,8 +72,15 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     if (currentUser) {
       if (currentUser.name) setRecipientName(currentUser.name);
       if (currentUser.whatsappNumber) setRawPhone(currentUser.whatsappNumber);
+      if (currentUser.email) setEmail(currentUser.email);
     }
   }, [currentUser]);
+
+  // Reopening the checkout starts a clean error state, but keeps the in-flight key so
+  // the shopper's retry is still the same submission.
+  React.useEffect(() => {
+    if (isOpen) setOrderError('');
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -91,6 +113,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     });
     setFieldErrors(errors);
     if (hasDeliveryErrors(errors)) return;
+
+    const cleanEmail = email.trim();
+    if (cleanEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(cleanEmail)) {
+      setEmailError('Enter a valid email address, or leave it blank for no receipt.');
+      return;
+    }
+    setEmailError('');
     setStep('payment');
   };
 
@@ -112,26 +141,37 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const completeOrder = async () => {
+    // The rendered disabled state can lag a second click by one frame; the ref cannot.
+    if (inFlightRef.current) return;
+    inFlightRef.current = true;
     setIsProcessing(true);
     setOrderError('');
-    
-    // Attempt backend persistence
-    const backendOrder = await api.createOrder({
-      items: cartItems,
-      recipientName: recipientName.trim() || 'Sierra Leone Customer',
-      phone: rawPhone,
-      destinationId: selectedLocation.id,
-      streetAddress: streetAddress.trim() || 'Freetown Center',
-      landmark: landmark.trim(),
-      paymentMethod,
-    });
 
-    setIsProcessing(false);
-    if (!backendOrder) {
-      setOrderError('We could not confirm your order. It was not placed. Please try again.');
-      return;
+    try {
+      const backendOrder = await api.createOrder({
+        items: cartItems,
+        recipientName: recipientName.trim() || 'Sierra Leone Customer',
+        phone: rawPhone,
+        destinationId: selectedLocation.id,
+        streetAddress: streetAddress.trim() || 'Freetown Center',
+        landmark: landmark.trim(),
+        email: email.trim() || undefined,
+        paymentMethod,
+        idempotencyKey: idempotencyKey || undefined,
+      });
+      setIdempotencyKey(newOrderKey());
+      onOrderSuccess(backendOrder);
+    } catch (err) {
+      // The server already writes shopper-safe messages; only fall back for unknowns.
+      setOrderError(
+        err instanceof ApiError
+          ? err.message
+          : 'We could not confirm your order. It was not placed. Please try again.',
+      );
+    } finally {
+      inFlightRef.current = false;
+      setIsProcessing(false);
     }
-    onOrderSuccess(backendOrder);
   };
 
   return (
@@ -295,6 +335,38 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </p>
                   )}
                 </div>
+              </div>
+
+              {/* Optional receipt email: blank is fine, a typo gets corrected here */}
+              <div>
+                <label className="block text-xs font-bold text-[#1A242D] dark:text-slate-200 mb-1">
+                  Email for receipt <span className="font-medium text-[#5A6872] dark:text-slate-400">(optional)</span>
+                </label>
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (emailError) setEmailError('');
+                  }}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  inputMode="email"
+                  aria-invalid={Boolean(emailError)}
+                  aria-describedby={emailError ? 'checkout-error-email' : undefined}
+                  className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${
+                    emailError ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'
+                  }`}
+                />
+                {emailError ? (
+                  <p id="checkout-error-email" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
+                    {emailError}
+                  </p>
+                ) : (
+                  <p className="mt-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+                    We will email your tracking number. No email? Your receipt is still on screen.
+                  </p>
+                )}
               </div>
 
               {/* Delivery Destination Hub */}

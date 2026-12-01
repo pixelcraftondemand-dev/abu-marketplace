@@ -1,7 +1,7 @@
 import type { Request, RequestHandler, Response } from 'express';
-import { withAuthCode } from './supabase.ts';
-import { submissionErrorResponse } from './submissionErrors.ts';
-import type { Actor, SubmissionRow } from './storeSubmissions.ts';
+import { withAuthCode } from './supabase.js';
+import { submissionErrorResponse } from './submissionErrors.js';
+import type { Actor, SubmissionRow } from './storeSubmissions.js';
 
 export interface MerchantApplicationsDeps {
   /** Resolves the signed-in merchant from the request. */

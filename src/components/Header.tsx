@@ -81,6 +81,16 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="sticky top-0 z-40 bg-gradient-to-r from-[#002541] via-[#032C4A] to-[#002541] text-white shadow-[0_8px_24px_-12px_rgba(0,21,38,0.8)] border-b border-[#144b77]/70 w-full max-w-full overflow-x-clip">
+      {/* A thin aurora ribbon and a whisper of light behind the logo give the bar
+          depth without adding a second competing brand colour. */}
+      <div
+        aria-hidden="true"
+        className="h-[2px] w-full bg-gradient-to-r from-[#8df7c1] via-[#FFC978] to-[#38BDF8] opacity-80"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-16 left-6 h-32 w-64 rounded-full bg-[#8df7c1]/10 blur-3xl"
+      />
       {/* Container with responsive padding */}
       <div className="max-w-[1440px] mx-auto px-2.5 sm:px-6 py-2.5 sm:py-3">
         {/* Main Row: Logo + (Desktop Search) + Action Buttons */}

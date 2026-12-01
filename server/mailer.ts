@@ -26,7 +26,8 @@ export type StoreMailKind =
   | 'store_rejected'
   | 'listing_submitted'
   | 'listing_approved'
-  | 'listing_rejected';
+  | 'listing_rejected'
+  | 'order_confirmation';
 
 // The verified Resend sending domain, so the default sender is deliverable.
 const FROM =
@@ -35,6 +36,7 @@ const FROM =
   'ABU Marketplace <no-reply@verification.abumarketplace.shop>';
 const RESEND_ENDPOINT = 'https://api.resend.com/emails';
 const BRAND = 'ABU Marketplace';
+const SUPPORT_PHONE = '+232 71 110 054';
 
 // Recent messages are kept in memory so the flow can be inspected while SMTP is
 // unconfigured. This is a debugging aid, not a queue.
@@ -177,13 +179,18 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function layout(heading: string, body: string, footer: string): string {
+function layout(
+  heading: string,
+  body: string,
+  footer: string,
+  eyebrow = 'Merchant Programme',
+): string {
   return `<!doctype html>
 <html><body style="margin:0;padding:24px;background:#f4f6f8;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#0f172a">
   <div style="max-width:560px;margin:0 auto;background:#ffffff;border-radius:12px;overflow:hidden;border:1px solid #e2e8f0">
     <div style="background:#002541;padding:20px 24px;color:#ffffff">
       <div style="font-size:18px;font-weight:700">${BRAND}</div>
-      <div style="font-size:12px;opacity:.75;margin-top:4px">Merchant Programme</div>
+      <div style="font-size:12px;opacity:.75;margin-top:4px">${eyebrow}</div>
     </div>
     <div style="padding:24px">
       <h1 style="margin:0 0 12px;font-size:19px;color:#002541">${heading}</h1>
@@ -443,4 +450,80 @@ export async function sendListingRejected(input: ListingMailInput): Promise<Mail
     `Reason: ${reason}\n\nYou are welcome to address this and submit it again at any time.\n`;
 
   return deliver(input.to, subject, 'listing_rejected', html, text);
+}
+
+export interface OrderMailInput {
+  to: string;
+  recipientName?: string | null;
+  trackingNumber: string;
+  totalSLE: number;
+  deliveryFeeSLE?: number;
+  paymentMethod: string;
+  destinationName: string;
+  itemCount: number;
+}
+
+/**
+ * Builds and sends the receipt for a placed order.
+ *
+ * This is deliberately independent of order placement: the caller fires it after the
+ * order is already persisted and never waits for the result, so an unconfigured Resend
+ * key, a provider outage or a bad address can only lose the email, never the sale.
+ */
+export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
+  const who = escapeHtml(input.recipientName?.trim() || 'there');
+  const money = (amount: number) => `SLE ${new Intl.NumberFormat('en-US').format(amount)}`;
+  const paymentLabel =
+    input.paymentMethod === 'cash'
+      ? 'Pay on Delivery'
+      : input.paymentMethod === 'orange'
+        ? 'Orange Money'
+        : input.paymentMethod === 'afrimoney'
+          ? 'Afrimoney'
+          : 'Mobile Money';
+  const itemsLabel = `${input.itemCount} item${input.itemCount === 1 ? '' : 's'}`;
+  const subject = `Order confirmed: ${input.trackingNumber} (${money(input.totalSLE)})`;
+
+  const html = layout(
+    'Your order is confirmed',
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Thank you for shopping on ${BRAND}. We have your order and the merchant is preparing it.
+     </p>
+     <div style="margin:0 0 16px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;line-height:1.7">
+       <div><strong>Tracking number:</strong> ${escapeHtml(input.trackingNumber)}</div>
+       <div><strong>Items:</strong> ${itemsLabel}</div>
+       <div><strong>Delivery to:</strong> ${escapeHtml(input.destinationName)}</div>
+       <div><strong>Payment:</strong> ${paymentLabel}</div>
+       <div><strong>Total:</strong> ${money(input.totalSLE)}</div>
+     </div>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Keep this tracking number. You can check the delivery status at any time from
+       <a href="${publicAppBase()}/" style="color:#00684a">${BRAND}</a> under "Track Order".
+     </p>
+     <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
+       Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.
+     </p>`,
+    'You are receiving this because you placed an order on ABU Marketplace.',
+    'Order confirmation',
+  );
+
+  const text =
+    `Hello ${input.recipientName?.trim() || 'there'},\n\n` +
+    `Your ABU Marketplace order is confirmed.\n\n` +
+    `Tracking number: ${input.trackingNumber}\n` +
+    `Items: ${itemsLabel}\n` +
+    `Delivery to: ${input.destinationName}\n` +
+    `Payment: ${paymentLabel}\n` +
+    `Total: ${money(input.totalSLE)}\n\n` +
+    `Track it from the Track Order button on ${publicAppBase()}.\n` +
+    `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
+
+  return { subject, html, text };
+}
+
+/** Sends the receipt built above; callers fire this after committing the order. */
+export async function sendOrderConfirmation(input: OrderMailInput): Promise<MailResult> {
+  const email = buildOrderConfirmationEmail(input);
+  return deliver(input.to, email.subject, 'order_confirmation', email.html, email.text);
 }

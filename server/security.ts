@@ -1,5 +1,5 @@
 import type { Express, Request, Response, NextFunction } from 'express';
-import { getClerkKeys } from './clerkKeys.ts';
+import { getClerkKeys } from './clerkKeys.js';
 
 // ----------------------------------------------------
 // Consistent hardening layer shared by every route:

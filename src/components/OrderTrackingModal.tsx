@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { Order } from '../types';
 import { api } from '../services/api';
+import { SITE_CONTACT } from '../lib/contact';
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -76,7 +77,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
       deliveryFeeSLE: 15,
       hubName: 'Siaka Stevens Hub',
     },
-    streetAddress: '19 Siaka Stevens Street, Freetown',
+    streetAddress: SITE_CONTACT.addressLine,
     landmark: 'Opposite Cotton Tree',
     paymentMethod: 'cash',
     paymentStatus: 'pending',
@@ -278,7 +279,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 <ShieldCheck className="w-4 h-4" />
                 <span>Verified Carrier Handover</span>
               </div>
-              <span>Support line: +232 76 000 888</span>
+              <a
+                href={`tel:${SITE_CONTACT.phoneE164}`}
+                className="font-semibold transition-colors hover:text-[#00875A] hover:underline"
+              >
+                Support line: {SITE_CONTACT.phoneDisplay}
+              </a>
             </div>
           </div>
         </div>

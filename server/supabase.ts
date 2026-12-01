@@ -3,7 +3,7 @@ import 'dotenv/config';
 import { createClerkClient, verifyToken } from '@clerk/backend';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import type { Request } from 'express';
-import { getClerkKeys } from './clerkKeys.ts';
+import { getClerkKeys } from './clerkKeys.js';
 
 export class SupabaseConfigurationError extends Error {
   readonly code = 'SUPABASE_NOT_CONFIGURED';

@@ -1,6 +1,6 @@
 import type { Response } from 'express';
-import { SupabaseConfigurationError } from './supabase.ts';
-import { SubmissionError } from './storeSubmissions.ts';
+import { SupabaseConfigurationError } from './supabase.js';
+import { SubmissionError } from './storeSubmissions.js';
 
 /** Maps submission failures onto the client's error contract. */
 export function submissionErrorResponse(res: Response, err: unknown) {
