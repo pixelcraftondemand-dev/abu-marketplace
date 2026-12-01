@@ -15,12 +15,22 @@ import {
 
 const DAY = 24 * 60 * 60 * 1000;
 
-test('a product needs a title, a category, a positive price and a stock count', () => {
+test('a product needs a title and a positive price; the shelf is chosen automatically', () => {
   const missingTitle = readProductInput({ title: '  ', category: 'Solar & Power', priceSLE: 100 });
   assert.equal(missingTitle.ok, false);
 
-  const missingCategory = readProductInput({ title: 'Panel', category: '', priceSLE: 100 });
-  assert.equal(missingCategory.ok, false);
+  const noCategory = readProductInput({ title: '200W Solar Panel', category: '', priceSLE: 100 });
+  assert.equal(noCategory.ok, true);
+  if (noCategory.ok) assert.equal(noCategory.value.category, 'Solar & Power');
+
+  // An unrecognisable name is still publishable; it lands in the catch-all shelf.
+  const vague = readProductInput({ title: 'Miscellaneous goods', category: '', priceSLE: 100 });
+  assert.equal(vague.ok, true);
+  if (vague.ok) assert.equal(vague.value.category, 'Others');
+
+  const alias = readProductInput({ title: 'Body lotion', category: 'Beauty & Health', priceSLE: 100 });
+  assert.equal(alias.ok, true);
+  if (alias.ok) assert.equal(alias.value.category, 'Beauty, Perfumes & Hygiene');
 
   const freePrice = readProductInput({ title: 'Panel', category: 'Solar & Power', priceSLE: 0 });
   assert.equal(freePrice.ok, false);
@@ -48,16 +58,22 @@ test('a product needs a title, a category, a positive price and a stock count', 
   assert.equal(valid.value.isActive, true);
 });
 
-test('editing a product keeps its image and description when the form omits them', () => {
+test('editing a product keeps its image, description and category when the form omits them', () => {
   const result = readProductInput(
-    { title: 'Panel', category: 'Solar & Power', priceSLE: 100, stockCount: 3 },
-    { image: 'https://cdn.example/panel.jpg', description: 'Old copy', isActive: false },
+    { title: 'Panel', priceSLE: 100, stockCount: 3 },
+    {
+      image: 'https://cdn.example/panel.jpg',
+      description: 'Old copy',
+      isActive: false,
+      category: 'Home & Living',
+    },
   );
   assert.equal(result.ok, true);
   if (!result.ok) return;
   assert.equal(result.value.image, 'https://cdn.example/panel.jpg');
   assert.equal(result.value.description, 'Old copy');
   assert.equal(result.value.isActive, false);
+  assert.equal(result.value.category, 'Home & Living');
 });
 
 test('the store profile accepts only the editable fields and trims them', () => {
@@ -154,6 +170,27 @@ test('a catalog row becomes a shoppable product that names its store', () => {
   assert.equal(publicProduct.isVerifiedSeller, true);
   assert.equal(publicProduct.priceSLE, 1450);
   assert.match(publicProduct.description, /Amans/);
+});
+
+test('a catalog row filed as Others is placed from its own wording', () => {
+  const row: MerchantProductRow = {
+    id: 'mp-2',
+    store_id: 'store-abc',
+    seller_id: 'user-1',
+    title: 'Ankara Fabric Dress',
+    category: 'Others',
+    price_sle: 450,
+    original_price_sle: null,
+    stock_count: 2,
+    is_active: true,
+    image_url: null,
+    description: null,
+    created_at: null,
+    updated_at: null,
+  };
+
+  assert.equal(toMerchantProduct(row).category, 'Fashion & Footwear');
+  assert.equal(toPublicProduct(row, 'Amans', 'Freetown Central').category, 'Fashion & Footwear');
 });
 
 test('the order status follows the stores inside it', () => {

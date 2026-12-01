@@ -1,5 +1,6 @@
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.ts';
 import type { SubmissionRow } from './storeSubmissions.ts';
+import { categorizeProduct } from '../src/lib/autoCategory.ts';
 import type { Product } from '../src/types';
 
 /**
@@ -180,7 +181,13 @@ export function toMerchantProduct(row: MerchantProductRow): MerchantProduct {
   return {
     id: row.id,
     title: row.title,
-    category: row.category,
+    // Rows saved before automatic categorisation, or under a label the storefront never
+    // knew, are placed from their own wording instead of being shown as uncategorised.
+    category: categorizeProduct({
+      category: row.category,
+      title: row.title,
+      description: row.description,
+    }),
     priceSLE: numberOr(row.price_sle),
     stockCount: numberOr(row.stock_count),
     isActive: row.is_active !== false,
@@ -200,7 +207,11 @@ export function toPublicProduct(
   return {
     id: row.id,
     title: row.title,
-    category: row.category as Product['category'],
+    category: categorizeProduct({
+      category: row.category,
+      title: row.title,
+      description: row.description,
+    }) as Product['category'],
     priceSLE: price,
     originalPriceSLE: numberOr(row.original_price_sle, price),
     rating: 5,
@@ -237,13 +248,19 @@ export interface ProductInput {
  */
 export function readProductInput(
   body: Record<string, unknown>,
-  existing?: { image?: string; description?: string; isActive?: boolean },
+  existing?: { image?: string; description?: string; isActive?: boolean; category?: string },
 ): { ok: true; value: ProductInput } | { ok: false; error: string } {
   const title = text(body.title, 200);
   if (!title) return { ok: false, error: 'A product title is required' };
 
-  const category = text(body.category, 80);
-  if (!category) return { ok: false, error: 'Choose a category for this product' };
+  const description = text(body.description, 2000) || existing?.description || '';
+  // A seller's real choice wins; blank, "Others" or an unknown label is filed from the
+  // title and description, so no product goes live outside a storefront section.
+  const category = categorizeProduct({
+    category: text(body.category, 80) || existing?.category || '',
+    title,
+    description,
+  });
 
   const priceSLE = Math.round(numberOr(body.priceSLE, 0) * 100) / 100;
   if (!Number.isFinite(priceSLE) || priceSLE <= 0) {
@@ -263,7 +280,7 @@ export function readProductInput(
       priceSLE,
       stockCount,
       image: text(body.image, 500) || existing?.image || DEFAULT_PRODUCT_IMAGE,
-      description: text(body.description, 2000) || existing?.description || '',
+      description,
       isActive: typeof body.isActive === 'boolean' ? body.isActive : existing?.isActive !== false,
     },
   };

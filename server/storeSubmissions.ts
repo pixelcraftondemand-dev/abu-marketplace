@@ -11,6 +11,7 @@ import {
   type BuiltEmail,
   type MailResult,
 } from './mailer.ts';
+import { categorizeProduct } from '../src/lib/autoCategory.ts';
 import type { VendorStore, Product, BlueCollarService } from '../src/types';
 
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
@@ -254,6 +255,23 @@ export class SubmissionError extends Error {
 }
 
 /**
+ * Files a submitted product under a storefront section. A real category chosen by the
+ * seller is kept; a blank or "Others" listing is placed from its own wording, so approval
+ * cannot publish an item that no section would show.
+ */
+function withAutoCategory(product: Product): Product {
+  return {
+    ...product,
+    category: categorizeProduct({
+      category: product.category,
+      title: product.title,
+      description: product.description,
+      keywords: Object.values(product.specifications ?? {}),
+    }) as Product['category'],
+  };
+}
+
+/**
  * Submits a single-item listing or an artisan registration for review. The item is
  * normalised by the caller and stored whole in `payload`, so approval only has to flip
  * the status; the catalog reads approved payloads back on every request.
@@ -271,6 +289,7 @@ export async function createListingSubmission(
 
   const name = clean(item.title, 120);
   if (!name) throw new SubmissionError('A title is required', 400, 'MISSING_NAME');
+  const payload = kind === 'product' ? withAutoCategory(item as Product) : item;
   const phone = clean('phone' in item ? item.phone : '', 40) || 'N/A';
   const image = clean('image' in item ? item.image : item.avatar, 400);
   const logo = image;
@@ -278,15 +297,15 @@ export async function createListingSubmission(
 
   const { data, error } = await storeFor(seams).insert({
     kind,
-    payload: item,
+    payload,
     owner_id: owner.id,
     owner_email: ownerEmail,
     owner_name: clean(owner.name, 120),
     name,
     slug: slugify(name),
-    tagline: kind === 'product' ? (item as Product).category : (item as BlueCollarService).tradeCategory,
+    tagline: kind === 'product' ? (payload as Product).category : (payload as BlueCollarService).tradeCategory,
     description: clean(item.description, 2000),
-    location_hub: clean('locationHub' in item ? item.locationHub : (item as Product).sellerLocation, 120),
+    location_hub: clean('locationHub' in payload ? payload.locationHub : payload.sellerLocation, 120),
     province: null,
     street_address: null,
     phone,

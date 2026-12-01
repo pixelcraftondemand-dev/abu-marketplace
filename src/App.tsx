@@ -36,6 +36,7 @@ import {
 import { 
   BlueCollarServicesView 
 } from './components/BlueCollarServicesView';
+import { WelcomeGreeting } from './components/WelcomeGreeting';
 import { 
   ServiceBookingModal 
 } from './components/ServiceBookingModal';
@@ -68,7 +69,8 @@ import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
 import { cartItemKey, getProductOptions } from './lib/productOptions';
 import { productMatchesQuery, productSearchScore, storeMatchesQuery } from './lib/search';
-import { HOMEPAGE_SECTION_CATEGORIES, normalizeCategory } from './lib/categories';
+import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
+import { categorizeProduct } from './lib/autoCategory';
 import {
   buildApplicationInbox,
   readInboxReadIds,
@@ -300,8 +302,11 @@ export default function App() {
     // Seller tools are unlocked only by the Selling experience. This guard keeps every
     // entry point (store buttons, footer link, chatbot) behind that choice, including ones
     // added later.
-    if (intent !== 'seller') {
-      showToast('Switch to the Selling experience to use seller tools');
+    // Offering a service belongs to both the Services and Selling experiences; the store
+    // and product tracks stay in Selling only.
+    const servicePath = tab === 'service' && intent === 'service';
+    if (intent !== 'seller' && !servicePath) {
+      showToast('Switch to the Services or Selling experience to use seller tools');
       return;
     }
     // Remember the requested tab so the hub opens on it after a pending sign-in lands.
@@ -545,7 +550,11 @@ export default function App() {
       if (Array.isArray(remoteProducts) && remoteProducts.length > 0) {
         setProducts(remoteProducts.map((product) => ({
           ...product,
-          category: normalizeCategory(product.category),
+          category: categorizeProduct({
+            category: product.category,
+            title: product.title,
+            description: product.description,
+          }),
         })));
       }
       // Accept an empty list too, so a directory that loses its last store does not keep
@@ -649,7 +658,11 @@ export default function App() {
       setStoreCatalog(result
         ? result.products.map((product) => ({
             ...product,
-            category: normalizeCategory(product.category),
+            category: categorizeProduct({
+              category: product.category,
+              title: product.title,
+              description: product.description,
+            }),
           }))
         : null);
       setIsStoreCatalogLoading(false);
@@ -754,7 +767,11 @@ export default function App() {
         if (remoteProducts && remoteProducts.length > 0) {
           setProducts(remoteProducts.map((product) => ({
             ...product,
-            category: normalizeCategory(product.category),
+            category: categorizeProduct({
+              category: product.category,
+              title: product.title,
+              description: product.description,
+            }),
           })));
         }
         if (remoteLocations && remoteLocations.length > 0) {
@@ -1155,7 +1172,14 @@ export default function App() {
 
   // Creation track handlers
   const handleAddNewProduct = (newProd: Product) => {
-    const normalized = { ...newProd, category: normalizeCategory(newProd.category) };
+    const normalized = {
+      ...newProd,
+      category: categorizeProduct({
+        category: newProd.category,
+        title: newProd.title,
+        description: newProd.description,
+      }),
+    };
     setProducts((prev) => [normalized, ...prev]);
     showToast(`"${newProd.title.slice(0, 24)}..." is now listed live!`);
   };
@@ -1192,7 +1216,14 @@ export default function App() {
   };
 
   const handleCreateProductCMS = (newProd: Product) => {
-    const normalized = { ...newProd, category: normalizeCategory(newProd.category) };
+    const normalized = {
+      ...newProd,
+      category: categorizeProduct({
+        category: newProd.category,
+        title: newProd.title,
+        description: newProd.description,
+      }),
+    };
     setProducts((prev) => {
       const next = [normalized, ...prev];
       try {
@@ -1289,8 +1320,8 @@ export default function App() {
         <BlueCollarServicesView
           services={services}
           onBookService={(srv) => setSelectedServiceToBook(srv)}
-          onOpenRegisterModal={() => setIsMerchantHubOpen(true)}
-          showRegisterCta={intent === 'seller'}
+          onOpenRegisterModal={() => handleOpenMerchantHub('service')}
+          showRegisterCta={intent !== 'buyer'}
         />
       )}
 
@@ -1372,6 +1403,9 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {/* A warm, time-aware hello for whoever is browsing the home page. */}
+          {isSectionedHome && <WelcomeGreeting name={activeUser?.name} />}
 
           {/* "Shop by Category" Only - Clean, Distraction-Free Navigation */}
           <CategoryIconRow

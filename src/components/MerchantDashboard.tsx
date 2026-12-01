@@ -8,12 +8,14 @@ import {
   ExternalLink,
   ImagePlus,
   Loader2,
+  Lock,
   Package,
   Pencil,
   Plus,
   RefreshCw,
   Save,
   ShoppingBag,
+  Sparkles,
   Store,
   Trash2,
   TrendingUp,
@@ -23,6 +25,8 @@ import {
 import {
   api,
   ApiError,
+  type AiProEntitlement,
+  type AiProPlan,
   type MerchantOverview,
   type MerchantProduct,
   type MerchantProductInput,
@@ -30,6 +34,7 @@ import {
 } from '../services/api';
 import { prepareStoreLogo, STORE_LOGO_MAX_BYTES } from '../lib/logoImage';
 import { PRODUCT_CATEGORIES } from '../lib/categories';
+import { suggestCategory } from '../lib/autoCategory';
 
 /** A failed dashboard call said this to the merchant, with sign-in kept separate from outages. */
 function describeFailure(error: unknown, action: string): string {
@@ -543,6 +548,16 @@ const ImageField: React.FC<{
 const fieldClass =
   'h-9 w-full rounded border border-[#DCE1E5] bg-white px-3 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100';
 
+/**
+ * Turns a generated data-URL photo into a file the existing image upload route accepts,
+ * so an AI photo is stored beside real uploads instead of living inside the product row.
+ */
+async function dataUrlToImageFile(dataUrl: string): Promise<File> {
+  const blob = await (await fetch(dataUrl)).blob();
+  const extension = blob.type === 'image/jpeg' ? 'jpg' : blob.type === 'image/webp' ? 'webp' : 'png';
+  return new File([blob], `ai-product-${Date.now()}.${extension}`, { type: blob.type });
+}
+
 const ProductsPanel: React.FC<{
   products: MerchantProduct[];
   onSaved: (message: string) => Promise<void>;
@@ -553,9 +568,97 @@ const ProductsPanel: React.FC<{
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
+  // Abu Merchant Pro: the paid gate in front of the AI description writer and photo maker.
+  const [aiPlan, setAiPlan] = useState<AiProPlan | null>(null);
+  const [aiPro, setAiPro] = useState<AiProEntitlement | null>(null);
+  const [aiBusy, setAiBusy] = useState<'description' | 'image' | null>(null);
+  const [aiError, setAiError] = useState('');
+  const [paywallOpen, setPaywallOpen] = useState(false);
+  const [payPhone, setPayPhone] = useState('');
+  const [payProvider, setPayProvider] = useState<'orange' | 'afrimoney'>('orange');
+  const [paying, setPaying] = useState(false);
+  const [payError, setPayError] = useState('');
+
+  useEffect(() => {
+    let cancelled = false;
+    void api.getAiStatus()
+      .then(({ plan, pro }) => {
+        if (cancelled) return;
+        setAiPlan(plan);
+        setAiPro(pro);
+      })
+      .catch(() => {
+        // A failed check shows the locked state; only the server can actually unlock.
+        if (!cancelled) setAiPro({ active: false, plan: null, activeUntil: null });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const runAi = async (kind: 'description' | 'image') => {
+    if (!draft.title.trim()) {
+      setAiError('Add a product name first, then let AI write around it.');
+      return;
+    }
+    if (!aiPro?.active) {
+      setPaywallOpen(true);
+      return;
+    }
+    setAiError('');
+    setAiBusy(kind);
+    try {
+      if (kind === 'description') {
+        const description = await api.generateProductDescription({
+          title: draft.title,
+          category: draft.category,
+          notes: draft.description,
+        });
+        setDraft((current) => ({ ...current, description }));
+      } else {
+        const dataUrl = await api.generateProductImage({ title: draft.title, category: draft.category });
+        const hostedUrl = await api.uploadStoreLogo(await dataUrlToImageFile(dataUrl));
+        setDraft((current) => ({ ...current, image: hostedUrl }));
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 402) {
+        setPaywallOpen(true);
+        return;
+      }
+      setAiError(describeFailure(err, kind === 'description' ? 'write a description' : 'generate a photo'));
+    } finally {
+      setAiBusy(null);
+    }
+  };
+
+  const unlockPro = async () => {
+    if (!payPhone.trim()) {
+      setPayError('Enter the mobile money number to charge.');
+      return;
+    }
+    setPayError('');
+    setPaying(true);
+    try {
+      setAiPro(await api.startAiUpgrade({ provider: payProvider, phone: payPhone.trim() }));
+      setPaywallOpen(false);
+      await onSaved(`${aiPlan?.name ?? 'Abu Merchant Pro'} is active — AI tools unlocked.`);
+    } catch (err) {
+      setPayError(describeFailure(err, 'start the subscription'));
+    } finally {
+      setPaying(false);
+    }
+  };
+
+  // The wording the seller already wrote is the best hint about where the item belongs.
+  const categorySuggestion = useMemo(() => {
+    const result = suggestCategory({ title: draft.title, description: draft.description });
+    return result.category === 'Others' ? null : result.category;
+  }, [draft.title, draft.description]);
+
   const openNew = () => {
     setError('');
-    setDraft(emptyProduct(products[0]?.category || 'Phones & Tablets'));
+    // "Others" means "file it for me": the server places the product from its name.
+    setDraft(emptyProduct('Others'));
     setEditing('new');
   };
 
@@ -659,9 +762,26 @@ const ProductsPanel: React.FC<{
                 className={fieldClass}
               >
                 {Array.from(new Set([draft.category, ...PRODUCT_CATEGORIES])).map((category) => (
-                  <option key={category} value={category}>{category}</option>
+                  <option key={category} value={category}>
+                    {category === 'Others' ? 'Others (auto-detect)' : category}
+                  </option>
                 ))}
               </select>
+              {categorySuggestion && categorySuggestion !== draft.category ? (
+                <button
+                  type="button"
+                  onClick={() => setDraft({ ...draft, category: categorySuggestion })}
+                  className="mt-1 block text-left text-[10px] font-semibold text-[#0B3B60] underline decoration-dotted hover:text-[#002541] dark:text-[#8df7c1]"
+                >
+                  Auto-detected: {categorySuggestion} — use this
+                </button>
+              ) : (
+                <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
+                  {draft.category === 'Others'
+                    ? 'We file the product into a section from its name.'
+                    : 'Shown in this storefront section.'}
+                </p>
+              )}
             </div>
             <div>
               <label className="mb-1 block font-bold">Price (SLE) *</label>
@@ -689,8 +809,77 @@ const ProductsPanel: React.FC<{
             </div>
           </div>
 
+          {paywallOpen && (
+            <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-[11px] dark:border-amber-700 dark:bg-amber-950/40">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <p className="font-bold text-[#0B3B60] dark:text-amber-100">
+                    {aiPlan?.name ?? 'Abu Merchant Pro'} — SLE {aiPlan?.priceSLE ?? 149} / {aiPlan?.days ?? 30} days
+                  </p>
+                  <p className="text-amber-800 dark:text-amber-200">
+                    Unlocks the AI description writer and product photo generator. Pay from your mobile money wallet.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPaywallOpen(false)}
+                  aria-label="Close subscription panel"
+                  className="text-amber-800 hover:text-amber-950 dark:text-amber-200"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="tel"
+                  value={payPhone}
+                  onChange={(event) => setPayPhone(event.target.value)}
+                  placeholder="076 123 456"
+                  aria-label="Mobile money number"
+                  className="h-9 w-40 rounded border border-amber-300 bg-white px-3 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
+                />
+                <select
+                  value={payProvider}
+                  onChange={(event) => setPayProvider(event.target.value === 'afrimoney' ? 'afrimoney' : 'orange')}
+                  aria-label="Mobile money provider"
+                  className="h-9 rounded border border-amber-300 bg-white px-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
+                >
+                  <option value="orange">Orange Money</option>
+                  <option value="afrimoney">Afrimoney</option>
+                </select>
+                <button
+                  type="button"
+                  onClick={() => void unlockPro()}
+                  disabled={paying}
+                  className="inline-flex h-9 items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white hover:bg-[#002541] disabled:opacity-50 dark:bg-[#00875A]"
+                >
+                  {paying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
+                  Pay &amp; unlock
+                </button>
+              </div>
+              {payError && <p className="font-bold text-rose-700 dark:text-rose-300">{payError}</p>}
+            </div>
+          )}
+
           <div>
-            <label className="mb-1 block font-bold">Description</label>
+            <div className="mb-1 flex items-center justify-between gap-2">
+              <label className="block font-bold">Description</label>
+              <button
+                type="button"
+                onClick={() => void runAi('description')}
+                disabled={aiBusy === 'description'}
+                className="inline-flex items-center gap-1 rounded border border-[#0B3B60] px-2 py-0.5 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-[#8df7c1] dark:hover:bg-slate-800"
+              >
+                {aiBusy === 'description' ? (
+                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                ) : aiPro?.active ? (
+                  <Sparkles className="h-3 w-3" aria-hidden="true" />
+                ) : (
+                  <Lock className="h-3 w-3" aria-hidden="true" />
+                )}
+                {aiBusy === 'description' ? 'Writing…' : 'Write with AI'}
+              </button>
+            </div>
             <textarea
               rows={2}
               maxLength={2000}
@@ -699,9 +888,27 @@ const ProductsPanel: React.FC<{
               className="w-full rounded border border-[#DCE1E5] bg-white p-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
               placeholder="What the buyer should know: condition, warranty, delivery."
             />
+            {aiError && <p className="mt-1 text-[10px] font-semibold text-rose-700 dark:text-rose-300">{aiError}</p>}
           </div>
 
-          <ImageField value={draft.image} onChange={(image) => setDraft({ ...draft, image })} />
+          <div className="space-y-1">
+            <ImageField value={draft.image} onChange={(image) => setDraft({ ...draft, image })} />
+            <button
+              type="button"
+              onClick={() => void runAi('image')}
+              disabled={aiBusy === 'image'}
+              className="inline-flex items-center gap-1 rounded border border-[#0B3B60] px-2 py-0.5 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-[#8df7c1] dark:hover:bg-slate-800"
+            >
+              {aiBusy === 'image' ? (
+                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+              ) : aiPro?.active ? (
+                <Sparkles className="h-3 w-3" aria-hidden="true" />
+              ) : (
+                <Lock className="h-3 w-3" aria-hidden="true" />
+              )}
+              {aiBusy === 'image' ? 'Generating…' : 'Generate photo with AI'}
+            </button>
+          </div>
 
           <label className="flex items-center gap-2 font-bold">
             <input

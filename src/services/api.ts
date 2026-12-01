@@ -176,6 +176,21 @@ export interface MerchantOverview {
 
 export type MerchantProductInput = Omit<MerchantProduct, 'id' | 'createdAt'>;
 
+/** The paid AI plan shown on the merchant paywall. */
+export interface AiProPlan {
+  id: string;
+  name: string;
+  priceSLE: number;
+  days: number;
+  perks: string[];
+}
+
+export interface AiProEntitlement {
+  active: boolean;
+  plan: string | null;
+  activeUntil: string | null;
+}
+
 export const api = {
   async getCurrentUser() {
     const res = await authFetch('/api/custom-auth/me');
@@ -500,6 +515,54 @@ export const api = {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not save the product');
     return data.data as MerchantProduct;
+  },
+
+  /** Merchant AI tools: whether Abu Merchant Pro is active for this account. */
+  async getAiStatus(): Promise<{ plan: AiProPlan; pro: AiProEntitlement }> {
+    const res = await authFetch('/api/ai/status');
+    if (!res.ok) return throwApiError(res, 'Could not check your AI plan');
+    const data = await res.json();
+    return { plan: data.plan as AiProPlan, pro: data.pro as AiProEntitlement };
+  },
+
+  /** Merchant AI: writes one product description. Throws ApiError(402) behind the paywall. */
+  async generateProductDescription(input: {
+    title: string;
+    category?: string;
+    notes?: string;
+  }): Promise<string> {
+    const res = await authFetch('/api/ai/product-description', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not write a description');
+    const data = await res.json();
+    return String(data.data?.description ?? '');
+  },
+
+  /** Merchant AI: generates one product photo as a data URL. Throws ApiError(402) behind the paywall. */
+  async generateProductImage(input: { title: string; category?: string }): Promise<string> {
+    const res = await authFetch('/api/ai/product-image', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not generate a product photo');
+    const data = await res.json();
+    return String(data.data?.dataUrl ?? '');
+  },
+
+  /** Merchant AI: starts Abu Merchant Pro from the supplied mobile-money wallet. */
+  async startAiUpgrade(input: { provider: 'orange' | 'afrimoney'; phone: string }): Promise<AiProEntitlement> {
+    const res = await authFetch('/api/ai/upgrade', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not start the subscription');
+    const data = await res.json();
+    return data.data.pro as AiProEntitlement;
   },
 
   /** Merchant: mark their lines of an order as dispatched or delivered. */

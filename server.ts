@@ -9,6 +9,7 @@ import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, ServiceBooking } from './src/types';
 import { productMatchesQuery, productSearchScore } from './src/lib/search.ts';
+import { categorizeProduct } from './src/lib/autoCategory.ts';
 import { hasDeliveryErrors, validateDeliveryDetails } from './src/lib/checkoutValidation.ts';
 
 import {
@@ -55,6 +56,14 @@ import {
   type FulfillmentStatus,
 } from './server/merchant.ts';
 import { recentMail } from './server/mailer.ts';
+import {
+  AiToolsError,
+  PRO_PLAN,
+  activatePro,
+  generateDescription,
+  generateProductImage,
+  readEntitlement,
+} from './server/aiTools.ts';
 import { getStoreLogoExtension, MAX_STORE_LOGO_BYTES } from './server/storeLogo.ts';
 import { getClerkKeys } from './server/clerkKeys.ts';
 import {
@@ -399,11 +408,17 @@ app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Re
   if (!cleanTitle || !price) {
     return res.status(400).json({ success: false, error: 'Title and a valid price are required' });
   }
+  const cleanDescription = sanitizeLongText(description, 2000) || 'Authentic merchandise listed via Abu Merchant Hub.';
 
   const newProduct: Product = {
     id: `prod-merchant-${Date.now()}`,
     title: cleanTitle,
-    category: (sanitizeText(category, 80) || 'Solar & Power') as Product['category'],
+    // The seller's own choice wins; without one the wording decides the shelf.
+    category: categorizeProduct({
+      category: sanitizeText(category, 80),
+      title: cleanTitle,
+      description: cleanDescription,
+    }) as Product['category'],
     priceSLE: price,
     originalPriceSLE: Math.round(price * 1.25),
     discountPercent: 20,
@@ -417,7 +432,7 @@ app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Re
     isVerifiedSeller: true,
     sellerRating: 5.0,
     isFlashDeal: false,
-    description: sanitizeLongText(description, 2000) || 'Authentic merchandise listed via Abu Merchant Hub.',
+    description: cleanDescription,
     specifications: {
       'Source': 'Authorized Stock',
       'Warranty': '1 Year Merchant Replacement',
@@ -1173,6 +1188,7 @@ app.patch('/api/merchant/products/:id', async (req: Request, res: Response) => {
       image: existing.image,
       description: existing.description,
       isActive: existing.isActive,
+      category: existing.category,
     });
     if (!input.ok) {
       return res.status(400).json({ success: false, error: input.error });
@@ -1223,6 +1239,146 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
       success: false,
       error: err instanceof Error ? err.message : 'Could not update the order',
     });
+  }
+});
+
+// ----------------------------------------------------
+// MERCHANT AI TOOLS (Abu Merchant Pro)
+// The plan is checked on the server for every call, so the paywall holds even when the
+// browser is not the one deciding what to show.
+// ----------------------------------------------------
+
+function aiErrorResponse(res: Response, err: unknown) {
+  if (err instanceof AiToolsError) {
+    return res.status(err.status).json({ success: false, error: err.message, code: err.code });
+  }
+  console.error('[ai] unexpected failure:', err);
+  return res.status(502).json({
+    success: false,
+    error: 'The AI tools are unavailable right now. Please try again.',
+    code: 'AI_UNAVAILABLE',
+  });
+}
+
+/** The signed-in merchant, or null after answering 401/402. */
+async function requirePro(
+  req: Request,
+  res: Response,
+): Promise<{ id: string } | null> {
+  const actor = await currentActor(req);
+  if (!actor) {
+    res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to use AI tools' }));
+    return null;
+  }
+  const pro = await readEntitlement(actor.id);
+  if (!pro.active) {
+    res.status(402).json({
+      success: false,
+      error: `${PRO_PLAN.name} is required to use AI tools.`,
+      code: 'PAYWALL',
+      plan: PRO_PLAN,
+      pro,
+    });
+    return null;
+  }
+  return { id: actor.id };
+}
+
+// The signed-in merchant's plan, so the dashboard knows whether to show lock badges.
+app.get('/api/ai/status', async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!actor) {
+    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to use AI tools' }));
+  }
+  res.json({ success: true, plan: PRO_PLAN, pro: await readEntitlement(actor.id) });
+});
+
+// Writes a product description for the merchant to edit before publishing.
+app.post('/api/ai/product-description', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'ai-write', 20, 10 * 60 * 1000)) return;
+  const merchant = await requirePro(req, res);
+  if (!merchant) return;
+
+  const title = sanitizeText(req.body?.title, 200);
+  if (!title) {
+    return res.status(400).json({ success: false, error: 'Add a product name first.' });
+  }
+
+  try {
+    const description = await generateDescription({
+      title,
+      category: sanitizeText(req.body?.category, 80),
+      notes: sanitizeLongText(req.body?.notes, 600),
+    });
+    res.json({ success: true, data: { description } });
+  } catch (err) {
+    aiErrorResponse(res, err);
+  }
+});
+
+// Generates a catalogue-style product photo. The browser previews it and uploads the
+// approved image to image storage before saving the product.
+app.post('/api/ai/product-image', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'ai-write', 20, 10 * 60 * 1000)) return;
+  const merchant = await requirePro(req, res);
+  if (!merchant) return;
+
+  const title = sanitizeText(req.body?.title, 200);
+  if (!title) {
+    return res.status(400).json({ success: false, error: 'Add a product name first.' });
+  }
+
+  try {
+    const image = await generateProductImage({
+      title,
+      category: sanitizeText(req.body?.category, 80),
+    });
+    res.json({ success: true, data: image });
+  } catch (err) {
+    aiErrorResponse(res, err);
+  }
+});
+
+/**
+ * Starts the Abu Merchant Pro subscription from the merchant's mobile-money wallet.
+ *
+ * PAYMENT SEAM: this marketplace's mobile-money gateway is the simulated USSD push used
+ * by checkout, so a prompt is reported and the plan activates. Before charging real
+ * money, replace the activation below with the provider's collect call and call
+ * `activatePro()` from its signed webhook instead of from the browser's request.
+ */
+app.post('/api/ai/upgrade', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'ai-upgrade', 5, 10 * 60 * 1000)) return;
+  const actor = await currentActor(req);
+  if (!actor) {
+    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to subscribe' }));
+  }
+
+  const phone = sanitizePhone(req.body?.phone);
+  const provider = req.body?.provider === 'afrimoney' ? 'afrimoney' : 'orange';
+  if (!phone) {
+    return res.status(400).json({ success: false, error: 'Enter the mobile money number to charge.' });
+  }
+
+  try {
+    const reference = `TXN-AI-${Date.now().toString().slice(-6)}`;
+    const pro = await activatePro(actor.id, { provider, reference, phone });
+    res.status(201).json({
+      success: true,
+      message: `${PRO_PLAN.name} is active for ${PRO_PLAN.days} days.`,
+      data: {
+        pro,
+        payment: {
+          reference,
+          provider,
+          phone,
+          status: 'prompt_dispatched',
+          ussdCode: provider === 'afrimoney' ? '*161#' : '*144#',
+        },
+      },
+    });
+  } catch (err) {
+    aiErrorResponse(res, err);
   }
 });
 

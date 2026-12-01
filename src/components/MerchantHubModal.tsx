@@ -32,7 +32,8 @@ import {
   Award,
   AlertCircle,
   Clock,
-  ClipboardList
+  ClipboardList,
+  ImagePlus
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -493,6 +494,37 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   const [singlePhone, setSinglePhone] = useState('');
   const [singleLocation, setSingleLocation] = useState('Aberdeen, Freetown');
   const [singleDesc, setSingleDesc] = useState('');
+  const [singleImage, setSingleImage] = useState('');
+  const [singleImageError, setSingleImageError] = useState('');
+  const [isUploadingSingleImage, setIsUploadingSingleImage] = useState(false);
+
+  /** Uploads the photo a seller picked for a single-item listing. */
+  const handleSingleImageUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const input = event.currentTarget;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file || isUploadingSingleImage) return;
+
+    const problem = describeLogoFileProblem(file);
+    if (problem) {
+      setSingleImageError(problem);
+      return;
+    }
+    setSingleImageError('');
+    setIsUploadingSingleImage(true);
+    try {
+      const prepared = await prepareStoreLogo(file);
+      if (prepared.size > STORE_LOGO_MAX_BYTES) {
+        setSingleImageError('That image is still over 4 MB after resizing. Choose a smaller image.');
+        return;
+      }
+      setSingleImage(await api.uploadStoreLogo(prepared));
+    } catch (error) {
+      setSingleImageError(describeLogoUploadFailure(error));
+    } finally {
+      setIsUploadingSingleImage(false);
+    }
+  };
 
   // 3. Service Form State
   const [serviceTitle, setServiceTitle] = useState('');
@@ -770,7 +802,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       originalPriceSLE: originalPrice,
       discountPercent: 15,
       stockCount: 1,
-      image: assignedImage,
+      image: singleImage.trim() || assignedImage,
       sellerName: singleSellerName.trim() || 'Individual Seller',
       sellerLocation: `${singleLocation} (Verified)`,
       description: singleDesc.trim() || `Condition: ${singleCondition}. Direct seller pickup or delivery in Sierra Leone.`,
@@ -785,6 +817,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       setSingleTitle('');
       setSinglePrice('');
       setSingleDesc('');
+      setSingleImage('');
+      setSingleImageError('');
       void loadApplications();
     } catch (err) {
       setStoreError(describeMerchantFailure(err, 'list this item'));
@@ -1269,6 +1303,48 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     <option value="like_new">Like New / Refurbished</option>
                     <option value="used">Gently Used</option>
                   </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block font-bold text-[#1A242D] mb-1">
+                  Item Photo
+                </label>
+                <div className="flex items-center gap-3">
+                  <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded border border-[#DCE1E5] bg-[#f5faff]">
+                    {singleImage ? (
+                      <img src={singleImage} alt="Item photo preview" className="h-full w-full object-cover" />
+                    ) : (
+                      <ImagePlus className="h-5 w-5 text-[#8aa0b4]" aria-hidden="true" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <label className="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded border border-[#0B3B60] px-2.5 font-bold text-[#0B3B60] hover:bg-[#eaf5ff]">
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="sr-only"
+                        onChange={handleSingleImageUpload}
+                        disabled={isUploadingSingleImage}
+                      />
+                      {isUploadingSingleImage ? (
+                        <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+                      ) : (
+                        <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
+                      )}
+                      {isUploadingSingleImage ? 'Uploading…' : singleImage ? 'Change photo' : 'Upload photo'}
+                    </label>
+                    <input
+                      type="url"
+                      value={singleImage}
+                      onChange={(e) => setSingleImage(e.target.value)}
+                      placeholder="Or paste an image URL"
+                      className="h-8 w-full rounded border border-[#DCE1E5] px-2 text-[11px] focus:outline-none focus:border-[#0B3B60]"
+                    />
+                    {singleImageError && (
+                      <p className="text-[10px] font-semibold text-rose-700">{singleImageError}</p>
+                    )}
+                  </div>
                 </div>
               </div>
 
