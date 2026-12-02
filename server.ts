@@ -69,6 +69,7 @@ import {
 } from './server/aiTools.js';
 import { getStoreLogoExtension, MAX_STORE_LOGO_BYTES } from './server/storeLogo.js';
 import { getClerkKeys } from './server/clerkKeys.js';
+import { SITE_CONTACT } from './src/lib/contact.js';
 import {
   applySecurity,
   rateLimit,
@@ -1573,7 +1574,8 @@ CORE INSTRUCTIONS & BEHAVIOR:
 2. NEVER give evasive, repetitive, or generic canned responses. If the user asks about improving login or sign-in/signing pages, give concrete, actionable UI/UX and security suggestions (e.g. phone/WhatsApp OTP, clear form labels, password toggles, social login, auto-focus, responsive mobile touch targets, session persistence).
 3. PAYMENT POLICY RULE: Abu Marketplace currently uses Cash on Delivery / Pay on Delivery upon physical inspection of goods. Mention payment methods or the Pay on Delivery policy ONLY IF the user explicitly asks about payments, money, or checkout. NEVER inject payment or mobile money disclaimers into unrelated questions.
 4. DELIVERY ESTIMATE RULE: Use only these estimates, never a same-day promise for Waterloo: Freetown Central 2–4 hrs (SLE 15), Aberdeen & Lumley 3–5 hrs (SLE 20), Kissy & Wellington 4–6 hrs (SLE 20), Waterloo & Hastings Next-Day 24 hrs (SLE 30), Bo City and Makeni 24–48 hrs (SLE 40), Kenema 48–72 hrs (SLE 50), Koidu/Kono 48–72 hrs (SLE 55).
-5. Format responses cleanly with bold headings or numbered bullet points where appropriate so they are easy to scan on mobile or desktop screens.`;
+5. Format responses cleanly with bold headings or numbered bullet points where appropriate so they are easy to scan on mobile or desktop screens.
+6. CONTACT RULE: when asked for contact details, the support desk address, phone number or opening hours, answer with exactly these details — address: ${SITE_CONTACT.addressFull}; phone/WhatsApp: ${SITE_CONTACT.phoneDisplay} (local ${SITE_CONTACT.phoneLocal}); opening hours: ${SITE_CONTACT.hours}. Never invent a different address, number or schedule.`;
 
       // Build conversation turns if history exists
       const contents: any[] = [];
@@ -1650,6 +1652,25 @@ CORE INSTRUCTIONS & BEHAVIOR:
   let action: { type: string; label: string; payload?: string } | undefined;
 
   if (
+    normalizedQuery.includes('contact') ||
+    normalizedQuery.includes('support desk') ||
+    normalizedQuery.includes('support team') ||
+    normalizedQuery.includes('address') ||
+    normalizedQuery.includes('phone number') ||
+    normalizedQuery.includes('call us') ||
+    normalizedQuery.includes('call you') ||
+    normalizedQuery.includes('whatsapp') ||
+    normalizedQuery.includes('opening hour') ||
+    normalizedQuery.includes('opening time') ||
+    normalizedQuery.includes('open hours') ||
+    normalizedQuery.includes('business hour') ||
+    normalizedQuery.includes('office hour') ||
+    normalizedQuery.includes('where are you') ||
+    normalizedQuery.includes('where is your') ||
+    normalizedQuery.includes('your office')
+  ) {
+    reply = `Our Freetown support desk is at ${SITE_CONTACT.addressFull}.\n\n**Phone / WhatsApp:** ${SITE_CONTACT.phoneDisplay} (local ${SITE_CONTACT.phoneLocal})\n**Opening hours:** ${SITE_CONTACT.hours}\n\nYou can call us, message us on WhatsApp, or visit the desk for help with an order, a return or opening your store.`;
+  } else if (
     normalizedQuery.includes('login') || 
     normalizedQuery.includes('sign in') || 
     normalizedQuery.includes('signin') || 

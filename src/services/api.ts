@@ -1,4 +1,5 @@
 import { Product, LocationNode, Order, MobileMoneyProvider, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
+import { SITE_CONTACT } from '../lib/contact';
 
 type ClerkTokenOptions = { skipCache?: boolean };
 
@@ -781,6 +782,28 @@ export const api = {
     } catch (err) {
       console.warn('API error in chat, using versatile client fallback:', err);
       const query = message.toLowerCase();
+      if (
+        query.includes('contact') ||
+        query.includes('support desk') ||
+        query.includes('support team') ||
+        query.includes('address') ||
+        query.includes('phone number') ||
+        query.includes('call us') ||
+        query.includes('call you') ||
+        query.includes('whatsapp') ||
+        query.includes('opening hour') ||
+        query.includes('opening time') ||
+        query.includes('open hours') ||
+        query.includes('business hour') ||
+        query.includes('office hour') ||
+        query.includes('where are you') ||
+        query.includes('where is your') ||
+        query.includes('your office')
+      ) {
+        return {
+          reply: `Our Freetown support desk is at ${SITE_CONTACT.addressFull}.\n\n**Phone / WhatsApp:** ${SITE_CONTACT.phoneDisplay} (local ${SITE_CONTACT.phoneLocal})\n**Opening hours:** ${SITE_CONTACT.hours}\n\nYou can call us, message us on WhatsApp, or visit the desk for help with an order, a return or opening your store.`,
+        };
+      }
       if (query.includes('login') || query.includes('sign in') || query.includes('signing') || query.includes('signup') || query.includes('register') || query.includes('auth')) {
         return {
           reply: 'To optimize login and sign-up pages: 1) Support instant WhatsApp/SMS phone OTP for mobile convenience. 2) Provide a 1-tap password visibility toggle. 3) Reduce registration fields to essentials. 4) Offer social login (Google/Apple). 5) Keep sessions persistent so returning shoppers stay logged in.',
