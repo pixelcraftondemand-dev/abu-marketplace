@@ -1091,7 +1091,7 @@ export default function App() {
       if (existing) {
         return prev.map((item) =>
           item === existing
-            ? { ...item, quantity: Math.min(product.stockCount, item.quantity + quantity) }
+            ? { ...item, quantity: item.quantity + quantity }
             : item,
         );
       }

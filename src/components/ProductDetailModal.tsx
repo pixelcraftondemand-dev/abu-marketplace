@@ -322,16 +322,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     {quantity}
                   </span>
                   <button
-                    onClick={() => setQuantity(Math.min(product.stockCount, quantity + 1))}
-                    disabled={quantity >= product.stockCount}
+                    onClick={() => setQuantity(quantity + 1)}
                     className="px-2.5 py-1 text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:bg-[#eaf5ff] dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                   >
                     +
                   </button>
                 </div>
-                <span className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                  Max {product.stockCount} units per order
-                </span>
               </div>
             </div>
 

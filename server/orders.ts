@@ -270,7 +270,7 @@ export async function placeOrder(
         'ITEM_UNAVAILABLE',
       );
     }
-    const quantity = sanitizeNumber(item.quantity, 1, 99) || 1;
+    const quantity = sanitizeNumber(item.quantity, 1) || 1;
     pricedItems.push({ product, quantity });
   }
 
@@ -282,17 +282,6 @@ export async function placeOrder(
     else merged.set(line.product.id, { ...line });
   }
   const lines = [...merged.values()];
-  // Stock is checked after merging two lines for the same product, so 6 + 6 cannot
-  // slip past a stock of 10 as two "allowed" lines.
-  for (const line of lines) {
-    if (line.product.storeId && line.quantity > line.product.stockCount) {
-      throw new OrderRequestError(
-        `${line.product.title} only has ${line.product.stockCount} left in stock.`,
-        409,
-        'INSUFFICIENT_STOCK',
-      );
-    }
-  }
 
   const destination =
     deps.locations.find((location) => location.id === String(input.destinationId ?? '')) ||

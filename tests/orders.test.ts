@@ -186,35 +186,47 @@ test('an empty cart and missing delivery details never reach persistence', async
   assert.equal(saved.length, 0);
 });
 
-test('merchant stock is respected before an order is written', async () => {
+test('an order is not capped by the listed stock count', async () => {
   const scarce = product({ id: 'prod-scarce', priceSLE: 50, storeId: 'store_1', stockCount: 1 });
-  const { deps, saved } = harness();
+  const { deps, saved, stock } = harness();
   (deps as any).loadCatalog = async () => [scarce];
-  await assert.rejects(
-    () => placeOrder({ ...delivery, items: [{ product: scarce, quantity: 2 }] }, deps),
-    (error: unknown) => error instanceof OrderRequestError && error.code === 'INSUFFICIENT_STOCK',
+  const result = await placeOrder(
+    { ...delivery, items: [{ product: scarce, quantity: 3 }] },
+    deps,
   );
-  assert.equal(saved.length, 0);
+  assert.equal(result.order.items[0].quantity, 3);
+  assert.equal(result.order.totalSLE, 165);
+  assert.equal(saved.length, 1);
+  assert.deepEqual(stock, [{ productId: 'prod-scarce', quantity: 3 }]);
 });
 
-test('two lines for the same product cannot oversell merged stock', async () => {
+test('two lines for the same product are merged without a units cap', async () => {
   const scarce = product({ id: 'prod-scarce-2', priceSLE: 50, storeId: 'store_1', stockCount: 10 });
   const { deps } = harness();
   (deps as any).loadCatalog = async () => [scarce];
-  await assert.rejects(
-    () =>
-      placeOrder(
-        {
-          ...delivery,
-          items: [
-            { product: scarce, quantity: 6 },
-            { product: scarce, quantity: 5 },
-          ],
-        },
-        deps,
-      ),
-    (error: unknown) => error instanceof OrderRequestError && error.code === 'INSUFFICIENT_STOCK',
+  const result = await placeOrder(
+    {
+      ...delivery,
+      items: [
+        { product: scarce, quantity: 6 },
+        { product: scarce, quantity: 5 },
+      ],
+    },
+    deps,
   );
+  assert.equal(result.order.items.length, 1);
+  assert.equal(result.order.items[0].quantity, 11);
+});
+
+test('a large quantity is kept whole rather than truncated', async () => {
+  const { deps } = harness();
+  (deps as any).loadCatalog = async () => [rice];
+  const result = await placeOrder(
+    { ...delivery, items: [{ product: rice, quantity: 250 }] },
+    deps,
+  );
+  assert.equal(result.order.items[0].quantity, 250);
+  assert.equal(result.order.totalSLE, 30015); // 250 × 120 + 15 delivery
 });
 
 test('a repeated submission with the same key replays the stored order', async () => {

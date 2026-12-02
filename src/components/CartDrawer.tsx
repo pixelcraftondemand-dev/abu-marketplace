@@ -127,8 +127,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       {quantity}
                     </span>
                     <button
-                      onClick={() => onUpdateQuantity(cartItemKey({ product, variant }), Math.min(product.stockCount, quantity + 1))}
-                      disabled={quantity >= product.stockCount}
+                      onClick={() => onUpdateQuantity(cartItemKey({ product, variant }), quantity + 1)}
                       className="px-2 py-0.5 text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:bg-[#eaf5ff] dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                     >
                       +
