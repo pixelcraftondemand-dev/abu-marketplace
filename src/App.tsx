@@ -749,6 +749,9 @@ export default function App() {
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
   const [activeLegalDocId, setActiveLegalDocId] = useState('terms-of-service');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
+  // The order whose live status the shopper just tapped through to. Kept apart from
+  // confirmedOrder so closing the tracker does not reopen the confirmation receipt.
+  const [trackingOrder, setTrackingOrder] = useState<Order | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
 
   // Toast Notification state
@@ -2376,6 +2379,7 @@ export default function App() {
         onClose={() => setConfirmedOrder(null)}
         onTrackOrder={(order) => {
           setConfirmedOrder(null);
+          setTrackingOrder(order);
           setIsOrderTrackingOpen(true);
         }}
       />
@@ -2384,8 +2388,11 @@ export default function App() {
       {isOrderTrackingOpen && (
         <OrderTrackingModal
           orders={orders}
-          activeOrder={confirmedOrder}
-          onClose={() => setIsOrderTrackingOpen(false)}
+          activeOrder={trackingOrder}
+          onClose={() => {
+            setIsOrderTrackingOpen(false);
+            setTrackingOrder(null);
+          }}
         />
       )}
 

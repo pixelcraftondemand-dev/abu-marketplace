@@ -75,7 +75,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
     >
       {/* 1:1 Image Container with Strict Aspect Ratio & Zero Layout Shift */}
       <div className="relative aspect-square w-full bg-[#F4F6F8] dark:bg-[#091118] overflow-hidden flex items-center justify-center">
-        {!imageError ? (
+        {currentImgSrc && !imageError ? (
           <img
             src={currentImgSrc}
             alt={product.title}

@@ -148,7 +148,9 @@ export const EMPTY_SALES: MerchantSalesSummary = {
   awaitingDispatchCount: 0,
 };
 
-const DEFAULT_PRODUCT_IMAGE = '/products/flagship_smartphone_device_1791485459581.jpg';
+// A product without a photo gets an empty string, never a stock photo of a different
+// item: the storefront renders a branded category placeholder instead, so what the
+// shopper sees can never contradict the title.
 
 function numberOr(value: unknown, fallback = 0): number {
   const parsed = typeof value === 'number' ? value : Number.parseFloat(String(value ?? ''));
@@ -193,7 +195,7 @@ export function toMerchantProduct(row: MerchantProductRow): MerchantProduct {
     priceSLE: numberOr(row.price_sle),
     stockCount: numberOr(row.stock_count),
     isActive: row.is_active !== false,
-    image: row.image_url || DEFAULT_PRODUCT_IMAGE,
+    image: row.image_url || '',
     description: row.description || '',
     createdAt: row.created_at,
   };
@@ -220,7 +222,7 @@ export function toPublicProduct(
     reviewCount: 0,
     soldCount: 0,
     stockCount: numberOr(row.stock_count),
-    image: row.image_url || DEFAULT_PRODUCT_IMAGE,
+    image: row.image_url || '',
     sellerName: storeName,
     sellerLocation: storeLocation,
     isVerifiedSeller: true,
@@ -281,7 +283,7 @@ export function readProductInput(
       category,
       priceSLE,
       stockCount,
-      image: text(body.image, 500) || existing?.image || DEFAULT_PRODUCT_IMAGE,
+      image: text(body.image, 500) || existing?.image || '',
       description,
       isActive: typeof body.isActive === 'boolean' ? body.isActive : existing?.isActive !== false,
     },

@@ -160,7 +160,9 @@ test('a catalog row becomes a shoppable product that names its store', () => {
   assert.equal(merchantProduct.priceSLE, 1450);
   assert.equal(merchantProduct.stockCount, 6);
   assert.equal(merchantProduct.isActive, true);
-  assert.match(merchantProduct.image, /flagship_smartphone/);
+  // No photo means no photo: a row without one must not inherit a stock image of
+  // some other product, because the card would then contradict its own title.
+  assert.equal(merchantProduct.image, '');
 
   const publicProduct = toPublicProduct(row, 'Amans', 'Freetown Central');
   assert.equal(publicProduct.id, 'mp-1');

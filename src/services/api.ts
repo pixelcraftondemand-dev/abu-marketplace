@@ -47,6 +47,31 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
 const STORE_LOGO_UPLOAD_TIMEOUT_MS = 45_000;
 
 /**
+ * Checkout must never wait on sign-in. A guest has no token at all, and a slow or broken
+ * Clerk script used to leave the order button stuck on "Placing Order..." forever because
+ * the token request was awaited before /api/orders was ever called. After this long the
+ * order goes out as a guest; the server accepts guest checkout.
+ */
+const ORDER_TOKEN_TIMEOUT_MS = 3_000;
+
+/** A checkout request that never answers is reported, not left spinning forever. */
+const ORDER_REQUEST_TIMEOUT_MS = 30_000;
+
+async function optionalAuthHeaders(): Promise<Record<string, string>> {
+  try {
+    const token = await Promise.race<string | null>([
+      Promise.resolve(clerkTokenProvider?.() ?? null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), ORDER_TOKEN_TIMEOUT_MS)),
+    ]);
+    return token ? { Authorization: `Bearer ${token}` } : {};
+  } catch {
+    // A token that cannot be minted is not a reason to lose the sale: the guest path
+    // still places and persists the order, it just does not attach it to an account.
+    return {};
+  }
+}
+
+/**
  * An API failure that keeps the HTTP status, so callers can tell auth problems apart from
  * outages. `code` is the server's short reason when it supplies one (`token-expired`,
  * `secret-missing`, `azp-mismatch`, …); it never contains key material.
@@ -267,8 +292,13 @@ export const api = {
   }): Promise<Order> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
-      ...await authHeaders(),
+      ...await optionalAuthHeaders(),
     };
+
+    // The idempotency key makes a retry after a timeout safe: the same order is returned
+    // instead of a second one being created.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), ORDER_REQUEST_TIMEOUT_MS);
 
     let res: Response;
     try {
@@ -276,6 +306,7 @@ export const api = {
         method: 'POST',
         headers,
         body: JSON.stringify(orderPayload),
+        signal: controller.signal,
       });
     } catch {
       // A dropped connection is retryable: the idempotency key makes the retry safe.
@@ -284,6 +315,8 @@ export const api = {
         0,
         'NETWORK_ERROR',
       );
+    } finally {
+      clearTimeout(timer);
     }
 
     // The server's message names the real problem (sold out, missing address, storage

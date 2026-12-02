@@ -117,7 +117,6 @@ export interface PlaceOrderResult {
   duplicate: boolean;
 }
 
-const DEFAULT_PRODUCT_IMAGE = '/products/flagship_smartphone_device_1791485459581.jpg';
 const ALLOWED_PAYMENT_METHODS = ['cash', 'orange', 'afrimoney'];
 const TRACKING_ATTEMPTS = 3;
 
@@ -184,7 +183,9 @@ export function toApiOrder(
         reviewCount: 0,
         soldCount: 0,
         stockCount: 0,
-        image: DEFAULT_PRODUCT_IMAGE,
+        // Line items do not store a photo; leave it empty so the UI falls back to a
+        // branded placeholder instead of showing another product's picture.
+        image: '',
         sellerName: 'ABU Verified Merchant',
         sellerLocation: 'Sierra Leone',
         isVerifiedSeller: true,

@@ -784,17 +784,6 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     const price = parseFloat(singlePrice) || 100;
     const originalPrice = Math.round(price * 1.2);
 
-    let assignedImage = '/products/flagship_smartphone_device_1791485459581.jpg';
-    if (singleCategory === 'Solar & Power') {
-      assignedImage = '/products/solar_inverter_power_station_1791485447453.jpg';
-    } else if (singleCategory === 'Electronics & Audio') {
-      assignedImage = '/products/wireless_anc_headphones_1791485470426.jpg';
-    } else if (singleCategory === 'Fashion & Footwear') {
-      assignedImage = '/products/leather_oxford_shoes_1791485481085.jpg';
-    } else if (singleCategory === 'Home & Living') {
-      assignedImage = '/products/smart_multi_cooker_1791485578647.jpg';
-    }
-
     const productPayload: Partial<Product> = {
       title: singleTitle.trim(),
       category: singleCategory,
@@ -802,7 +791,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       originalPriceSLE: originalPrice,
       discountPercent: 15,
       stockCount: 1,
-      image: singleImage.trim() || assignedImage,
+      // No photo means no photo: a stock image of a different item (a cooker for
+      // towels, shoes for a shirt) misleads the shopper. The card shows the branded
+      // category placeholder until the seller adds the real picture.
+      image: singleImage.trim(),
       sellerName: singleSellerName.trim() || 'Individual Seller',
       sellerLocation: `${singleLocation} (Verified)`,
       description: singleDesc.trim() || `Condition: ${singleCondition}. Direct seller pickup or delivery in Sierra Leone.`,

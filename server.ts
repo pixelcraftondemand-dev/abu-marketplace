@@ -429,7 +429,9 @@ app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Re
     reviewCount: 1,
     soldCount: 0,
     stockCount: sanitizeNumber(stockCount, 5, 100000),
-    image: sanitizeImageAsset(req.body.image, '/products/solar_pv_panel_monocrystalline_1791485557806.jpg'),
+    // Never attach a stock photo of a different product; the UI shows a category
+    // placeholder until the seller supplies a real picture.
+    image: sanitizeImageAsset(req.body.image, ''),
     sellerName: sanitizeText(sellerName, 120) || 'Verified Sierra Leone Merchant',
     sellerLocation: sellerLocation || 'Freetown Verified',
     isVerifiedSeller: true,
