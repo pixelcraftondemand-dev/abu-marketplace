@@ -1,4 +1,4 @@
-import type { Product } from '../types';
+import type { CartItem, Product } from '../types';
 
 export interface ProductOptionGroup {
   /** Shown above the choices, e.g. "Size". */
@@ -45,4 +45,23 @@ export function getProductOptions(product: Product): ProductOptionGroup | null {
 /** Cart lines are unique per product + chosen option. */
 export function cartItemKey(item: { product: Product; variant?: string }): string {
   return item.variant ? `${item.product.id}::${item.variant}` : item.product.id;
+}
+
+/**
+ * Adds units of a product to a cart, merging them into the line for the same product and
+ * option. Every path that changes the cart goes through this (the plus buttons, the product
+ * page and instant checkout), so buying one item can never drop the other lines.
+ */
+export function withAddedCartLine(
+  items: CartItem[],
+  product: Product,
+  quantity: number,
+  variant?: string,
+): CartItem[] {
+  const line = cartItemKey({ product, variant });
+  const existing = items.find((item) => cartItemKey(item) === line);
+  if (!existing) return [...items, { product, quantity, ...(variant ? { variant } : {}) }];
+  return items.map((item) =>
+    item === existing ? { ...item, quantity: item.quantity + quantity } : item,
+  );
 }

@@ -67,10 +67,15 @@ import { AuthHealthBanner } from './components/AuthHealthBanner';
 import { ApplicationInbox } from './components/ApplicationInbox';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
-import { cartItemKey, getProductOptions } from './lib/productOptions';
+import { cartItemKey, getProductOptions, withAddedCartLine } from './lib/productOptions';
 import { productMatchesQuery, productSearchScore, storeMatchesQuery } from './lib/search';
 import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
 import { categorizeProduct } from './lib/autoCategory';
+import {
+  detectDeliveryLocation,
+  readSavedLocationId,
+  saveLocationId,
+} from './lib/deliveryLocation';
 import {
   buildApplicationInbox,
   readInboxReadIds,
@@ -778,8 +783,9 @@ export default function App() {
           })));
         }
         if (remoteLocations && remoteLocations.length > 0) {
-          const matched = remoteLocations.find((l) => l.id === currentLocation.id);
-          if (matched) setCurrentLocation(matched);
+          // Server-rate versions of whichever destination is current, so a detected or
+          // restored location is not reverted to the default while this fetch is in flight.
+          setCurrentLocation((current) => remoteLocations.find((l) => l.id === current.id) ?? current);
         }
         if (Array.isArray(remoteStores)) {
           setStores(remoteStores);
@@ -840,6 +846,31 @@ export default function App() {
       setToastMessage(null);
     }, 3000);
   };
+
+  // The delivery destination picks itself: a saved choice from an earlier visit wins,
+  // otherwise the browser position is matched to the nearest delivery hub. Both outcomes
+  // are stored, so the shopper is never asked twice and a manual pick is never overridden.
+  const autoLocationResolvedRef = useRef(false);
+  useEffect(() => {
+    if (autoLocationResolvedRef.current) return;
+    autoLocationResolvedRef.current = true;
+
+    const savedId = readSavedLocationId();
+    const saved = savedId
+      ? SIERRA_LEONE_LOCATIONS.find((location) => location.id === savedId)
+      : undefined;
+    if (saved) {
+      setCurrentLocation(saved);
+      return;
+    }
+
+    void detectDeliveryLocation(SIERRA_LEONE_LOCATIONS).then((detected) => {
+      if (!detected) return;
+      setCurrentLocation(detected);
+      saveLocationId(detected.id);
+      showToast(`Delivering to ${detected.name.split('(')[0].trim()} — change it anytime from the location picker.`);
+    });
+  }, []);
 
   /** Opens a store's catalog from the homepage shelf or a search result. */
   const handleSelectStore = (store: VendorStore) => {
@@ -1084,19 +1115,7 @@ export default function App() {
       showToast(`Choose a ${options.label.toLowerCase()} before adding to cart`);
       return;
     }
-    setCartItems((prev) => {
-      const existing = prev.find(
-        (item) => item.product.id === product.id && (item.variant ?? '') === (variant ?? ''),
-      );
-      if (existing) {
-        return prev.map((item) =>
-          item === existing
-            ? { ...item, quantity: item.quantity + quantity }
-            : item,
-        );
-      }
-      return [...prev, { product, quantity, ...(variant ? { variant } : {}) }];
-    });
+    setCartItems((prev) => withAddedCartLine(prev, product, quantity, variant));
     showToast(
       `Added "${product.title.slice(0, 24)}..."${variant ? ` (${variant})` : ''} to cart`,
     );
@@ -1130,17 +1149,9 @@ export default function App() {
       showToast(`Choose a ${options.label.toLowerCase()} before ordering`);
       return;
     }
-    setCartItems((prev) => {
-      const existing = prev.find(
-        (item) => item.product.id === product.id && (item.variant ?? '') === (variant ?? ''),
-      );
-      if (existing) {
-        return prev.map((item) =>
-          item === existing ? { ...item, quantity } : item
-        );
-      }
-      return [{ product, quantity, ...(variant ? { variant } : {}) }];
-    });
+    // Instant checkout tops up the cart instead of replacing it, so anything the shopper
+    // added earlier is still in the order they are about to place.
+    setCartItems((prev) => withAddedCartLine(prev, product, quantity, variant));
     setCheckoutInitialMethod(paymentMethod);
     setIsCheckoutOpen(true);
   };
@@ -2428,6 +2439,7 @@ export default function App() {
           currentLocation={currentLocation}
           onSelectLocation={(loc) => {
             setCurrentLocation(loc);
+            saveLocationId(loc.id);
             showToast(`Delivery destination set to ${loc.name}`);
           }}
           onClose={() => setIsLocationPickerOpen(false)}
