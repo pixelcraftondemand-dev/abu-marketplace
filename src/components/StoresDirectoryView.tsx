@@ -153,10 +153,19 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
               <div className="bg-[#F5F8FC] dark:bg-[#0A141D] p-3 rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] grid grid-cols-3 gap-2 text-center text-xs mb-3.5">
                 <div>
                   <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Rating</span>
-                  <span className="font-extrabold text-[#d97706] flex items-center justify-center gap-0.5">
-                    <Star className="w-3 h-3 fill-[#d97706]" />
-                    <span>{store.rating.toFixed(2)}</span>
-                  </span>
+                  {store.reviewsCount > 0 ? (
+                    <span className="font-extrabold text-[#d97706] flex items-center justify-center gap-0.5">
+                      <Star className="w-3 h-3 fill-[#d97706]" />
+                      <span>{store.rating.toFixed(2)}</span>
+                      <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400">
+                        ({store.reviewsCount})
+                      </span>
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-semibold text-[#5A6872] dark:text-slate-400">
+                      No ratings yet
+                    </span>
+                  )}
                 </div>
                 <div title="Orders reported by this merchant on ABU">
                   <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Merchant orders</span>

@@ -10,7 +10,7 @@ import {
   Zap,
   Phone
 } from 'lucide-react';
-import { BlueCollarService, MobileMoneyProvider } from '../types';
+import { BlueCollarService, MobileMoneyProvider, UserProfile } from '../types';
 import { detectCarrier } from '../data/mockData';
 import { api } from '../services/api';
 
@@ -18,12 +18,17 @@ interface ServiceBookingModalProps {
   service: BlueCollarService | null;
   onClose: () => void;
   onBookingSuccess: (msg: string) => void;
+  currentUser?: UserProfile | null;
+  /** Opens the sign-in dialog when a signed-out visitor tries to book. */
+  onOpenAuth?: () => void;
 }
 
 export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   service,
   onClose,
   onBookingSuccess,
+  currentUser,
+  onOpenAuth,
 }) => {
   const [customerName, setCustomerName] = useState('Samuel Turay');
   const [rawPhone, setRawPhone] = useState('076 554 321');
@@ -34,6 +39,53 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   if (!service) return null;
+
+  // Hiring an artisan means sharing a phone number, a home address and a callout fee, so
+  // it needs an account on both sides of the booking.
+  if (!currentUser) {
+    return (
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+        <div className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-md w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden">
+          <div className="bg-[#0B3B60] dark:bg-[#002541] text-white px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <Wrench className="w-5 h-5 text-[#8df7c1]" />
+              <h2 className="font-bold text-sm sm:text-base">Sign in to book</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close booking"
+              className="text-white/80 hover:text-white p-1 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="p-5 sm:p-6 text-center space-y-3">
+            <p className="text-xs sm:text-sm text-[#5A6872] dark:text-slate-400 leading-relaxed">
+              Bookings are tied to your account so you and the artisan can see the agreed
+              callout, reschedule, and confirm the job was completed.
+            </p>
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="w-full h-10 rounded bg-[#00875A] hover:bg-[#00704A] text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                Sign in or create an account
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full h-9 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] transition-colors"
+            >
+              Keep browsing
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const detected = detectCarrier(rawPhone);
 
@@ -117,7 +169,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
         {/* Form Body */}
         <form onSubmit={handleSubmit} className="p-4 sm:p-5 space-y-3.5 text-xs">
           <div>
-            <label className="block font-bold text-[#1A242D] mb-1">
+            <label className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               Your Full Name *
             </label>
             <input
@@ -125,13 +177,13 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               required
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+              className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label className="font-bold text-[#1A242D]">
+              <label className="font-bold text-[#1A242D] dark:text-slate-100">
                 Contact Mobile Number (+232) *
               </label>
               {detected.carrier && (
@@ -144,7 +196,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               )}
             </div>
             <div className="flex items-stretch">
-              <span className="h-9 px-2 bg-[#eaf5ff] border border-r-0 border-[#DCE1E5] rounded-l text-xs font-bold text-[#0B3B60] flex items-center">
+              <span className="h-9 px-2 bg-[#eaf5ff] dark:bg-[#15222E] border border-r-0 border-[#DCE1E5] dark:border-[#1E2E3D] rounded-l text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] flex items-center">
                 +232
               </span>
               <input
@@ -153,13 +205,13 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 value={rawPhone}
                 onChange={(e) => setRawPhone(e.target.value)}
                 placeholder="076 123 456 or 088 123 456"
-                className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded-r text-xs focus:outline-none focus:border-[#0B3B60]"
+                className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-r text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               />
             </div>
           </div>
 
           <div>
-            <label className="block font-bold text-[#1A242D] mb-1">
+            <label className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               Job Location / Street & Landmark *
             </label>
             <input
@@ -168,19 +220,19 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="e.g. 15 Main Motor Road, Congo Cross near Shell"
-              className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+              className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block font-bold text-[#1A242D] mb-1">
+              <label className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
                 Preferred Arrival Window
               </label>
               <select
                 value={preferredTime}
                 onChange={(e) => setPreferredTime(e.target.value)}
-                className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               >
                 <option value="Today (Within 2–3 hours)">Immediate (2–3 hours)</option>
                 <option value="Today Afternoon (2:00 PM – 5:00 PM)">Today Afternoon</option>
@@ -190,13 +242,13 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             </div>
 
             <div>
-              <label className="block font-bold text-[#1A242D] mb-1">
+              <label className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
                 Consultation Fee Payment
               </label>
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as MobileMoneyProvider)}
-                className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               >
                 <option value="cash">Cash on Arrival (Inspect & Pay on site)</option>
               </select>
@@ -207,7 +259,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
           </div>
 
           <div>
-            <label className="block font-bold text-[#1A242D] mb-1">
+            <label className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               Describe Fault or Installation Needed
             </label>
             <textarea
@@ -215,16 +267,16 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               value={issueDescription}
               onChange={(e) => setIssueDescription(e.target.value)}
               placeholder="e.g. AC blowing warm air, need 5kVA inverter wiring, water pump leaking..."
-              className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+              className="w-full p-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
 
-          <div className="p-2.5 bg-[#fafbfc] rounded border border-[#DCE1E5] text-[11px] text-[#5A6872] flex items-center justify-between">
+          <div className="p-2.5 bg-[#fafbfc] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[11px] text-[#5A6872] dark:text-slate-400 flex items-center justify-between">
             <span className="flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-[#00875A]" />
               <span>Diagnostic consultation fee:</span>
             </span>
-            <span className="font-extrabold text-[#0B3B60] text-xs">
+            <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs">
               SLE {service.calloutFeeSLE}
             </span>
           </div>

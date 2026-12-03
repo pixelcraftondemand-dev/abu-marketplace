@@ -44,6 +44,12 @@ export interface StoredOrderRow {
   payment_method: string;
   payment_status: string;
   order_status: string;
+  buyer_email?: string | null;
+  rider_name?: string | null;
+  rider_phone?: string | null;
+  dispatched_at?: string | null;
+  delivered_at?: string | null;
+  delivery_confirmed_by?: string | null;
   subtotal_sle: number | string;
   delivery_fee_sle: number | string;
   total_sle: number | string;
@@ -212,6 +218,15 @@ export function toApiOrder(
     orderStatus: (['placed', 'packed', 'in_transit', 'delivered'].includes(row.order_status)
       ? row.order_status
       : 'placed') as Order['orderStatus'],
+    riderName: row.rider_name || undefined,
+    riderPhone: row.rider_phone || undefined,
+    dispatchedAt: row.dispatched_at || undefined,
+    deliveredAt: row.delivered_at || undefined,
+    deliveryConfirmedBy: (['customer', 'rider', 'merchant'].includes(
+      row.delivery_confirmed_by || '',
+    )
+      ? row.delivery_confirmed_by
+      : undefined) as Order['deliveryConfirmedBy'],
     placedAt: Number.isNaN(placedAt.getTime())
       ? ''
       : placedAt.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

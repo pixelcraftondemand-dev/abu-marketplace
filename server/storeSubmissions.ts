@@ -618,8 +618,10 @@ export function submissionToStore(row: SubmissionRow): VendorStore {
     payoutProvider: (row.payout_provider as VendorStore['payoutProvider']) || 'orange',
     payoutPhone: row.payout_phone || row.phone,
     isVerified: true,
-    rating: 5.0,
-    reviewsCount: 1,
+    // A brand-new store has no buyer ratings yet; the storefront reads the real average
+    // from `order_reviews` and shows "no ratings" until someone has received an order.
+    rating: 0,
+    reviewsCount: 0,
     totalSales: 0,
     establishedYear: new Date(row.created_at).getFullYear(),
     logo: row.logo || '/products/flagship_smartphone_device_1791485459581.jpg',

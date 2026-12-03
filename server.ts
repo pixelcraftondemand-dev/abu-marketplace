@@ -55,10 +55,21 @@ import {
   updateMerchantProduct,
   updateMerchantStore,
   updateOrderFulfillment,
+  confirmOrderDelivery,
+  assignRider,
+  listOrdersForOperations,
+  listRiderRuns,
+  storeContacts,
   type FulfillmentStatus,
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
-import { recentMail, sendOrderConfirmation } from './server/mailer.js';
+import {
+  recentMail,
+  sendMerchantNewOrder,
+  sendOrderConfirmation,
+  sendOrderStatusUpdate,
+} from './server/mailer.js';
+import { recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import {
   AiToolsError,
   PRO_PLAN,
@@ -644,6 +655,9 @@ app.get('/api/orders', requireSupabaseForBearer, async (req: Request, res: Respo
  */
 function publicOrderView(order: Order) {
   return {
+    // The id alone grants nothing: confirmations and ratings are checked against the
+    // signed-in buyer, but the tracker needs it to call those endpoints.
+    id: order.id,
     trackingNumber: order.trackingNumber,
     orderStatus: order.orderStatus,
     placedAt: order.placedAt,
@@ -705,13 +719,122 @@ app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
   });
 });
 
+/** The buyer's own address, normalised, or undefined when neither source has a valid one. */
+function receiptEmail(accountEmail: unknown, typedEmail: unknown): string | undefined {
+  const candidate = String(typedEmail || accountEmail || '').trim().toLowerCase();
+  if (candidate.length > 254) return undefined;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(candidate) ? candidate : undefined;
+}
+
+/**
+ * Emails the buyer when their parcel is dispatched or delivered.
+ *
+ * The order status is already committed when this runs, so a missing address, an
+ * unconfigured provider or an outage can only lose the notice — never the update.
+ */
+async function notifyBuyerOfOrderStatus(
+  orderId: string,
+  status: 'dispatched' | 'delivered',
+  rider?: { name: string; phone: string },
+): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select(
+      'tracking_number, recipient_name, buyer_email, buyer_id, destination_id, rider_name, rider_phone, delivery_confirmed_by',
+    )
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) {
+    console.error('[mail] could not read the order for a status notice:', error.message);
+    return;
+  }
+  if (!data) return;
+
+  let to = receiptEmail(data.buyer_email, null);
+  // Orders placed before the mailbox was stored fall back to the account profile.
+  if (!to && data.buyer_id) {
+    const { data: profile } = await supabaseAdmin
+      .from('clerk_profiles')
+      .select('email')
+      .eq('clerk_id', data.buyer_id)
+      .maybeSingle();
+    to = receiptEmail(profile?.email, null);
+  }
+  if (!to) return;
+
+  const destination = LOCATIONS.find((location) => location.id === data.destination_id);
+  await sendOrderStatusUpdate({
+    to,
+    recipientName: data.recipient_name,
+    trackingNumber: data.tracking_number,
+    status,
+    destinationName: destination?.name || data.destination_id || 'Sierra Leone',
+    riderName: rider?.name || data.rider_name || '',
+    riderPhone: rider?.phone || data.rider_phone || '',
+    confirmedBy: status === 'delivered' ? data.delivery_confirmed_by || 'merchant' : undefined,
+  });
+}
+
+/**
+ * Emails each store that sold something in a new order, with only that store's own lines
+ * and its own total.
+ *
+ * Like the buyer receipt this runs after the response: a missing mailbox, an unconfigured
+ * mail provider or an outage can only lose the notice, never the sale.
+ */
+async function notifyMerchantsOfNewOrder(order: Order): Promise<void> {
+  const linesByStore = new Map<string, Order['items']>();
+  for (const line of order.items) {
+    const storeId = line.product.storeId;
+    if (!storeId) continue;
+    const lines = linesByStore.get(storeId);
+    if (lines) lines.push(line);
+    else linesByStore.set(storeId, [line]);
+  }
+  if (linesByStore.size === 0) return;
+
+  const contacts = await storeContacts();
+  await Promise.all(
+    [...linesByStore.entries()].map(async ([storeId, lines]) => {
+      const contact = contacts.get(storeId);
+      if (!contact) return;
+      const totalSLE = lines.reduce(
+        (sum, line) => sum + line.product.priceSLE * line.quantity,
+        0,
+      );
+      await sendMerchantNewOrder({
+        to: contact.email,
+        ownerName: contact.ownerName,
+        storeName: contact.storeName,
+        trackingNumber: order.trackingNumber,
+        recipientName: order.recipientName,
+        phone: order.phone,
+        destinationName: order.destination?.name || 'Sierra Leone',
+        items: lines.map((line) => ({
+          title: line.product.title,
+          quantity: line.quantity,
+          unitPriceSLE: line.product.priceSLE,
+        })),
+        totalSLE: Math.round(totalSLE * 100) / 100,
+        paymentMethod: order.paymentMethod,
+      });
+    }),
+  );
+}
+
 app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'order-post', 20, 10 * 60 * 1000)) return;
+  // An order belongs to a buyer. Without a session there is nobody to notify, nobody who
+  // may confirm delivery, and no account to refund, so the order is refused up front.
+  const buyer = await currentActor(req);
+  if (!buyer) {
+    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to place an order' }));
+  }
   const body = pickAllowed(req.body, [
     'items', 'recipientName', 'phone', 'destinationId',
     'streetAddress', 'landmark', 'paymentMethod', 'idempotencyKey', 'email',
   ]);
-  const sessionUser: any = await getSessionUser(req);
 
   try {
     const result = await placeOrder(
@@ -724,7 +847,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
         landmark: body.landmark,
         paymentMethod: body.paymentMethod,
         idempotencyKey: body.idempotencyKey,
-        buyerId: sessionUser?.id || null,
+        buyerId: buyer.id,
       },
       {
         locations: LOCATIONS,
@@ -740,7 +863,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
         },
         saveOrder: async (order, lines) => {
           await recordOrder(
-            { ...order },
+            { ...order, buyerEmail: receiptEmail(buyer.email, body.email) },
             lines.map((line) => ({
               orderId: order.id,
               productId: line.product.id,
@@ -765,7 +888,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     if (!result.duplicate) {
       // The in-memory copy drives this process's order list; buyerId lets the RLS
       // filter above still match it when Supabase is not configured.
-      orders.unshift({ ...result.order, ...(sessionUser?.id ? { buyerId: sessionUser.id } : {}) });
+      orders.unshift({ ...result.order, buyerId: buyer.id });
       // Legacy catalog stock lives in process memory; merchant stock is decremented in
       // the database by decrementMerchantStock above.
       for (const line of result.order.items) {
@@ -787,7 +910,10 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     // already committed, so a missing Resend key, provider outage or bad address can
     // only lose the email, never the sale or the confirmation screen.
     if (!result.duplicate) {
-      const receiptTo = String(body.email || sessionUser?.email || '').trim().toLowerCase();
+      void notifyMerchantsOfNewOrder(result.order).catch((err) => {
+        console.error('[mail] merchant order notices could not be sent:', err?.message || err);
+      });
+      const receiptTo = String(body.email || buyer.email || '').trim().toLowerCase();
       if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(receiptTo) && receiptTo.length <= 254) {
         void sendOrderConfirmation({
           to: receiptTo,
@@ -871,8 +997,19 @@ async function allStores(): Promise<VendorStore[]> {
     approvedListings<Product>('product'),
   ]);
   const catalog = [...merchant, ...listings, ...products];
+  const ratings = await storeRatings(approved.map((store) => store.id));
   return [
-    ...approved.map((store) => ({ ...store, productCount: catalogSize(store, catalog) })),
+    ...approved.map((store) => {
+      const summary = ratings.get(store.id);
+      return {
+        ...store,
+        productCount: catalogSize(store, catalog),
+        // A store's score is built from buyers who received its goods; a store nobody has
+        // rated yet says so instead of showing a placeholder five stars.
+        rating: summary?.rating ?? 0,
+        reviewsCount: summary?.count ?? 0,
+      };
+    }),
     ...stores,
   ];
 }
@@ -912,6 +1049,30 @@ app.get('/api/stores/:idOrSlug', async (req: Request, res: Response) => {
     ? byStoreId
     : all.filter((p) => p.sellerName.trim().toLowerCase() === storeName);
   res.json({ success: true, data: { store, products: catalog } });
+});
+
+/** A store's public review feed: stars, comment and date, never the buyer's identity. */
+app.get('/api/stores/:idOrSlug/reviews', async (req: Request, res: Response) => {
+  const target = req.params.idOrSlug.toLowerCase();
+  try {
+    const list = await allStores();
+    const store = list.find(
+      (entry) => entry.id.toLowerCase() === target || entry.slug.toLowerCase() === target,
+    );
+    if (!store) {
+      return res.status(404).json({ success: false, error: 'Store not found' });
+    }
+    const reviews = await storeReviewFeed(store.id, 20);
+    res.json({
+      success: true,
+      count: reviews.length,
+      data: reviews,
+      summary: { rating: store.rating, count: store.reviewsCount },
+    });
+  } catch (err) {
+    console.error('[stores] review feed failed:', err);
+    res.status(503).json({ success: false, error: 'Could not load reviews just now. Please try again.' });
+  }
 });
 
 app.post('/api/stores', requireSupabase, async (req: Request, res: Response) => {
@@ -1262,7 +1423,23 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
     if (!live) return;
     const storeId = live.store!.created_store_id || `store-${live.store!.id.slice(0, 8)}`;
     const status = String(req.body?.status || '') as FulfillmentStatus;
-    const result = await updateOrderFulfillment(storeId, req.params.orderId, status);
+    const riderName = sanitizeText(req.body?.riderName, 120);
+    const riderPhone = sanitizePhone(req.body?.riderPhone);
+    const result = await updateOrderFulfillment(
+      storeId,
+      req.params.orderId,
+      status,
+      riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
+    );
+    if (status === 'dispatched' || status === 'delivered') {
+      void notifyBuyerOfOrderStatus(
+        req.params.orderId,
+        status,
+        riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
+      ).catch((err) => {
+        console.error('[mail] buyer status notice could not be sent:', err?.message || err);
+      });
+    }
     res.json({
       success: true,
       message:
@@ -1276,6 +1453,145 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
     res.status(400).json({
       success: false,
       error: err instanceof Error ? err.message : 'Could not update the order',
+    });
+  }
+});
+
+
+// ----------------------------------------------------
+// DELIVERY HANDOVER
+// The buyer, the rider and the merchant can each close an order; who did it is stored
+// alongside the timestamp so a dispute can be traced to a person and a moment.
+// ----------------------------------------------------
+
+/** The buyer confirms the parcel reached them. */
+app.post('/api/orders/:orderId/confirm-delivery', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'confirm-delivery', 20, 10 * 60 * 1000)) return;
+  const actor = await currentActor(req);
+  if (!actor) {
+    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to confirm delivery' }));
+  }
+  try {
+    const result = await confirmOrderDelivery(req.params.orderId, {
+      by: 'customer',
+      buyerId: actor.id,
+    });
+    res.json({ success: true, message: 'Delivery confirmed. Thank you!', data: result });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not confirm the delivery',
+    });
+  }
+});
+
+/** The buyer rates a delivered order; the average becomes the selling store's score. */
+app.post('/api/orders/:orderId/review', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'order-review', 20, 10 * 60 * 1000)) return;
+  const actor = await currentActor(req);
+  if (!actor) {
+    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to rate this order' }));
+  }
+  try {
+    const result = await recordOrderRating({
+      orderId: req.params.orderId,
+      buyerId: actor.id,
+      rating: Number(req.body?.rating),
+      comment: typeof req.body?.comment === 'string' ? req.body.comment : '',
+    });
+    res.json({
+      success: true,
+      message: 'Thanks! Your rating is now on the store page.',
+      data: result,
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not save your rating',
+    });
+  }
+});
+
+/**
+ * The rider's run queue.
+ *
+ * In this phase a rider is identified by the phone number the merchant or admin assigned
+ * to the delivery, so the queue is read by that number rather than a session. Knowing the
+ * number shows the runs assigned to it; it still cannot confirm anyone else's delivery.
+ */
+app.get('/api/rider/orders', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'rider-runs', 60, 10 * 60 * 1000)) return;
+  const phone = sanitizePhone(req.query.phone);
+  if (!phone || phone.replace(/\D/g, '').length < 6) {
+    return res.status(400).json({
+      success: false,
+      error: 'Enter the phone number your dispatcher assigned to your deliveries',
+    });
+  }
+  try {
+    const runs = await listRiderRuns(phone);
+    res.json({ success: true, count: runs.length, data: runs });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not load your runs',
+    });
+  }
+});
+
+/** The assigned rider confirms the handover using the phone number on the delivery. */
+app.post('/api/rider/orders/:orderId/confirm', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'rider-confirm', 20, 10 * 60 * 1000)) return;
+  const riderPhone = sanitizePhone(req.body?.riderPhone);
+  if (!riderPhone) {
+    return res.status(400).json({ success: false, error: 'Enter the phone number assigned to this delivery' });
+  }
+  try {
+    const result = await confirmOrderDelivery(req.params.orderId, { by: 'rider', riderPhone });
+    void notifyBuyerOfOrderStatus(req.params.orderId, 'delivered').catch((err) => {
+      console.error('[mail] buyer delivery notice could not be sent:', err?.message || err);
+    });
+    res.json({ success: true, message: 'Handover confirmed.', data: result });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not confirm the handover',
+    });
+  }
+});
+
+/** Admin: assign or replace the rider carrying an order. */
+app.post('/api/admin/orders/:orderId/rider', async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!allowAdmin(actor, res)) return;
+  const riderName = sanitizeText(req.body?.riderName, 120);
+  const riderPhone = sanitizePhone(req.body?.riderPhone);
+  if (!riderName || !riderPhone) {
+    return res.status(400).json({ success: false, error: 'Rider name and phone are required' });
+  }
+  try {
+    await assignRider(req.params.orderId, { name: riderName, phone: riderPhone });
+    res.json({ success: true, message: `${riderName} is now on this delivery` });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not assign the rider',
+    });
+  }
+});
+
+/** Admin: the operations board of every order and its handover state. */
+app.get('/api/admin/orders', async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!allowAdmin(actor, res)) return;
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const orders = await listOrdersForOperations(status);
+    res.json({ success: true, count: orders.length, data: orders });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not load the order board',
     });
   }
 });
@@ -1506,6 +1822,11 @@ app.post('/api/services', requireSupabaseForBearer, async (req: Request, res: Re
 
 app.post('/api/services/book', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'book', 15, 10 * 60 * 1000)) return;
+  // A booking is a contract with a named customer and callout fee; it needs an account.
+  const actor = await currentActor(req);
+  if (!actor) {
+    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to book a service' }));
+  }
   const body = pickAllowed(req.body, [
     'serviceId', 'customerName', 'customerPhone', 'location',
     'preferredTime', 'issueDescription', 'paymentMethod',

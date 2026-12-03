@@ -21,6 +21,8 @@ interface FooterProps {
   /** Selling tools are only offered in the Selling experience. */
   canSellIntent?: boolean;
   onOpenOrderTracking: () => void;
+  /** The courier's own queue of assigned deliveries. */
+  onOpenRiderQueue?: () => void;
   onOpenLegal?: (docId?: string) => void;
   onOpenCMS?: () => void;
   onOpenStoreApprovals?: () => void;
@@ -32,6 +34,7 @@ export const Footer: React.FC<FooterProps> = ({
   isAuthenticated = false,
   canSellIntent = false,
   onOpenOrderTracking,
+  onOpenRiderQueue,
   onOpenLegal,
   onOpenCMS,
   onOpenStoreApprovals,
@@ -148,6 +151,17 @@ export const Footer: React.FC<FooterProps> = ({
                   <span>Track Order Shipment</span>
                 </button>
               </li>
+              {onOpenRiderQueue && (
+                <li>
+                  <button
+                    onClick={onOpenRiderQueue}
+                    className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                    <span>Rider Run Queue</span>
+                  </button>
+                </li>
+              )}
               <li>
                 <button
                   onClick={onOpenLocationPicker}

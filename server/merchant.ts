@@ -668,6 +668,8 @@ export async function updateOrderFulfillment(
   storeId: string,
   orderId: string,
   status: FulfillmentStatus,
+  /** Named when the merchant dispatches, so the buyer knows who is carrying it. */
+  rider?: { name: string; phone: string },
 ): Promise<{ status: FulfillmentStatus; orderStatus: 'placed' | 'in_transit' | 'delivered' }> {
   if (!isSupabaseConfigured()) unavailable();
   if (!MERCHANT_FULFILLMENT_ACTIONS.includes(status)) {
@@ -702,9 +704,20 @@ export async function updateOrderFulfillment(
     ((allLines || []) as Array<{ fulfillment_status: string }>).map((line) => line.fulfillment_status),
   );
 
+  const now = new Date().toISOString();
   const { error: orderError } = await supabaseAdmin
     .from('orders')
-    .update({ order_status: orderStatus, updated_at: new Date().toISOString() })
+    .update({
+      order_status: orderStatus,
+      updated_at: now,
+      // Dispatching is the moment a courier exists for this delivery.
+      ...(status === 'dispatched'
+        ? {
+            dispatched_at: now,
+            ...(rider ? { rider_name: rider.name, rider_phone: rider.phone } : {}),
+          }
+        : {}),
+    })
     .eq('id', orderId)
     // A cancelled order stays cancelled; a merchant cannot reopen it by dispatching.
     .neq('order_status', 'cancelled');
@@ -733,7 +746,7 @@ export async function merchantOverview(ownerId: string): Promise<MerchantOvervie
 
 /** Persists an order and its line items, then takes the sold units out of stock. */
 export async function recordOrder(
-  order: { id: string; trackingNumber: string; buyerId?: string; recipientName: string; phone: string; destinationId: string; streetAddress: string; landmark?: string | null; paymentMethod: string; paymentStatus: string; orderStatus: string; subtotalSLE: number; deliveryFeeSLE: number; totalSLE: number },
+  order: { id: string; trackingNumber: string; buyerId?: string; /** Buyer mailbox for status notices. */ buyerEmail?: string; recipientName: string; phone: string; destinationId: string; streetAddress: string; landmark?: string | null; paymentMethod: string; paymentStatus: string; orderStatus: string; subtotalSLE: number; deliveryFeeSLE: number; totalSLE: number },
   items: OrderItemInput[],
 ): Promise<void> {
   if (!isSupabaseConfigured()) return;
@@ -742,6 +755,7 @@ export async function recordOrder(
     id: order.id,
     tracking_number: order.trackingNumber,
     buyer_id: order.buyerId || null,
+    buyer_email: order.buyerEmail || null,
     recipient_name: order.recipientName,
     phone: order.phone,
     destination_id: order.destinationId,
@@ -890,4 +904,274 @@ export async function listBuyerOrders(
     .in('order_id', orders.map((order) => order.id));
   if (itemsError) console.error('[orders] could not load the buyer line items:', itemsError.message);
   return { orders, items: (items || []) as StoredOrderItemRow[] };
+}
+
+
+/** Phone numbers are compared by their digits so formatting never blocks a handover. */
+function digitsOnly(phone: string | null | undefined): string {
+  return String(phone || '').replace(/\D/g, '');
+}
+
+export interface DeliveryConfirmation {
+  by: 'customer' | 'rider' | 'merchant';
+  buyerId?: string | null;
+  riderPhone?: string | null;
+}
+
+/**
+ * Records that a parcel was handed over. The buyer may confirm their own order, and the
+ * rider may confirm the delivery they were assigned. Confirmation always delivers every
+ * line, because the handover is of the whole parcel, not of one store's part of it.
+ */
+export async function confirmOrderDelivery(
+  orderId: string,
+  confirmation: DeliveryConfirmation,
+): Promise<{ orderStatus: 'delivered'; confirmedBy: DeliveryConfirmation['by'] }> {
+  if (!isSupabaseConfigured()) unavailable();
+
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, rider_phone')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the order: ${error.message}`);
+  if (!order) throw new Error('That order does not exist');
+  if (['cancelled', 'delivered'].includes(order.order_status)) {
+    throw new Error(
+      order.order_status === 'delivered'
+        ? 'This delivery has already been confirmed'
+        : 'A cancelled order cannot be confirmed',
+    );
+  }
+
+  if (confirmation.by === 'customer') {
+    if (!confirmation.buyerId || order.buyer_id !== confirmation.buyerId) {
+      throw new Error('That order belongs to a different account');
+    }
+  } else if (confirmation.by === 'rider') {
+    const assigned = digitsOnly(order.rider_phone);
+    if (!assigned) throw new Error('No rider has been assigned to this delivery yet');
+    if (digitsOnly(confirmation.riderPhone) !== assigned) {
+      throw new Error('That phone number is not the rider assigned to this delivery');
+    }
+    if (order.order_status !== 'in_transit') {
+      throw new Error('The merchant has not dispatched this parcel yet');
+    }
+  }
+
+  const now = new Date().toISOString();
+  const { error: orderError } = await supabaseAdmin
+    .from('orders')
+    .update({
+      order_status: 'delivered',
+      delivered_at: now,
+      delivery_confirmed_by: confirmation.by,
+      delivery_confirmed_at: now,
+      updated_at: now,
+    })
+    .eq('id', orderId);
+  if (orderError) throw new Error(`Could not confirm the delivery: ${orderError.message}`);
+
+  // A confirmed parcel is delivered in full; leaving a line behind would keep the order
+  // stuck in a partially dispatched state forever.
+  const { error: linesError } = await supabaseAdmin
+    .from('order_items')
+    .update({ fulfillment_status: 'delivered' })
+    .eq('order_id', orderId);
+  if (linesError) console.error('[orders] could not close the order lines:', linesError.message);
+
+  return { orderStatus: 'delivered', confirmedBy: confirmation.by };
+}
+
+/** Admin assigns (or replaces) the courier for a delivery. */
+export async function assignRider(
+  orderId: string,
+  rider: { name: string; phone: string },
+): Promise<void> {
+  if (!isSupabaseConfigured()) unavailable();
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .update({ rider_name: rider.name, rider_phone: rider.phone, updated_at: new Date().toISOString() })
+    .eq('id', orderId)
+    .select('id');
+  if (error) throw new Error(`Could not assign the rider: ${error.message}`);
+  if (!data?.length) throw new Error('That order does not exist');
+}
+
+export interface OperationsOrder {
+  id: string;
+  trackingNumber: string;
+  recipientName: string;
+  destinationId: string;
+  orderStatus: string;
+  riderName: string | null;
+  riderPhone: string | null;
+  deliveryConfirmedBy: string | null;
+  createdAt: string;
+}
+
+export interface RiderRun {
+  id: string;
+  trackingNumber: string;
+  recipientName: string;
+  phone: string;
+  destinationId: string;
+  streetAddress: string;
+  landmark: string;
+  orderStatus: string;
+  paymentMethod: string;
+  totalSLE: number;
+  riderName: string;
+  riderPhone: string;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  deliveryConfirmedBy: string | null;
+  createdAt: string;
+  itemsSummary: string;
+  quantity: number;
+}
+
+/**
+ * The runs assigned to one rider, newest first.
+ *
+ * A rider is identified by the phone number the merchant or admin assigned to the
+ * delivery, so the queue is read by that number. Formatting is ignored (digits only),
+ * because "076 123 456" and "076123456" are the same courier.
+ */
+export async function listRiderRuns(riderPhone: string): Promise<RiderRun[]> {
+  if (!isSupabaseConfigured()) return [];
+  const wanted = digitsOnly(riderPhone);
+  if (wanted.length < 6) return [];
+
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .select(
+      'id, tracking_number, recipient_name, phone, destination_id, street_address, landmark, order_status, payment_method, total_sle, rider_name, rider_phone, dispatched_at, delivered_at, delivery_confirmed_by, created_at',
+    )
+    .not('rider_phone', 'is', null)
+    .order('created_at', { ascending: false })
+    .limit(500);
+  if (error) throw new Error(`Could not load your runs: ${error.message}`);
+
+  const mine = ((data || []) as Array<Record<string, any>>).filter(
+    (row) => digitsOnly(row.rider_phone) === wanted,
+  );
+  if (mine.length === 0) return [];
+
+  const { data: lines, error: linesError } = await supabaseAdmin
+    .from('order_items')
+    .select('order_id, title, quantity')
+    .in(
+      'order_id',
+      mine.map((row) => row.id),
+    );
+  if (linesError) console.error('[rider] could not load run items:', linesError.message);
+
+  const linesByOrder = new Map<string, Array<{ title: string; quantity: number }>>();
+  for (const line of (lines || []) as Array<{ order_id: string; title: string; quantity: number | string }>) {
+    const entry = linesByOrder.get(line.order_id) || [];
+    entry.push({ title: line.title, quantity: numberOr(line.quantity) });
+    linesByOrder.set(line.order_id, entry);
+  }
+
+  return mine.slice(0, 50).map((row) => {
+    const items = linesByOrder.get(row.id) || [];
+    const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
+    const titles = items.map((item) => `${item.quantity}× ${item.title}`);
+    return {
+      id: row.id,
+      trackingNumber: row.tracking_number || '',
+      recipientName: row.recipient_name || '',
+      phone: row.phone || '',
+      destinationId: row.destination_id || '',
+      streetAddress: row.street_address || '',
+      landmark: row.landmark || '',
+      orderStatus: row.order_status || 'placed',
+      paymentMethod: row.payment_method || 'cash',
+      totalSLE: numberOr(row.total_sle),
+      riderName: row.rider_name || '',
+      riderPhone: row.rider_phone || '',
+      dispatchedAt: row.dispatched_at || null,
+      deliveredAt: row.delivered_at || null,
+      deliveryConfirmedBy: row.delivery_confirmed_by || null,
+      createdAt: row.created_at || '',
+      itemsSummary:
+        titles.length > 3 ? `${titles.slice(0, 3).join(', ')} +${titles.length - 3} more` : titles.join(', '),
+      quantity,
+    };
+  });
+}
+
+/** Where a live store's order notification goes: its owner mailbox. */
+export interface StoreContact {
+  storeId: string;
+  storeName: string;
+  email: string;
+  ownerName: string;
+}
+
+/**
+ * Every live store's contact details, keyed by the store id its line items carry.
+ *
+ * A store's owner_email is the address the merchant programme already writes to, so an
+ * order notification needs no second source of truth. Stores approved before
+ * `created_store_id` existed fall back to the derived id their products use.
+ */
+export async function storeContacts(): Promise<Map<string, StoreContact>> {
+  const map = new Map<string, StoreContact>();
+  if (!isSupabaseConfigured()) return map;
+  const { data, error } = await supabaseAdmin
+    .from('store_submissions')
+    .select('id, created_store_id, name, owner_email, owner_name')
+    .eq('kind', 'store')
+    .eq('status', 'approved');
+  if (error) {
+    console.error('[merchant] could not load store contacts for order mail:', error.message);
+    return map;
+  }
+  for (const row of (data || []) as Array<{
+    id: string;
+    created_store_id: string | null;
+    name: string;
+    owner_email: string | null;
+    owner_name: string | null;
+  }>) {
+    const email = (row.owner_email || '').trim().toLowerCase();
+    if (!email) continue;
+    const storeId = row.created_store_id || `store-${row.id.slice(0, 8)}`;
+    map.set(storeId, {
+      storeId,
+      storeName: row.name,
+      email,
+      ownerName: row.owner_name || '',
+    });
+  }
+  return map;
+}
+
+/** The operations board: every order, newest first, optionally filtered by status. */
+export async function listOrdersForOperations(status?: string): Promise<OperationsOrder[]> {
+  if (!isSupabaseConfigured()) unavailable();
+  let query = supabaseAdmin
+    .from('orders')
+    .select(
+      'id, tracking_number, recipient_name, destination_id, order_status, rider_name, rider_phone, delivery_confirmed_by, created_at',
+    )
+    .order('created_at', { ascending: false })
+    .limit(200);
+  if (status) query = query.eq('order_status', status);
+
+  const { data, error } = await query;
+  if (error) throw new Error(`Could not load the order board: ${error.message}`);
+  return ((data || []) as Array<Record<string, any>>).map((row) => ({
+    id: row.id,
+    trackingNumber: row.tracking_number,
+    recipientName: row.recipient_name,
+    destinationId: row.destination_id,
+    orderStatus: row.order_status,
+    riderName: row.rider_name,
+    riderPhone: row.rider_phone,
+    deliveryConfirmedBy: row.delivery_confirmed_by,
+    createdAt: row.created_at,
+  }));
 }

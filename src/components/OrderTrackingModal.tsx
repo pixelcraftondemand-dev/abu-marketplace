@@ -1,13 +1,16 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   X, 
   Search, 
   PackageCheck, 
   CheckCircle2, 
   Clock, 
-  ShieldCheck
+  ShieldCheck,
+  Truck,
+  MapPin,
+  Star
 } from 'lucide-react';
-import { Order } from '../types';
+import { Order, UserProfile } from '../types';
 import { api } from '../services/api';
 import { SITE_CONTACT } from '../lib/contact';
 
@@ -15,6 +18,10 @@ interface OrderTrackingModalProps {
   orders: Order[];
   activeOrder?: Order | null;
   onClose: () => void;
+  /** The signed-in buyer, allowed to confirm receipt of their own order. */
+  currentUser?: UserProfile | null;
+  /** Opens the courier's run queue for riders who reach the tracker. */
+  onOpenRiderQueue?: () => void;
 }
 
 /** The fulfilment stages, in order, as the order status moves through them. */
@@ -36,6 +43,8 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   orders,
   activeOrder,
   onClose,
+  currentUser,
+  onOpenRiderQueue,
 }) => {
   const [searchCode, setSearchCode] = useState(activeOrder ? activeOrder.trackingNumber : '');
   const [selectedOrder, setSelectedOrder] = useState<Order | null>(
@@ -44,6 +53,75 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [isConfirming, setIsConfirming] = useState(false);
+  const [confirmError, setConfirmError] = useState('');
+  const [showRiderForm, setShowRiderForm] = useState(false);
+  const [riderPhone, setRiderPhone] = useState('');
+  const [rating, setRating] = useState(0);
+  const [ratingComment, setRatingComment] = useState('');
+  const [isRating, setIsRating] = useState(false);
+  const [ratingError, setRatingError] = useState('');
+  const [ratingMessage, setRatingMessage] = useState('');
+
+  // A different order starts with an empty rating form; the saved rating lives on the
+  // store, not in this dialog.
+  useEffect(() => {
+    setRating(0);
+    setRatingComment('');
+    setRatingError('');
+    setRatingMessage('');
+  }, [selectedOrder?.id]);
+
+  /** Re-reads the open order so the tracker shows the status that was just written. */
+  const refreshSelectedOrder = async (trackingNumber: string) => {
+    const fresh = await api.getOrder(trackingNumber);
+    if (fresh) setSelectedOrder(fresh);
+  };
+
+  const handleConfirmReceipt = async () => {
+    if (!selectedOrder) return;
+    setIsConfirming(true);
+    setConfirmError('');
+    try {
+      await api.confirmOrderDelivery(selectedOrder.id);
+      await refreshSelectedOrder(selectedOrder.trackingNumber);
+    } catch (error) {
+      setConfirmError(error instanceof Error ? error.message : 'Could not confirm the delivery');
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
+  const handleRiderConfirm = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedOrder) return;
+    setIsConfirming(true);
+    setConfirmError('');
+    try {
+      await api.confirmRiderDelivery(selectedOrder.id, riderPhone.trim());
+      await refreshSelectedOrder(selectedOrder.trackingNumber);
+      setShowRiderForm(false);
+    } catch (error) {
+      setConfirmError(error instanceof Error ? error.message : 'Could not confirm the handover');
+    } finally {
+      setIsConfirming(false);
+    }
+  };
+
+  /** Sends the buyer's stars to the server, which averages them onto the store page. */
+  const handleSubmitRating = async () => {
+    if (!selectedOrder || rating < 1) return;
+    setIsRating(true);
+    setRatingError('');
+    try {
+      await api.rateOrder(selectedOrder.id, rating, ratingComment.trim());
+      setRatingMessage('Thanks! Your rating is now shown on the store page.');
+    } catch (error) {
+      setRatingError(error instanceof Error ? error.message : 'Could not save your rating');
+    } finally {
+      setIsRating(false);
+    }
+  };
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -285,6 +363,13 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   <div className="sm:col-span-2">
                     <span className="text-[#5A6872]">Street Address:</span> {displayOrder.streetAddress} {displayOrder.landmark && `(${displayOrder.landmark})`}
                   </div>
+                  {displayOrder.riderName && (
+                    <div className="sm:col-span-2 flex items-center gap-1.5">
+                      <Truck className="w-3.5 h-3.5 text-[#00875A]" aria-hidden="true" />
+                      <span className="text-[#5A6872]">Rider:</span> {displayOrder.riderName}
+                      {displayOrder.riderPhone ? ` · +232 ${displayOrder.riderPhone}` : ''}
+                    </div>
+                  )}
                 </div>
                 <div className="pt-2 border-t border-[#DCE1E5] flex items-center justify-between text-[11px] text-[#5A6872]">
                   <div className="flex items-center gap-1.5 text-[#00875A] font-semibold">
@@ -299,6 +384,176 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   </a>
                 </div>
               </div>
+
+              {/* Where the parcel is headed. The map is keyless: it centres on the
+                  delivery hub the order was placed against. */}
+              <div className="rounded border border-[#DCE1E5] overflow-hidden">
+                <div className="flex items-center gap-1.5 bg-[#F4F6F8] px-3 py-2 text-[11px] font-semibold text-[#0B3B60]">
+                  <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                  Delivery map · {displayOrder.destination.name}
+                </div>
+                <iframe
+                  title={`Map of ${displayOrder.destination.name}`}
+                  src={`https://maps.google.com/maps?q=${encodeURIComponent(
+                    `${displayOrder.destination.name}, Sierra Leone`,
+                  )}&z=12&output=embed`}
+                  className="h-44 w-full border-0"
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                />
+              </div>
+
+              {/* Handover confirmation: the buyer closes their own delivery, or the
+                  assigned rider closes it with the phone number on the run. */}
+              {displayOrder.orderStatus === 'delivered' ? (
+                <>
+                  <div className="bg-[#F0FBF6] border border-[#00875A]/35 rounded p-3.5 text-xs text-[#00704A]">
+                    <div className="flex items-center gap-1.5 font-bold">
+                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+                      Delivery confirmed
+                    </div>
+                    <p className="mt-1 text-[11px] leading-relaxed">
+                      {displayOrder.deliveryConfirmedBy === 'rider'
+                        ? `Confirmed by the rider${displayOrder.riderName ? ` (${displayOrder.riderName})` : ''}.`
+                        : displayOrder.deliveryConfirmedBy === 'merchant'
+                          ? 'Confirmed by the merchant.'
+                          : 'Confirmed by the buyer.'}
+                    </p>
+                  </div>
+
+                  {/* The buyer's own rating of the delivered order. Its average is what
+                      the selling store shows in the directory and on its storefront. */}
+                  {currentUser && (
+                    <div className="bg-white dark:bg-[#0F1B26] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded p-3.5 text-xs space-y-2">
+                      <h4 className="font-bold text-[#0B3B60] dark:text-[#38BDF8] uppercase text-[11px] tracking-wider">
+                        Rate this order
+                      </h4>
+                      {ratingMessage ? (
+                        <p className="text-[11px] font-semibold text-[#00704A] dark:text-[#8df7c1]">
+                          {ratingMessage}
+                        </p>
+                      ) : (
+                        <>
+                          <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                            How was the item and the delivery? Your stars are averaged into the
+                            store&apos;s rating for other buyers.
+                          </p>
+                          <div className="flex items-center gap-1" role="group" aria-label="Star rating">
+                            {[1, 2, 3, 4, 5].map((star) => (
+                              <button
+                                key={star}
+                                type="button"
+                                onClick={() => setRating(star)}
+                                aria-label={`${star} star${star === 1 ? '' : 's'}`}
+                                aria-pressed={rating === star}
+                                className="p-0.5 cursor-pointer transition-transform hover:scale-110"
+                              >
+                                <Star
+                                  className={`w-6 h-6 ${
+                                    star <= rating
+                                      ? 'fill-[#d97706] text-[#d97706]'
+                                      : 'text-[#9aa5ad] dark:text-slate-500'
+                                  }`}
+                                />
+                              </button>
+                            ))}
+                            <span className="ml-1 text-[11px] font-semibold text-[#42474e] dark:text-slate-300">
+                              {rating > 0 ? `${rating}/5` : ''}
+                            </span>
+                          </div>
+                          <textarea
+                            value={ratingComment}
+                            onChange={(event) => setRatingComment(event.target.value)}
+                            maxLength={500}
+                            rows={2}
+                            placeholder="Anything other buyers should know? (optional)"
+                            aria-label="Review comment"
+                            className="w-full px-2 py-1.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-xs text-[#1A242D] dark:text-slate-100 focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                          />
+                          <button
+                            type="button"
+                            onClick={handleSubmitRating}
+                            disabled={isRating || rating < 1}
+                            className="w-full h-9 rounded bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+                          >
+                            {isRating ? 'Saving…' : 'Submit rating'}
+                          </button>
+                        </>
+                      )}
+                      {ratingError && (
+                        <p className="text-[11px] font-semibold text-[#ba1a1a] bg-[#ffdad6] rounded p-2">
+                          {ratingError}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </>
+              ) : (
+                <div className="bg-white border border-[#DCE1E5] rounded p-3.5 text-xs space-y-2">
+                  <h4 className="font-bold text-[#0B3B60] uppercase text-[11px] tracking-wider">
+                    Confirm this delivery
+                  </h4>
+                  {currentUser ? (
+                    <button
+                      type="button"
+                      onClick={handleConfirmReceipt}
+                      disabled={isConfirming}
+                      className="w-full h-9 rounded bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
+                    >
+                      {isConfirming ? 'Confirming…' : 'I received this order'}
+                    </button>
+                  ) : (
+                    <p className="text-[11px] text-[#5A6872]">
+                      Sign in to the account that placed the order to confirm receipt.
+                    </p>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowRiderForm((open) => !open)}
+                      className="text-[11px] font-semibold text-[#0B3B60] hover:underline cursor-pointer"
+                    >
+                      Delivering this parcel?
+                    </button>
+                    {onOpenRiderQueue && (
+                      <button
+                        type="button"
+                        onClick={onOpenRiderQueue}
+                        className="text-[11px] font-semibold text-[#00704A] hover:underline cursor-pointer"
+                      >
+                        Open my rider run queue
+                      </button>
+                    )}
+                  </div>
+
+                  {showRiderForm && (
+                    <form onSubmit={handleRiderConfirm} className="flex gap-2">
+                      <input
+                        type="tel"
+                        value={riderPhone}
+                        onChange={(event) => setRiderPhone(event.target.value)}
+                        placeholder="Rider phone (e.g. 076 123 456)"
+                        aria-label="Rider phone number"
+                        className="flex-1 h-9 px-2 rounded border border-[#DCE1E5] text-xs text-[#1A242D] bg-white focus:outline-none focus:border-[#0B3B60]"
+                      />
+                      <button
+                        type="submit"
+                        disabled={isConfirming}
+                        className="h-9 px-3 rounded bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
+                      >
+                        Confirm
+                      </button>
+                    </form>
+                  )}
+
+                  {confirmError && (
+                    <p className="text-[11px] font-semibold text-[#ba1a1a] bg-[#ffdad6] rounded p-2">
+                      {confirmError}
+                    </p>
+                  )}
+                </div>
+              )}
             </>
           )}
         </div>

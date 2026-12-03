@@ -83,6 +83,13 @@ export interface Order {
   paymentMethod: MobileMoneyProvider;
   paymentStatus: 'pending' | 'authorized' | 'completed';
   orderStatus: 'placed' | 'packed' | 'in_transit' | 'delivered';
+  /** Courier carrying the parcel, once the merchant has dispatched it. */
+  riderName?: string;
+  riderPhone?: string;
+  dispatchedAt?: string;
+  deliveredAt?: string;
+  /** Who said the parcel was handed over: the buyer, the rider or the merchant. */
+  deliveryConfirmedBy?: 'customer' | 'rider' | 'merchant';
   placedAt: string;
   estimatedDelivery: string;
   trackingNumber: string;

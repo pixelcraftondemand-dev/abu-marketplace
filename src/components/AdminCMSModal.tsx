@@ -27,11 +27,13 @@ import {
   Save,
   Tag,
   RefreshCw,
-  Activity
+  Activity,
+  Truck
 } from 'lucide-react';
 import { Product, Category, VendorStore, BlueCollarService } from '../types';
 import { api } from '../services/api';
 import { UploadDiagnosticsPanel } from './UploadDiagnosticsPanel';
+import { AdminOrdersBoard } from './AdminOrdersBoard';
 
 interface AdminCMSModalProps {
   isOpen: boolean;
@@ -47,7 +49,7 @@ interface AdminCMSModalProps {
   onOpenStoreApprovals?: () => void;
 }
 
-type CMSTab = 'overview' | 'analytics' | 'products' | 'media' | 'stores' | 'services' | 'backup' | 'diagnostics';
+type CMSTab = 'overview' | 'analytics' | 'products' | 'media' | 'stores' | 'services' | 'orders' | 'backup' | 'diagnostics';
 
 const ALL_CATEGORIES: Category[] = [
   'Solar & Power',
@@ -476,6 +478,18 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
           >
             <Wrench className="w-3.5 h-3.5" />
             <span>Services ({services.length})</span>
+          </button>
+
+          <button
+            onClick={() => setActiveTab('orders')}
+            className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
+              activeTab === 'orders'
+                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            <Truck className="w-3.5 h-3.5" />
+            <span>Orders & Dispatch</span>
           </button>
 
           <button
@@ -1125,6 +1139,8 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
           )}
 
           {/* 6. BACKUP & SYSTEM RESET TAB */}
+          {activeTab === 'orders' && <AdminOrdersBoard onShowToast={onShowToast} />}
+
           {activeTab === 'backup' && (
             <div className="max-w-2xl mx-auto space-y-6 py-4">
               <div className="bg-[#F8FAFC] dark:bg-[#111D27] p-5 rounded-lg border border-[#E7ECF0] dark:border-[#1E2E3D]">

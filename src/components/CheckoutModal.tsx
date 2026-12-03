@@ -37,6 +37,8 @@ interface CheckoutModalProps {
   initialPaymentMethod?: MobileMoneyProvider;
   onOrderSuccess: (order: Order) => void;
   currentUser?: UserProfile | null;
+  /** Opens the sign-in dialog when a signed-out visitor reaches the checkout. */
+  onOpenAuth?: () => void;
 }
 
 export const CheckoutModal: React.FC<CheckoutModalProps> = ({
@@ -47,6 +49,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   initialPaymentMethod = 'cash',
   onOrderSuccess,
   currentUser,
+  onOpenAuth,
 }) => {
   const [step, setStep] = useState<'details' | 'payment' | 'ussd_push'>('details');
   const [recipientName, setRecipientName] = useState(currentUser?.name || '');
@@ -83,6 +86,55 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   }, [isOpen]);
 
   if (!isOpen) return null;
+
+  // Delivery starts with an account. An order that cannot be tied to a signed-in buyer
+  // cannot be tracked, confirmed as delivered or refunded afterwards, so the checkout
+  // asks for sign-in instead of collecting details it would have to throw away.
+  if (!currentUser) {
+    return (
+      <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/70 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+        <div className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-md w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden">
+          <div className="bg-[#0B3B60] dark:bg-[#002541] text-white px-4 py-3 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-[#8df7c1]" />
+              <h2 className="font-bold text-sm sm:text-base">Sign in to check out</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close checkout"
+              className="text-white/80 hover:text-white p-1 cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="p-5 sm:p-6 text-center space-y-3">
+            <p className="text-xs sm:text-sm text-[#5A6872] dark:text-slate-400 leading-relaxed">
+              ABU ties every order to an account so you can track it, confirm delivery and
+              open a dispute if something goes wrong. Sign in to finish your order — your
+              cart is kept.
+            </p>
+            {onOpenAuth && (
+              <button
+                type="button"
+                onClick={onOpenAuth}
+                className="w-full h-10 rounded bg-[#00875A] hover:bg-[#00704A] text-white text-xs font-bold cursor-pointer transition-colors"
+              >
+                Sign in or create an account
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="w-full h-9 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] transition-colors"
+            >
+              Keep browsing
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   const detected = detectCarrier(rawPhone);
 

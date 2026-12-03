@@ -39,7 +39,10 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
     freshToken = null;
   }
   if (!freshToken) {
-    // If we can't get a fresh token, return the original response    // but let the caller handle it rather than surfacing sign-in immediately.    // The caller (e.g., getCurrentUser) can check res.ok and provide a better UX.    return res;
+    // If we can't get a fresh token, return the original response
+    // but let the caller handle it rather than surfacing sign-in immediately.
+    // The caller (e.g., getCurrentUser) can check res.ok and provide a better UX.
+    return res;
   }
   return fetch(path, { ...init, headers: { ...headers, Authorization: `Bearer ${freshToken}` } });
 }
@@ -202,6 +205,48 @@ export interface MerchantOverview {
 
 export type MerchantProductInput = Omit<MerchantProduct, 'id' | 'createdAt'>;
 
+/** One row of the admin operations board: an order, its courier and its handover. */
+export interface AdminOrderRow {
+  id: string;
+  trackingNumber: string;
+  recipientName: string;
+  destinationId: string;
+  orderStatus: string;
+  riderName: string | null;
+  riderPhone: string | null;
+  deliveryConfirmedBy: string | null;
+  createdAt: string;
+}
+
+/** One delivery in a rider's queue, with everything needed to hand it over. */
+export interface RiderRun {
+  id: string;
+  trackingNumber: string;
+  recipientName: string;
+  phone: string;
+  destinationId: string;
+  streetAddress: string;
+  landmark: string;
+  orderStatus: string;
+  paymentMethod: string;
+  totalSLE: number;
+  riderName: string;
+  riderPhone: string;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  deliveryConfirmedBy: string | null;
+  createdAt: string;
+  itemsSummary: string;
+  quantity: number;
+}
+
+/** One published buyer review: stars, comment and date, never the buyer's identity. */
+export interface StoreReview {
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
 /** The paid AI plan shown on the merchant paywall. */
 export interface AiProPlan {
   id: string;
@@ -352,6 +397,42 @@ export const api = {
   },
 
   // 5. Track Order
+  /** Buyer confirms the parcel was handed over. */
+  async confirmOrderDelivery(orderId: string): Promise<void> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/confirm-delivery`, {
+      method: 'POST',
+    });
+    if (!res.ok) await throwApiError(res, 'Could not confirm the delivery');
+  },
+
+  /** Rider confirms the handover with the phone number assigned to the delivery. */
+  async confirmRiderDelivery(orderId: string, riderPhone: string): Promise<void> {
+    const res = await fetch(`/api/rider/orders/${encodeURIComponent(orderId)}/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderPhone }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not confirm the handover');
+  },
+
+  /** Buyer: rate a delivered order. The average is what the selling store shows. */
+  async rateOrder(orderId: string, rating: number, comment = ''): Promise<void> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/review`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ rating, comment }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not save your rating');
+  },
+
+  /** Rider: the runs assigned to this phone number, newest first. */
+  async getRiderRuns(phone: string): Promise<RiderRun[]> {
+    const res = await fetch(`/api/rider/orders?phone=${encodeURIComponent(phone)}`);
+    if (!res.ok) await throwApiError(res, 'Could not load your runs');
+    const data = await res.json();
+    return (data.data || []) as RiderRun[];
+  },
+
   async getOrder(trackingNumber: string): Promise<Order | null> {
     try {
       const res = await fetch(`/api/orders/${encodeURIComponent(trackingNumber)}`);
@@ -415,6 +496,25 @@ export const api = {
       return data?.data ?? null;
     } catch (err) {
       console.warn('API error fetching store catalog:', err);
+      return null;
+    }
+  },
+
+  /** A store's published buyer reviews, newest first. */
+  async getStoreReviews(
+    idOrSlug: string,
+  ): Promise<{ reviews: StoreReview[]; rating: number; count: number } | null> {
+    try {
+      const res = await fetch(`/api/stores/${encodeURIComponent(idOrSlug)}/reviews`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        reviews: (data.data || []) as StoreReview[],
+        rating: Number(data.summary?.rating) || 0,
+        count: Number(data.summary?.count) || 0,
+      };
+    } catch (err) {
+      console.warn('API error fetching store reviews:', err);
       return null;
     }
   },
@@ -626,6 +726,28 @@ export const api = {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not update the order');
     return data.data;
+  },
+
+  /** Admin: the operations board of every order and its handover state. */
+  async getAdminOrders(status?: string): Promise<AdminOrderRow[]> {
+    const query = status && status !== 'all' ? `?status=${encodeURIComponent(status)}` : '';
+    const res = await authFetch(`/api/admin/orders${query}`);
+    if (!res.ok) return throwApiError(res, 'Could not load the order board');
+    const data = await res.json();
+    return (data.data || []) as AdminOrderRow[];
+  },
+
+  /** Admin: assign or replace the rider carrying an order. */
+  async assignAdminRider(
+    orderId: string,
+    rider: { riderName: string; riderPhone: string },
+  ): Promise<void> {
+    const res = await authFetch(`/api/admin/orders/${encodeURIComponent(orderId)}/rider`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(rider),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not assign the rider');
   },
 
   /** Merchant: remove a product from the catalog. */

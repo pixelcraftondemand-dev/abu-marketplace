@@ -27,7 +27,10 @@ export type StoreMailKind =
   | 'listing_submitted'
   | 'listing_approved'
   | 'listing_rejected'
-  | 'order_confirmation';
+  | 'order_confirmation'
+  | 'merchant_new_order'
+  | 'order_dispatched'
+  | 'order_delivered';
 
 // The verified Resend sending domain, so the default sender is deliverable.
 const FROM =
@@ -452,6 +455,14 @@ export async function sendListingRejected(input: ListingMailInput): Promise<Mail
   return deliver(input.to, subject, 'listing_rejected', html, text);
 }
 
+/** The payment method as a shopper or merchant reads it. */
+function paymentLabel(method: string): string {
+  if (method === 'cash') return 'Pay on Delivery';
+  if (method === 'orange') return 'Orange Money';
+  if (method === 'afrimoney') return 'Afrimoney';
+  return 'Mobile Money';
+}
+
 export interface OrderMailInput {
   to: string;
   recipientName?: string | null;
@@ -473,14 +484,7 @@ export interface OrderMailInput {
 export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
   const who = escapeHtml(input.recipientName?.trim() || 'there');
   const money = (amount: number) => `SLE ${new Intl.NumberFormat('en-US').format(amount)}`;
-  const paymentLabel =
-    input.paymentMethod === 'cash'
-      ? 'Pay on Delivery'
-      : input.paymentMethod === 'orange'
-        ? 'Orange Money'
-        : input.paymentMethod === 'afrimoney'
-          ? 'Afrimoney'
-          : 'Mobile Money';
+  const paidWith = paymentLabel(input.paymentMethod);
   const itemsLabel = `${input.itemCount} item${input.itemCount === 1 ? '' : 's'}`;
   const subject = `Order confirmed: ${input.trackingNumber} (${money(input.totalSLE)})`;
 
@@ -494,7 +498,7 @@ export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
        <div><strong>Tracking number:</strong> ${escapeHtml(input.trackingNumber)}</div>
        <div><strong>Items:</strong> ${itemsLabel}</div>
        <div><strong>Delivery to:</strong> ${escapeHtml(input.destinationName)}</div>
-       <div><strong>Payment:</strong> ${paymentLabel}</div>
+       <div><strong>Payment:</strong> ${paidWith}</div>
        <div><strong>Total:</strong> ${money(input.totalSLE)}</div>
      </div>
      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
@@ -514,7 +518,7 @@ export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
     `Tracking number: ${input.trackingNumber}\n` +
     `Items: ${itemsLabel}\n` +
     `Delivery to: ${input.destinationName}\n` +
-    `Payment: ${paymentLabel}\n` +
+    `Payment: ${paidWith}\n` +
     `Total: ${money(input.totalSLE)}\n\n` +
     `Track it from the Track Order button on ${publicAppBase()}.\n` +
     `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
@@ -526,4 +530,189 @@ export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
 export async function sendOrderConfirmation(input: OrderMailInput): Promise<MailResult> {
   const email = buildOrderConfirmationEmail(input);
   return deliver(input.to, email.subject, 'order_confirmation', email.html, email.text);
+}
+
+export interface MerchantOrderMailInput {
+  to: string;
+  ownerName?: string | null;
+  storeName: string;
+  trackingNumber: string;
+  recipientName: string;
+  phone: string;
+  destinationName: string;
+  items: Array<{ title: string; quantity: number; unitPriceSLE: number }>;
+  /** This store's own share of the order, never the whole multi-store total. */
+  totalSLE: number;
+  paymentMethod: string;
+}
+
+/**
+ * Builds the "you have a new order" notice for one store, without sending it.
+ *
+ * A multi-store order emails each merchant only their own lines, so a store is never
+ * asked to pack — or paid for — another merchant's goods.
+ */
+export function buildMerchantNewOrderEmail(input: MerchantOrderMailInput): BuiltEmail {
+  const who = escapeHtml(input.ownerName?.trim() || 'there');
+  const money = (amount: number) => `SLE ${new Intl.NumberFormat('en-US').format(amount)}`;
+  const itemCount = input.items.reduce((sum, item) => sum + item.quantity, 0);
+  const subject = `New order ${input.trackingNumber}: ${itemCount} item${itemCount === 1 ? '' : 's'} for ${input.storeName}`;
+  const rows = input.items
+    .map(
+      (item) =>
+        `<tr>
+          <td style="padding:6px 0;font-size:13px;line-height:1.5">${escapeHtml(item.title)}</td>
+          <td style="padding:6px 0;font-size:13px;text-align:center">${item.quantity}</td>
+          <td style="padding:6px 0;font-size:13px;text-align:right;white-space:nowrap">${money(
+            item.unitPriceSLE * item.quantity,
+          )}</td>
+        </tr>`,
+    )
+    .join('');
+
+  const html = layout(
+    'You have a new order',
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       <strong>${escapeHtml(input.storeName)}</strong> has a new order on ${BRAND}.
+       Pack it and mark it dispatched from your merchant hub so the buyer and our dispatch
+       riders can follow it.
+     </p>
+     <div style="margin:0 0 16px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;line-height:1.7">
+       <div><strong>Tracking number:</strong> ${escapeHtml(input.trackingNumber)}</div>
+       <div><strong>Recipient:</strong> ${escapeHtml(input.recipientName)} · ${escapeHtml(input.phone)}</div>
+       <div><strong>Deliver to:</strong> ${escapeHtml(input.destinationName)}</div>
+       <div><strong>Payment:</strong> ${paymentLabel(input.paymentMethod)}</div>
+     </div>
+     <table style="width:100%;border-collapse:collapse;margin:0 0 12px">
+       <thead>
+         <tr style="border-bottom:1px solid #e2e8f0;text-align:left">
+           <th style="padding:6px 0;font-size:11px;text-transform:uppercase;color:#64748b">Item</th>
+           <th style="padding:6px 0;font-size:11px;text-transform:uppercase;color:#64748b;text-align:center">Qty</th>
+           <th style="padding:6px 0;font-size:11px;text-transform:uppercase;color:#64748b;text-align:right">Line total</th>
+         </tr>
+       </thead>
+       <tbody>${rows}</tbody>
+       <tfoot>
+         <tr style="border-top:1px solid #e2e8f0">
+           <td colspan="2" style="padding:8px 0;font-size:13px;font-weight:700">Your total</td>
+           <td style="padding:8px 0;font-size:13px;font-weight:700;text-align:right">${money(input.totalSLE)}</td>
+         </tr>
+       </tfoot>
+     </table>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       <a href="${escapeHtml(publicAppBase())}"
+          style="display:inline-block;background:#0B3B60;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
+         Open your merchant hub
+       </a>
+     </p>
+     <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
+       Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.
+     </p>`,
+    'You are receiving this because a buyer placed an order with your store.',
+    'New merchant order',
+  );
+
+  const text =
+    `Hello ${input.ownerName?.trim() || 'there'},\n\n` +
+    `"${input.storeName}" has a new order on ${BRAND}.\n\n` +
+    `Tracking number: ${input.trackingNumber}\n` +
+    `Recipient: ${input.recipientName} · ${input.phone}\n` +
+    `Deliver to: ${input.destinationName}\n` +
+    `Payment: ${paymentLabel(input.paymentMethod)}\n` +
+    `Your total: ${money(input.totalSLE)}\n\n` +
+    input.items
+      .map((item) => `- ${item.quantity} x ${item.title} (${money(item.unitPriceSLE * item.quantity)})`)
+      .join('\n') +
+    `\n\nPack the order and mark it dispatched from your merchant hub: ${publicAppBase()}\n` +
+    `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
+
+  return { subject, html, text };
+}
+
+/** Sends the new-order notice built above; callers fire this after committing the order. */
+export async function sendMerchantNewOrder(input: MerchantOrderMailInput): Promise<MailResult> {
+  const email = buildMerchantNewOrderEmail(input);
+  return deliver(input.to, email.subject, 'merchant_new_order', email.html, email.text);
+}
+
+export interface OrderStatusMailInput {
+  to: string;
+  recipientName?: string | null;
+  trackingNumber: string;
+  status: 'dispatched' | 'delivered';
+  destinationName: string;
+  riderName?: string;
+  riderPhone?: string;
+  /** Who closed the delivery: the buyer, the rider or the merchant. */
+  confirmedBy?: string;
+}
+
+/**
+ * Builds the "your parcel is on its way" / "your parcel arrived" email.
+ *
+ * The buyer is told only what helps them receive the goods: the tracking number, the
+ * destination, and who is carrying it. No prices, no other buyers, no courier data that
+ * is not already on the tracker.
+ */
+export function buildOrderStatusEmail(input: OrderStatusMailInput): BuiltEmail {
+  const who = escapeHtml(input.recipientName?.trim() || 'there');
+  const tracking = escapeHtml(input.trackingNumber);
+  const destination = escapeHtml(input.destinationName);
+  const rider = input.riderName?.trim()
+    ? `${escapeHtml(input.riderName.trim())}${input.riderPhone ? ` · ${escapeHtml(input.riderPhone)}` : ''}`
+    : '';
+  const dispatched = input.status === 'dispatched';
+
+  const subject = dispatched
+    ? `On the way: ${input.trackingNumber}`
+    : `Delivered: ${input.trackingNumber}`;
+
+  const body = dispatched
+    ? `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Good news — your order <strong>${tracking}</strong> has been dispatched and is on
+       its way to <strong>${destination}</strong>.
+     </p>
+     ${rider ? `<div style="margin:0 0 12px;padding:12px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:14px;line-height:1.6">
+       <strong>Your rider:</strong> ${rider}
+     </div>` : ''}
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Keep your phone nearby. Pay on Delivery orders are paid in cash only after you have
+       inspected the goods.
+     </p>`
+    : `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Your order <strong>${tracking}</strong> was delivered to
+       <strong>${destination}</strong>${input.confirmedBy ? ` and confirmed by the ${input.confirmedBy}` : ''}.
+     </p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Open the tracker to rate the store — your stars help other buyers in Sierra Leone
+       choose well.
+     </p>`;
+
+  const html = layout(
+    dispatched ? 'Your order is on its way' : 'Your order was delivered',
+    body,
+    'You are receiving this because you placed an order on ABU Marketplace.',
+    'Order updates',
+  );
+
+  const text = dispatched
+    ? `Hello ${input.recipientName?.trim() || 'there'},\n\n` +
+      `Your order ${input.trackingNumber} has been dispatched and is on its way to ${input.destinationName}.\n` +
+      (rider ? `Your rider: ${input.riderName}${input.riderPhone ? ` · ${input.riderPhone}` : ''}\n` : '') +
+      `\nPay on Delivery orders are paid in cash only after you have inspected the goods.\n`
+    : `Hello ${input.recipientName?.trim() || 'there'},\n\n` +
+      `Your order ${input.trackingNumber} was delivered to ${input.destinationName}` +
+      `${input.confirmedBy ? ` and confirmed by the ${input.confirmedBy}` : ''}.\n\n` +
+      `Open the tracker to rate the store — your stars help other buyers choose well.\n`;
+
+  return { subject, html, text };
+}
+
+/** Sends the status email built above; callers fire this after committing the change. */
+export async function sendOrderStatusUpdate(input: OrderStatusMailInput): Promise<MailResult> {
+  const email = buildOrderStatusEmail(input);
+  return deliver(input.to, email.subject, input.status === 'dispatched' ? 'order_dispatched' : 'order_delivered', email.html, email.text);
 }
