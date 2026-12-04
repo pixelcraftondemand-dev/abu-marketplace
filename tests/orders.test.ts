@@ -387,3 +387,54 @@ test('stored orders map back into the shape the confirmation and history screens
   assert.equal(order.items[0].quantity, 2);
   assert.equal(order.paymentMethod, 'cash');
 });
+
+test('rider details appear in public tracking view', () => {
+  const row: StoredOrderRow = {
+    id: 'ord-rider-1',
+    tracking_number: 'ABU-SL-12345',
+    buyer_id: 'user_1',
+    recipient_name: 'Fatmata Bangura',
+    phone: '076 123 456',
+    destination_id: 'freetown-central',
+    street_address: '24 Campbell Street',
+    landmark: null,
+    payment_method: 'cash',
+    payment_status: 'pending_delivery_inspection',
+    order_status: 'in_transit',
+    subtotal_sle: '120',
+    delivery_fee_sle: '15',
+    total_sle: '135',
+    created_at: '2026-12-01T10:00:00.000Z',
+    rider_name: 'Musa Browser Courier',
+    rider_phone: '076123456',
+    dispatched_at: '2026-12-01T14:30:00.000Z',
+    delivered_at: null,
+    delivery_confirmed_by: null,
+  };
+
+  const itemRows: StoredOrderItemRow[] = [
+    {
+      order_id: 'ord-rider-1',
+      product_id: 'prod-rice',
+      store_id: null,
+      title: 'Rice 5kg',
+      quantity: '1',
+      unit_price_sle: '120',
+    },
+  ];
+
+  const order = toApiOrder(row, itemRows, LOCATIONS);
+
+  // Rider details should appear in the public tracking view
+  assert.equal(order.riderName, 'Musa Browser Courier');
+  assert.equal(order.riderPhone, '076123456');
+  assert.equal(order.dispatchedAt, '2026-12-01T14:30:00.000Z');
+  assert.equal(order.deliveredAt, undefined);
+  assert.equal(order.deliveryConfirmedBy, undefined);
+
+  // Order status should reflect in-transit
+  assert.equal(order.orderStatus, 'in_transit');
+
+  // Tracking number should be present
+  assert.equal(order.trackingNumber, 'ABU-SL-12345');
+});

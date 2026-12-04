@@ -405,6 +405,16 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not confirm the delivery');
   },
 
+  /** Rider collects a packed run, which moves the order into transit. */
+  async markRiderPickedUp(orderId: string, riderPhone: string): Promise<void> {
+    const res = await fetch(`/api/rider/orders/${encodeURIComponent(orderId)}/pickup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ riderPhone }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not start this delivery');
+  },
+
   /** Rider confirms the handover with the phone number assigned to the delivery. */
   async confirmRiderDelivery(orderId: string, riderPhone: string): Promise<void> {
     const res = await fetch(`/api/rider/orders/${encodeURIComponent(orderId)}/confirm`, {

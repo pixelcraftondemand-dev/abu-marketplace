@@ -1057,6 +1057,69 @@ export interface RiderRun {
   quantity: number;
 }
 
+export interface RiderPickupResult {
+  orderStatus: 'in_transit';
+  lineStatus: 'dispatched';
+  /** False when the run was already in transit, so the buyer is not emailed twice. */
+  changed: boolean;
+}
+
+/**
+ * The assigned rider collects a packed parcel. This is the rider-side counterpart to the
+ * merchant's handover, for runs an admin assigned before dispatch: it moves the order into
+ * transit and marks every line dispatched, then the buyer can follow the courier.
+ */
+export async function markRiderPickedUp(
+  orderId: string,
+  riderPhone: string,
+): Promise<RiderPickupResult> {
+  if (!isSupabaseConfigured()) unavailable();
+  const wanted = digitsOnly(riderPhone);
+  if (wanted.length < 6) throw new Error('Enter the phone number assigned to this delivery');
+
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, rider_phone, order_status')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the run: ${error.message}`);
+  if (!order) throw new Error('That delivery does not exist');
+
+  const assigned = digitsOnly(order.rider_phone);
+  if (!assigned) throw new Error('No rider has been assigned to this delivery yet');
+  if (assigned !== wanted) throw new Error('That phone number is not the rider assigned to this delivery');
+
+  if (order.order_status === 'delivered') throw new Error('This delivery has already been confirmed');
+  if (order.order_status === 'cancelled') throw new Error('A cancelled order cannot be picked up');
+  // A merchant handover may already have put the parcel in transit; picking it up again is
+  // a no-op rather than an error, so a double tap does not look like a failed update.
+  if (order.order_status === 'in_transit') {
+    return { orderStatus: 'in_transit', lineStatus: 'dispatched', changed: false };
+  }
+  if (order.order_status !== 'packed') {
+    throw new Error('The merchant has not packed this order yet');
+  }
+
+  const now = new Date().toISOString();
+  const { data: updated, error: orderError } = await supabaseAdmin
+    .from('orders')
+    .update({ order_status: 'in_transit', dispatched_at: now, updated_at: now })
+    .eq('id', orderId)
+    // A delivery confirmed or cancelled between the read and this write must win.
+    .eq('order_status', 'packed')
+    .select('id');
+  if (orderError) throw new Error(`Could not start this delivery: ${orderError.message}`);
+  if (!updated?.length) throw new Error('This run changed before it could be started. Refresh and try again.');
+
+  const { error: linesError } = await supabaseAdmin
+    .from('order_items')
+    .update({ fulfillment_status: 'dispatched' })
+    .eq('order_id', orderId);
+  if (linesError) console.error('[rider] could not mark the order lines dispatched:', linesError.message);
+
+  return { orderStatus: 'in_transit', lineStatus: 'dispatched', changed: true };
+}
+
 /**
  * The runs assigned to one rider, newest first.
  *

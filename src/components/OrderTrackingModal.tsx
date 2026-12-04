@@ -522,7 +522,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         onClick={onOpenRiderQueue}
                         className="text-[11px] font-semibold text-[#00704A] hover:underline cursor-pointer"
                       >
-                        Open my rider run queue
+                        Open my rider dashboard
                       </button>
                     )}
                   </div>

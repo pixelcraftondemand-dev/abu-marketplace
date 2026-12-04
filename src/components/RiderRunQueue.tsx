@@ -23,6 +23,19 @@ function money(amount: number): string {
   return `SLE ${new Intl.NumberFormat('en-US').format(Math.round(amount))}`;
 }
 
+/** The rider-facing name for each stage; the stored codes stay internal. */
+const STATUS_LABELS: Record<string, string> = {
+  placed: 'Waiting for merchant',
+  packed: 'Ready for pickup',
+  in_transit: 'Out for delivery',
+  delivered: 'Delivered',
+  cancelled: 'Cancelled',
+};
+
+function isCashOnDelivery(method: string): boolean {
+  return method === 'cash' || method === 'cash_on_delivery';
+}
+
 /**
  * A courier's run queue.
  *
@@ -38,6 +51,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
   const [hasSearched, setHasSearched] = useState(false);
   const [error, setError] = useState('');
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
+  const [pickingUpId, setPickingUpId] = useState<string | null>(null);
 
   const load = async (value: string) => {
     setError('');
@@ -77,15 +91,29 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
     }
   }, [isOpen]);
 
+  const handlePickup = async (run: RiderRun) => {
+    setPickingUpId(run.id);
+    setError('');
+    try {
+      await api.markRiderPickedUp(run.id, phone.trim());
+      await load(phone);
+      onShowToast?.(`Picked up ${run.trackingNumber}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start this delivery');
+    } finally {
+      setPickingUpId(null);
+    }
+  };
+
   const handleConfirm = async (run: RiderRun) => {
     setConfirmingId(run.id);
     setError('');
     try {
       await api.confirmRiderDelivery(run.id, phone.trim());
       await load(phone);
-      onShowToast?.(`Handover confirmed for ${run.trackingNumber}`);
+      onShowToast?.(`Delivery confirmed for ${run.trackingNumber}`);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not confirm the handover');
+      setError(err instanceof Error ? err.message : 'Could not confirm the delivery');
     } finally {
       setConfirmingId(null);
     }
@@ -95,10 +123,14 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
 
   const activeRuns = runs.filter((run) => !['delivered', 'cancelled'].includes(run.orderStatus));
   const closedRuns = runs.filter((run) => ['delivered', 'cancelled'].includes(run.orderStatus));
+  const outForDelivery = activeRuns.filter((run) => run.orderStatus === 'in_transit').length;
+  const cashToCollect = activeRuns
+    .filter((run) => isCashOnDelivery(run.paymentMethod))
+    .reduce((sum, run) => sum + run.totalSLE, 0);
 
   const renderRun = (run: RiderRun) => {
     const closed = ['delivered', 'cancelled'].includes(run.orderStatus);
-    const cashToCollect = run.paymentMethod === 'cash' && !closed;
+    const collectsCash = isCashOnDelivery(run.paymentMethod) && !closed;
     return (
       <div
         key={run.id}
@@ -116,10 +148,14 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
                     ? 'bg-[#F0FBF6] text-[#00704A]'
                     : run.orderStatus === 'cancelled'
                       ? 'bg-[#ffdad6] text-[#ba1a1a]'
-                      : 'bg-[#eaf5ff] text-[#0B3B60]'
+                      : run.orderStatus === 'in_transit'
+                        ? 'bg-[#eaf5ff] text-[#0B3B60]'
+                        : run.orderStatus === 'packed'
+                          ? 'bg-[#f4ecff] text-[#5b21b6]'
+                          : 'bg-[#fff4e5] text-[#8a4b00]'
                 }`}
               >
-                {run.orderStatus === 'in_transit' ? 'In transit' : run.orderStatus}
+                {STATUS_LABELS[run.orderStatus] || run.orderStatus}
               </span>
             </div>
             <div className="mt-1 text-[11px] font-semibold text-[#1A242D] dark:text-slate-200">
@@ -149,7 +185,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
               {run.quantity} item{run.quantity === 1 ? '' : 's'}
               {run.itemsSummary ? ` · ${run.itemsSummary}` : ''}
             </p>
-            {cashToCollect && (
+            {collectsCash && (
               <p className="mt-1 text-[11px] font-bold text-[#D84315]">
                 Collect {money(run.totalSLE)} in cash on delivery
               </p>
@@ -164,15 +200,35 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
           </div>
 
           {!closed && (
-            <button
-              type="button"
-              onClick={() => void handleConfirm(run)}
-              disabled={confirmingId === run.id}
-              className="flex items-center gap-1.5 rounded bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer transition-colors"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-              {confirmingId === run.id ? 'Confirming…' : 'Confirm handover'}
-            </button>
+            <div className="flex shrink-0 flex-col items-end gap-1">
+              {run.orderStatus === 'packed' && (
+                <button
+                  type="button"
+                  onClick={() => void handlePickup(run)}
+                  disabled={pickingUpId === run.id}
+                  className="flex items-center gap-1.5 rounded bg-[#0B3B60] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#002541] disabled:opacity-50 cursor-pointer"
+                >
+                  <Truck className="w-3.5 h-3.5" aria-hidden="true" />
+                  {pickingUpId === run.id ? 'Starting…' : 'Mark picked up'}
+                </button>
+              )}
+              {run.orderStatus === 'in_transit' && (
+                <button
+                  type="button"
+                  onClick={() => void handleConfirm(run)}
+                  disabled={confirmingId === run.id}
+                  className="flex items-center gap-1.5 rounded bg-[#00875A] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] disabled:opacity-50 cursor-pointer"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                  {confirmingId === run.id ? 'Confirming…' : 'Mark delivered'}
+                </button>
+              )}
+              {run.orderStatus === 'placed' && (
+                <span className="text-[10px] font-semibold text-[#8a4b00] dark:text-amber-300">
+                  Waiting for the merchant to pack
+                </span>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -189,16 +245,16 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
           <div className="flex items-center gap-2">
             <Truck className="h-5 w-5 text-[#8df7c1]" />
             <div>
-              <h2 className="text-sm font-bold sm:text-base">Rider run queue</h2>
+              <h2 className="text-sm font-bold sm:text-base">Dispatch rider dashboard</h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                Your assigned deliveries · confirm each handover
+                Your assigned parcels · pick up, deliver and keep status current
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            aria-label="Close rider run queue"
+            aria-label="Close rider dashboard"
             className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white"
           >
             <X className="h-5 w-5" />
@@ -232,12 +288,28 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
           </form>
           <p className="mt-2 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
             A run appears here once a merchant or an admin assigns this phone number to the
-            delivery. The number is your key to the queue, so keep it private.
+            delivery. The number is your key to the dashboard, so keep it private.
           </p>
           {error && (
             <p className="mt-2 rounded bg-[#ffdad6] p-2 text-[11px] font-semibold text-[#ba1a1a]">
               {error}
             </p>
+          )}
+          {hasSearched && runs.length > 0 && (
+            <div className="mt-3 grid grid-cols-3 gap-2">
+              <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
+                <p className="text-[10px] uppercase tracking-wide text-[#5A6872] dark:text-slate-400">Active</p>
+                <p className="text-sm font-extrabold text-[#0B3B60] dark:text-white">{activeRuns.length}</p>
+              </div>
+              <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
+                <p className="text-[10px] uppercase tracking-wide text-[#5A6872] dark:text-slate-400">Out for delivery</p>
+                <p className="text-sm font-extrabold text-[#0B3B60] dark:text-white">{outForDelivery}</p>
+              </div>
+              <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
+                <p className="text-[10px] uppercase tracking-wide text-[#5A6872] dark:text-slate-400">Cash to collect</p>
+                <p className="text-sm font-extrabold text-[#D84315]">{money(cashToCollect)}</p>
+              </div>
+            </div>
           )}
         </div>
 
@@ -246,7 +318,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
             <div className="px-4 py-10 text-center">
               <PackageCheck className="mx-auto mb-3 h-10 w-10 text-[#73777f] opacity-40" />
               <p className="text-xs text-[#5A6872] dark:text-slate-400">
-                Enter your dispatch phone number to see the deliveries assigned to you.
+                Enter your dispatch phone number to open your delivery dashboard.
               </p>
             </div>
           ) : runs.length === 0 && !isLoading ? (

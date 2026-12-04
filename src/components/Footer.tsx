@@ -158,7 +158,7 @@ export const Footer: React.FC<FooterProps> = ({
                     className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                   >
                     <Truck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
-                    <span>Rider Run Queue</span>
+                    <span>Rider Dashboard</span>
                   </button>
                 </li>
               )}

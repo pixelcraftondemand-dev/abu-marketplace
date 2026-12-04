@@ -38,12 +38,13 @@ placed order emails the store's `owner_email` with only that store's lines and i
 total, and appears in the storefront's header **Inbox** so the owner can process it without
 hunting through the dashboard. Dispatching or marking the order delivered emails the buyer.
 
-**Dispatch rider** — opens **Rider Run Queue** (footer, or from the tracker) and enters the
-phone number the merchant or admin assigned to their deliveries. That number is their queue:
-it lists every active run with the buyer, address, items and any cash to collect, and each
-run closes with one handover confirmation (`delivery_confirmed_by = 'rider'`). Completed
-runs stay visible underneath. A rider is identified by that phone number in this first
-version, so the number is the credential and should be kept private.
+**Dispatch rider** — opens the **Rider Dashboard** (footer, or from the tracker) and enters
+the phone number the merchant or admin assigned to their deliveries. The dashboard lists
+every active run with the buyer, address, items, cash to collect and summary counts. A rider
+can mark a packed run **picked up**, which puts it in transit, then mark it **delivered**
+(`delivery_confirmed_by = 'rider'`). Completed runs stay visible underneath. A rider is
+identified by that phone number in this first version, so the number is the credential and
+should be kept private.
 
 **Admin / operations** — reads the order board (CMS → **Orders & Dispatch**), assigns or
 replaces the rider on any order, and sees who confirmed every delivery. Admin access is
@@ -84,6 +85,7 @@ in reporting.
 | `POST` | `/api/orders/:orderId/review` | buyer who owns it | Rate a delivered order (1–5, optional comment) |
 | `GET` | `/api/stores/:idOrSlug/reviews` | anyone | The store's published review feed |
 | `GET` | `/api/rider/orders?phone=…` | rider (assigned phone) | The rider's assigned runs |
+| `POST` | `/api/rider/orders/:orderId/pickup` | rider (assigned phone) | Mark a packed run picked up (in transit) |
 | `POST` | `/api/rider/orders/:orderId/confirm` | rider (assigned phone) | Confirm handover |
 | `POST` | `/api/admin/orders/:orderId/rider` | admin | Assign or replace a rider |
 | `GET` | `/api/admin/orders` | admin | Order board, filtered by status |

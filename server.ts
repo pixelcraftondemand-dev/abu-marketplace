@@ -60,6 +60,7 @@ import {
   assignRider,
   listOrdersForOperations,
   listRiderRuns,
+  markRiderPickedUp,
   storeContacts,
   type FulfillmentStatus,
 } from './server/merchant.js';
@@ -1568,6 +1569,33 @@ app.get('/api/rider/orders', async (req: Request, res: Response) => {
     res.status(400).json({
       success: false,
       error: err instanceof Error ? err.message : 'Could not load your runs',
+    });
+  }
+});
+
+/** The assigned rider collects a packed parcel, putting the order in transit. */
+app.post('/api/rider/orders/:orderId/pickup', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'rider-pickup', 30, 10 * 60 * 1000)) return;
+  const riderPhone = sanitizePhone(req.body?.riderPhone);
+  if (!riderPhone) {
+    return res.status(400).json({ success: false, error: 'Enter the phone number assigned to this delivery' });
+  }
+  try {
+    const result = await markRiderPickedUp(req.params.orderId, riderPhone);
+    if (result.changed) {
+      void notifyBuyerOfOrderStatus(req.params.orderId, 'dispatched').catch((err) => {
+        console.error('[mail] buyer dispatch notice could not be sent:', err?.message || err);
+      });
+    }
+    res.json({
+      success: true,
+      message: result.changed ? 'Run picked up. The buyer can now follow it.' : 'This run is already in transit',
+      data: result,
+    });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not start the delivery',
     });
   }
 });
