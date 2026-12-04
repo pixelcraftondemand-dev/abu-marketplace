@@ -29,6 +29,7 @@ test('a malformed secret reports clerkVerified false without exposing the key', 
       secretPrefix?: string;
       secretLength?: number;
       supabase?: boolean;
+      orderSchema?: { status?: string; missing?: Array<{ table?: string; columns?: string[] }> };
       uploads?: { storeLogo?: string };
     };
 
@@ -41,6 +42,11 @@ test('a malformed secret reports clerkVerified false without exposing the key', 
     assert.equal(body.secretPrefix, malformedSecret.slice(0, 8));
     assert.equal(body.secretLength, malformedSecret.length);
     assert.equal(typeof body.supabase, 'boolean');
+    assert.ok(
+      ['ok', 'drift', 'unverified', 'disabled'].includes(body.orderSchema?.status ?? ''),
+      `unexpected order schema status: ${body.orderSchema?.status}`,
+    );
+    assert.ok(Array.isArray(body.orderSchema?.missing));
     assert.equal(typeof body.uploads?.storeLogo, 'string');
 
     // Only the prefix and length may leave the server, never the full key.

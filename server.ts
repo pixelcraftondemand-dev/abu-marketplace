@@ -64,6 +64,11 @@ import {
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
 import {
+  assertOrderSchemaComplete,
+  checkOrderSchema,
+  readOrderSchemaHealth,
+} from './server/orderSchema.js';
+import {
   recentMail,
   sendMerchantNewOrder,
   sendOrderConfirmation,
@@ -273,6 +278,11 @@ app.get('/api/health', async (req: Request, res: Response) => {
     }
   }
 
+  // The boot-time probe result: `drift` names columns the order code needs but the
+  // database is missing. It is reported without turning liveness red, so monitoring can
+  // alert on orderSchema.status while uptime checks keep their existing meaning.
+  const orderSchema = readOrderSchemaHealth();
+
   res.json({
     // Deliberately minimal: infrastructure details stay internal
     status: 'healthy',
@@ -283,6 +293,7 @@ app.get('/api/health', async (req: Request, res: Response) => {
     secretPrefix: secretKey.slice(0, 8),
     secretLength: secretKey.length,
     supabase: isSupabaseConfigured(),
+    orderSchema,
     // Readiness only, no key material: without ImageKit the logo route answers 503.
     uploads: {
       storeLogo: imageKitConfigured() ? 'configured' : 'missing',
@@ -2107,6 +2118,9 @@ function checkPublicAppUrl(): void {
 async function startServer() {
   checkPublicAppUrl();
 
+  // Run the schema probe alongside the catalog warm-up so production waits once, not twice.
+  const schemaCheck = checkOrderSchema();
+
   // Pay the first Supabase round-trip before accepting traffic, so the catalog's first
   // request is not a multi-second wait. A slow or unreachable database must not delay
   // boot indefinitely, so the wait is capped.
@@ -2114,6 +2128,13 @@ async function startServer() {
     warmApprovedCache(),
     new Promise<void>((resolve) => setTimeout(resolve, 8000)),
   ]);
+
+  // A code deploy that lands before its SQL migration fails every checkout with a generic
+  // "could not save your order". Development keeps the non-blocking warning; production
+  // waits for the probe and refuses to start with the exact missing columns named.
+  if (process.env.NODE_ENV === 'production') {
+    assertOrderSchemaComplete(await schemaCheck);
+  }
 
   if (process.env.NODE_ENV === 'production') {
     // Vite emits content-hashed filenames under /assets, so those files can be cached
@@ -2168,9 +2189,24 @@ app.use((err: any, req: Request, res: Response, next: NextFunction) => {
 export default app;
 
 if (!process.env.VERCEL) {
-  startServer();
+  startServer().catch((error) => {
+    console.error('[boot]', error instanceof Error ? error.message : error);
+    process.exit(1);
+  });
 } else {
-  // On Vercel the app is exported instead of booted here, so the boot check
-  // startServer() performs has to run on import.
+  // On Vercel the app is exported instead of booted here, so the boot checks
+  // startServer() performs have to run on import.
   checkPublicAppUrl();
 }
+
+/**
+ * Vercel boot gate: created on import and awaited by api/index.ts. In production it rejects
+ * when the order schema is behind, so the function fails instead of serving checkout code
+ * that cannot save an order.
+ */
+export const orderSchemaReady: Promise<void> = process.env.VERCEL
+  ? checkOrderSchema().then((missing) => assertOrderSchemaComplete(missing))
+  : Promise.resolve();
+// The handler attaches its await a tick later; keep Node from treating the rejection as
+// unhandled between module evaluation and the first invocation.
+orderSchemaReady.catch(() => {});

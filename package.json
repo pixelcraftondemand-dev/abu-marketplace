@@ -8,6 +8,7 @@
     "start": "tsx server.ts",
     "build": "vite build",
     "db:migrate": "node scripts/migrate-db.mjs",
+    "db:check": "node scripts/check-migrations.mjs",
     "preview": "vite preview",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",

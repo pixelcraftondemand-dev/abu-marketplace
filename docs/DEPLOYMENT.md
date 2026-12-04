@@ -25,7 +25,9 @@ Production builds apply pending files in `supabase/migrations` before compiling 
 `vercel.json` runs `npm run db:migrate && npm run build`; the migration script skips
 Vercel preview deployments and otherwise runs `supabase db push --yes` against
 `SUPABASE_DB_URL`. If the push fails, the build fails and the previous deployment keeps
-serving, so the app is never released ahead of its schema.
+serving, so the app is never released ahead of its schema. Production boot independently
+refuses to start when its schema probe finds required order columns missing; development
+and an unreadable database keep the warning-only behavior.
 
 Set `SUPABASE_DB_URL` in Vercel under **Project → Settings → Environment Variables** for
 **Production** only. Use the project's Postgres connection string; the session pooler URL
@@ -39,6 +41,14 @@ SUPABASE_DB_URL='postgresql://…' npm run db:migrate
 ```
 
 Set `SKIP_DB_MIGRATIONS=1` to let a build proceed without touching the database.
+
+The **Migration history** workflow (`.github/workflows/migrations.yml`) fails when a
+migration file exists but its version is absent from the remote history. Add
+`SUPABASE_DB_URL` as a **GitHub Actions repository secret**; the workflow runs on pull
+requests, pushes to `main`, a daily schedule and manual dispatch. PR and push runs check
+the base/pre-push commit, because migrations added by the change are applied by the
+deploy; the scheduled and manual runs check the full working tree. Run the same check
+locally with `npm run db:check`.
 
 ## Removed variables
 
@@ -66,6 +76,7 @@ curl -s https://abumarketplace.shop/api/health
   "secretPrefix": "sk_live_",
   "secretLength": 52,
   "supabase": true,
+  "orderSchema": { "status": "ok", "missing": [] },
   "uploads": { "storeLogo": "configured" }
 }
 ```
@@ -74,3 +85,11 @@ curl -s https://abumarketplace.shop/api/health
 (for example `Unauthorized`). Only the first 8 characters and the length of the secret are
 returned, never the full key. Admins also see this failure in the app banner, and
 `npm run doctor` reports it.
+
+`orderSchema` reports the boot-time schema probe without issuing another database query.
+Its `status` is `ok` when the live `orders`, `order_items` and `order_reviews` tables have
+every column the checkout, fulfilment and rating code uses, and `drift` when they do not
+(`missing` lists the table and columns). `unverified` means the check has not completed or the database could not be
+read, and `disabled` means Supabase is not configured. The endpoint still returns HTTP 200
+in every case, so uptime checks keep their existing meaning; alert on
+`orderSchema.status == "drift"` to catch a deploy that landed ahead of its migration.
