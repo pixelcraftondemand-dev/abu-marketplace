@@ -19,6 +19,27 @@ pair. If they disagree, sign-in appears to work but every signed-in API request 
 `CLERK_SECRET_KEY` is read at runtime, but redeploying is still the simplest way to make
 sure every server instance has the new value.
 
+## Database migrations
+
+Production builds apply pending files in `supabase/migrations` before compiling the app.
+`vercel.json` runs `npm run db:migrate && npm run build`; the migration script skips
+Vercel preview deployments and otherwise runs `supabase db push --yes` against
+`SUPABASE_DB_URL`. If the push fails, the build fails and the previous deployment keeps
+serving, so the app is never released ahead of its schema.
+
+Set `SUPABASE_DB_URL` in Vercel under **Project → Settings → Environment Variables** for
+**Production** only. Use the project's Postgres connection string; the session pooler URL
+(port 5432) is the safest for migrations, and the transaction pooler also works. This is a
+build-time secret and is never sent to the browser.
+
+To apply migrations by hand, run:
+
+```bash
+SUPABASE_DB_URL='postgresql://…' npm run db:migrate
+```
+
+Set `SKIP_DB_MIGRATIONS=1` to let a build proceed without touching the database.
+
 ## Removed variables
 
 These are no longer read by the app and can be deleted from Vercel and local `.env` files:

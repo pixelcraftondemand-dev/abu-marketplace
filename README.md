@@ -45,6 +45,7 @@ Set these in `.env` locally and in Vercel under **Settings → Environment Varia
 | `CLERK_SECRET_KEY` | API | Verifies session tokens. Must come from the **same Clerk instance** as the publishable key. |
 | `SUPABASE_URL` | API | Supabase project URL. |
 | `SUPABASE_SECRET_KEY` | API | Service-role key. Server-only; never expose to the browser. |
+| `SUPABASE_DB_URL` | Production build | Postgres connection string used by `npm run db:migrate` to apply migrations before deploy. Build-time only; not read by the app. |
 
 ### Recommended
 
@@ -107,7 +108,7 @@ src/
   lib/                 Pure helpers: search, categories, pricing options, checkout rules…
   services/api.ts      Typed browser client for /api
   data/                Static location and listing reference data
-supabase/              SQL schema and migrations (run by hand in the Supabase editor)
+supabase/migrations/ SQL migrations, applied by `supabase db push` during production builds
 tests/                 Node test files plus tests/browser/ Playwright checks
 ```
 

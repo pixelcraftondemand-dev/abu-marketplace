@@ -1,0 +1,5 @@
+-- Historical no-op migration.
+--
+-- This version is recorded in the remote project's migration history but had no SQL.
+-- It is kept so `supabase db push` can reconcile local files with that history instead
+-- of refusing to run because a remote version is missing locally.

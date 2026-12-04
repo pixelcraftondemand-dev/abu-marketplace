@@ -49,8 +49,9 @@ replaces the rider on any order, and sees who confirmed every delivery. Admin ac
 
 ## Data
 
-`supabase/order_items.sql` holds per-store fulfilment. `supabase/order_delivery.sql` adds
-the delivery fields to `orders`:
+`supabase/migrations/20261204000001_order_items.sql` holds per-store fulfilment.
+`supabase/migrations/20261204000006_order_delivery.sql` adds the delivery fields to
+`orders`:
 
 - `buyer_email` — the buyer's own mailbox for dispatch and delivery notices.
 - `rider_name`, `rider_phone` — who is carrying the parcel.
@@ -58,9 +59,9 @@ the delivery fields to `orders`:
 - `delivered_at` — when it was confirmed delivered.
 - `delivery_confirmed_by` — `customer`, `rider` or `merchant`; `delivery_confirmed_at`.
 
-`supabase/order_reviews.sql` holds buyer ratings: one row per delivered order and store,
-with the primary key `(order_id, store_id)` so rating again updates the row instead of
-adding a vote. The storefront's rating and review count are the average and count of these
+`supabase/migrations/20261204000005_order_reviews.sql` holds buyer ratings: one row per
+delivered order and store, with the primary key `(order_id, store_id)` so rating again
+updates the row instead of adding a vote. The storefront's rating and review count are the average and count of these
 rows; a store nobody has rated shows "no ratings yet" rather than a placeholder score.
 
 `orders.payment_status` is separate from delivery: a cash order is delivered before it is
