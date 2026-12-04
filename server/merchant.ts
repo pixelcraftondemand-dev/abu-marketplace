@@ -68,10 +68,14 @@ export interface MerchantProduct {
   createdAt: string | null;
 }
 
-export type FulfillmentStatus = 'placed' | 'dispatched' | 'delivered' | 'cancelled';
+export type FulfillmentStatus = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
 
 /** A merchant may move their own lines forward, never backwards or to cancelled. */
-export const MERCHANT_FULFILLMENT_ACTIONS: FulfillmentStatus[] = ['dispatched', 'delivered'];
+export const MERCHANT_FULFILLMENT_ACTIONS: FulfillmentStatus[] = [
+  'packed',
+  'dispatched',
+  'delivered',
+];
 
 export interface MerchantOrderSummary {
   orderId: string;
@@ -89,11 +93,18 @@ export interface MerchantOrderSummary {
  * The order-level status follows the stores inside it: everything delivered closes the
  * order, one dispatched parcel puts it in transit, and a cancelled line never reopens.
  */
-export function overallOrderStatus(statuses: string[]): 'placed' | 'in_transit' | 'delivered' {
-  if (statuses.length === 0) return 'placed';
-  if (statuses.every((status) => status === 'delivered')) return 'delivered';
-  if (statuses.some((status) => status === 'dispatched' || status === 'delivered')) {
+export type OrderStatus = 'placed' | 'packed' | 'in_transit' | 'delivered';
+
+export function overallOrderStatus(statuses: string[]): OrderStatus {
+  // A cancelled line no longer holds the parcel, so it never keeps the order behind.
+  const active = statuses.filter((status) => status !== 'cancelled');
+  if (active.length === 0) return 'placed';
+  if (active.every((status) => status === 'delivered')) return 'delivered';
+  if (active.some((status) => status === 'dispatched' || status === 'delivered')) {
     return 'in_transit';
+  }
+  if (active.every((status) => status === 'packed' || status === 'dispatched' || status === 'delivered')) {
+    return 'packed';
   }
   return 'placed';
 }
@@ -601,7 +612,10 @@ export async function merchantSales(storeId: string): Promise<MerchantSalesSumma
   const allOrderIds = [...linesByOrder.keys()];
   const statusOf = (orderId: string): FulfillmentStatus =>
     (linesByOrder.get(orderId)?.[0]?.fulfillment_status || 'placed') as FulfillmentStatus;
-  const awaitingIds = allOrderIds.filter((orderId) => statusOf(orderId) === 'placed');
+  // Packed goods are also still waiting for a courier, so they stay in this queue.
+  const awaitingIds = allOrderIds.filter((orderId) =>
+    ['placed', 'packed'].includes(statusOf(orderId)),
+  );
   const recentIds = allOrderIds.slice(0, 8);
   // The dashboard filters on this list, so it is capped rather than unbounded.
   const dispatchIds = awaitingIds.slice(0, 50);
@@ -670,7 +684,7 @@ export async function updateOrderFulfillment(
   status: FulfillmentStatus,
   /** Named when the merchant dispatches, so the buyer knows who is carrying it. */
   rider?: { name: string; phone: string },
-): Promise<{ status: FulfillmentStatus; orderStatus: 'placed' | 'in_transit' | 'delivered' }> {
+): Promise<{ status: FulfillmentStatus; orderStatus: OrderStatus }> {
   if (!isSupabaseConfigured()) unavailable();
   if (!MERCHANT_FULFILLMENT_ACTIONS.includes(status)) {
     throw new Error(`An order can only be marked ${MERCHANT_FULFILLMENT_ACTIONS.join(' or ')}`);
@@ -724,6 +738,18 @@ export async function updateOrderFulfillment(
   if (orderError) console.error('[merchant] could not update the order status:', orderError.message);
 
   return { status, orderStatus };
+}
+
+/** Recent orders for the header inbox, newest first and deduplicated across both lists. */
+export async function merchantOrderInbox(storeId: string): Promise<MerchantOrderSummary[]> {
+  const sales = await merchantSales(storeId);
+  const byId = new Map<string, MerchantOrderSummary>();
+  for (const order of [...sales.awaitingDispatch, ...sales.recentOrders]) {
+    byId.set(order.orderId, order);
+  }
+  return [...byId.values()]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    .slice(0, 30);
 }
 
 export async function merchantOverview(ownerId: string): Promise<MerchantOverview> {

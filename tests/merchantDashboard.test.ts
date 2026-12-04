@@ -198,16 +198,24 @@ test('a catalog row filed as Others is placed from its own wording', () => {
 test('the order status follows the stores inside it', () => {
   assert.equal(overallOrderStatus([]), 'placed');
   assert.equal(overallOrderStatus(['placed', 'placed']), 'placed');
+  assert.equal(overallOrderStatus(['packed']), 'packed');
+  assert.equal(overallOrderStatus(['packed', 'packed']), 'packed');
+  // One store still preparing keeps the whole order at placed.
+  assert.equal(overallOrderStatus(['packed', 'placed']), 'placed');
   assert.equal(overallOrderStatus(['placed', 'dispatched']), 'in_transit');
+  assert.equal(overallOrderStatus(['packed', 'dispatched']), 'in_transit');
   assert.equal(overallOrderStatus(['dispatched']), 'in_transit');
   assert.equal(overallOrderStatus(['delivered', 'delivered']), 'delivered');
   // One store still holding the parcel keeps the order open.
   assert.equal(overallOrderStatus(['delivered', 'dispatched']), 'in_transit');
+  assert.equal(overallOrderStatus(['delivered', 'packed']), 'in_transit');
   assert.equal(overallOrderStatus(['delivered', 'placed']), 'in_transit');
+  // A cancelled line no longer holds the parcel back.
+  assert.equal(overallOrderStatus(['delivered', 'cancelled']), 'delivered');
 });
 
-test('a merchant can only move an order forward', () => {
-  assert.deepEqual(MERCHANT_FULFILLMENT_ACTIONS, ['dispatched', 'delivered']);
+test('a merchant can pack, hand over and deliver, but not move backwards', () => {
+  assert.deepEqual(MERCHANT_FULFILLMENT_ACTIONS, ['packed', 'dispatched', 'delivered']);
 });
 
 test('a merchant store view exposes the public id and slug the dashboard links to', () => {

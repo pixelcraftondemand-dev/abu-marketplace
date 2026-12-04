@@ -8,15 +8,15 @@ who may change what, and which parts still need work.
 | Stage | Stored as | Written by | What the buyer sees |
 | --- | --- | --- | --- |
 | Order placed | `orders.order_status = 'placed'`, lines `fulfillment_status = 'placed'` | `POST /api/orders` | Receipt + tracking number `ABU-SL-xxxxx` |
-| Packed | line `placed` → merchant is preparing | merchant (implicit) | "Packed by Merchant" |
-| Dispatched | line `fulfillment_status = 'dispatched'`, order rolls up to `in_transit` | merchant dashboard | "In Transit", rider name/phone once assigned |
+| Packed | line `placed` → `packed` | merchant dashboard | "Packed by Merchant" |
+| Dispatched | line `packed` → `dispatched` with courier name/phone, order rolls up to `in_transit` | merchant dashboard | "In Transit", rider name/phone |
 | Delivered | order `order_status = 'delivered'`, every line `delivered` | merchant, rider or customer | "Delivered" + confirmation source |
 | Cancelled | line `fulfillment_status = 'cancelled'` | merchant | cancelled line, order never reopens |
 
 An order can contain items from several stores, so fulfilment is tracked **per line**
-(`order_items.fulfillment_status`) and the order's status is a roll-up: the order is only
-`in_transit` once every store has dispatched, and only `delivered` once every line is
-delivered.
+(`order_items.fulfillment_status`) and the order's status is a roll-up: `packed` once every
+active line is packed, `in_transit` as soon as any store dispatches, and `delivered` only
+once every line is delivered.
 
 ## Who does what
 
@@ -30,11 +30,13 @@ its storefront and directory card.
 The comments themselves appear in the store page's **Buyer reviews** feed, attached to
 "Verified buyer" rather than a name.
 
-**Merchant** — sees the lines their store sold, marks them dispatched (optionally naming the
-rider and that rider's phone), then either marks them delivered or lets the rider/customer
-confirm. A merchant can never reopen a cancelled order. A newly placed order also emails the
-store's `owner_email` with only that store's lines and its own total, so each merchant packs
-what they actually sold; dispatching or marking the order delivered emails the buyer.
+**Merchant** — sees the lines their store sold, marks them **packed** when the goods are
+ready, then hands them to a courier by naming the rider and that rider's phone; the tracker
+updates to **In Transit** with those details. The merchant can later mark the lines delivered
+or let the rider/customer confirm. A merchant can never reopen a cancelled order. A newly
+placed order emails the store's `owner_email` with only that store's lines and its own
+total, and appears in the storefront's header **Inbox** so the owner can process it without
+hunting through the dashboard. Dispatching or marking the order delivered emails the buyer.
 
 **Dispatch rider** — opens **Rider Run Queue** (footer, or from the tracker) and enters the
 phone number the merchant or admin assigned to their deliveries. That number is their queue:
@@ -49,7 +51,8 @@ replaces the rider on any order, and sees who confirmed every delivery. Admin ac
 
 ## Data
 
-`supabase/migrations/20261204000001_order_items.sql` holds per-store fulfilment.
+`supabase/migrations/20261204000001_order_items.sql` holds per-store fulfilment, and
+`supabase/migrations/20261204120000_order_packed_status.sql` allows the `packed` stage.
 `supabase/migrations/20261204000006_order_delivery.sql` adds the delivery fields to
 `orders`:
 
@@ -75,7 +78,8 @@ in reporting.
 | `POST` | `/api/orders` | signed-in buyer | Price, persist and return a new order |
 | `GET` | `/api/orders` | signed-in buyer | The caller's orders |
 | `GET` | `/api/orders/:trackingNumber` | anyone with the code | Track an order |
-| `PATCH` | `/api/merchant/orders/:orderId/status` | merchant | Dispatch (with rider) or deliver their lines |
+| `PATCH` | `/api/merchant/orders/:orderId/status` | merchant | Pack, hand over (with rider) or deliver their lines |
+| `GET` | `/api/merchant/order-inbox` | merchant | Recent orders for the storefront inbox |
 | `POST` | `/api/orders/:orderId/confirm-delivery` | buyer who owns it | Confirm receipt |
 | `POST` | `/api/orders/:orderId/review` | buyer who owns it | Rate a delivered order (1–5, optional comment) |
 | `GET` | `/api/stores/:idOrSlug/reviews` | anyone | The store's published review feed |

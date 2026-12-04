@@ -46,6 +46,7 @@ import {
   findStoredOrder,
   listBuyerOrders,
   listMerchantProducts,
+  merchantOrderInbox,
   merchantOverview,
   readProductInput,
   readStoreProfileInput,
@@ -680,6 +681,11 @@ function publicOrderView(order: Order) {
     itemCount: order.items?.length || 1,
     paymentStatus: order.paymentStatus,
     paymentMethod: order.paymentMethod,
+    // The courier is part of the handover the buyer is tracking; unlike the delivery
+    // address and the buyer's phone, these details are meant to be seen by the shopper.
+    riderName: order.riderName,
+    riderPhone: order.riderPhone,
+    dispatchedAt: order.dispatchedAt,
   };
 }
 
@@ -1336,6 +1342,20 @@ async function requireLiveStore(
   return { actor, store };
 }
 
+/** Merchant: recent orders for the header inbox, so a new sale is visible while browsing. */
+app.get('/api/merchant/order-inbox', async (req: Request, res: Response) => {
+  try {
+    const live = await requireLiveStore(req, res);
+    if (!live) return;
+    const storeId = live.store!.created_store_id || `store-${live.store!.id.slice(0, 8)}`;
+    const orders = await merchantOrderInbox(storeId);
+    res.json({ success: true, count: orders.length, data: orders });
+  } catch (err) {
+    console.error('[merchant] order inbox failed:', err);
+    res.status(503).json({ success: false, error: 'Could not load your orders just now. Please try again.' });
+  }
+});
+
 /** Everything the merchant dashboard shows on open: store, catalog and sales. */
 app.get('/api/merchant/overview', async (req: Request, res: Response) => {
   try {
@@ -1456,7 +1476,9 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
       message:
         result.status === 'delivered'
           ? 'Order marked as delivered'
-          : 'Order marked as dispatched',
+          : result.status === 'packed'
+            ? 'Order marked as packed'
+            : 'Order handed to the courier',
       data: result,
     });
   } catch (err) {

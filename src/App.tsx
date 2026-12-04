@@ -89,6 +89,8 @@ import {
   readInboxReadIds,
   saveInboxReadIds,
 } from './lib/applicationInbox';
+import { buildOrderInbox } from './lib/orderInbox';
+import { mergeInboxMessages } from './lib/inbox';
 
 import { 
   Category,
@@ -103,7 +105,12 @@ import {
   VisitorIntent
 } from './types';
 import { SIERRA_LEONE_LOCATIONS } from './data/mockData';
-import { api, setClerkTokenProvider, type StoreSubmission } from './services/api';
+import {
+  api,
+  setClerkTokenProvider,
+  type MerchantSaleRow,
+  type StoreSubmission,
+} from './services/api';
 import { 
   PackageSearch,
   Search,
@@ -375,20 +382,26 @@ export default function App() {
 
   // Every application this account has submitted, used for status and the inbox.
   const [myApplications, setMyApplications] = useState<StoreSubmission[]>([]);
+  const [merchantInboxOrders, setMerchantInboxOrders] = useState<MerchantSaleRow[]>([]);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
   const [inboxReadIds, setInboxReadIds] = useState<Record<string, true>>({});
 
   useEffect(() => {
     if (!activeUser) {
       setInboxReadIds({});
+      setMerchantInboxOrders([]);
       return;
     }
     setInboxReadIds(readInboxReadIds(activeUser.id));
   }, [activeUser?.id]);
 
   const inboxMessages = useMemo(
-    () => buildApplicationInbox(myApplications, inboxReadIds),
-    [myApplications, inboxReadIds],
+    () =>
+      mergeInboxMessages([
+        ...buildApplicationInbox(myApplications, inboxReadIds),
+        ...buildOrderInbox(merchantInboxOrders, inboxReadIds),
+      ]),
+    [myApplications, merchantInboxOrders, inboxReadIds],
   );
   const inboxUnreadCount = useMemo(
     () => inboxMessages.filter((message) => message.unread).length,
@@ -420,6 +433,7 @@ export default function App() {
       if (!approved) {
         setUserStore(null);
         setUserStoreNote(null);
+        setMerchantInboxOrders([]);
         try {
           localStorage.removeItem('abu_user_shop');
         } catch {
@@ -434,6 +448,12 @@ export default function App() {
       if (!store) return;
       setUserStore(store);
       setUserStoreNote(approved.review_note ?? null);
+      try {
+        // Live orders feed the header inbox; a failed read keeps the last known list.
+        setMerchantInboxOrders(await api.getMerchantOrderInbox());
+      } catch {
+        // The dashboard still loads orders on its own.
+      }
       try {
         localStorage.setItem('abu_user_shop', JSON.stringify(store));
       } catch {
@@ -2162,6 +2182,15 @@ export default function App() {
           markInboxRead();
           setIsInboxOpen(false);
           handleOpenMerchantHub('applications');
+        }}
+        onOpenOrder={() => {
+          markInboxRead();
+          setIsInboxOpen(false);
+          // A sale notification belongs to the seller workspace even when the owner was
+          // browsing the marketplace as a buyer.
+          if (intent !== 'seller') handleChooseIntent('seller');
+          setMerchantHubTab('dashboard');
+          setIsMerchantHubOpen(true);
         }}
       />
 

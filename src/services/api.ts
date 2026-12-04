@@ -169,7 +169,7 @@ export interface MerchantStoreProfile {
   reviewedAt: string | null;
 }
 
-export type FulfillmentStatus = 'placed' | 'dispatched' | 'delivered' | 'cancelled';
+export type FulfillmentStatus = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
 
 export interface MerchantSaleRow {
   orderId: string;
@@ -616,6 +616,14 @@ export const api = {
   },
 
   /** Merchant: everything the store dashboard shows — store, catalog and sales. */
+  /** Merchant: recent orders for the storefront inbox. */
+  async getMerchantOrderInbox(): Promise<MerchantSaleRow[]> {
+    const res = await authFetch('/api/merchant/order-inbox');
+    if (!res.ok) return throwApiError(res, 'Could not load your orders');
+    const data = await res.json();
+    return data.data as MerchantSaleRow[];
+  },
+
   async getMerchantOverview(): Promise<MerchantOverview> {
     const res = await authFetch('/api/merchant/overview');
     if (!res.ok) return throwApiError(res, 'Could not load your store dashboard');
@@ -715,12 +723,16 @@ export const api = {
   /** Merchant: mark their lines of an order as dispatched or delivered. */
   async updateMerchantOrderStatus(
     orderId: string,
-    status: 'dispatched' | 'delivered',
+    status: 'packed' | 'dispatched' | 'delivered',
+    rider?: { name: string; phone: string },
   ): Promise<{ status: FulfillmentStatus; orderStatus: string }> {
     const res = await authFetch(`/api/merchant/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status }),
+      body: JSON.stringify({
+        status,
+        ...(rider ? { riderName: rider.name, riderPhone: rider.phone } : {}),
+      }),
     });
     if (!res.ok) return throwApiError(res, 'Could not update the order');
     const data = await res.json();

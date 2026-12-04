@@ -1,16 +1,5 @@
 import type { StoreSubmission } from '../services/api';
-
-export interface ApplicationInboxMessage {
-  id: string;
-  applicationId: string;
-  applicationKind: StoreSubmission['kind'];
-  name: string;
-  status: StoreSubmission['status'];
-  title: string;
-  body: string;
-  date: string;
-  unread: boolean;
-}
+import { mergeInboxMessages, type InboxMessage } from './inbox';
 
 const KIND_NOUN: Record<StoreSubmission['kind'], string> = {
   store: 'store',
@@ -51,8 +40,8 @@ export function buildApplicationInbox(
   applications: StoreSubmission[],
   readIds: Record<string, true>,
   limit = 30,
-): ApplicationInboxMessage[] {
-  const messages: ApplicationInboxMessage[] = [];
+): InboxMessage[] {
+  const messages: InboxMessage[] = [];
 
   for (const application of applications) {
     const noun = KIND_NOUN[application.kind] || 'application';
@@ -61,9 +50,9 @@ export function buildApplicationInbox(
       const receivedId = `${application.id}:received:${application.created_at}`;
       messages.push({
         id: receivedId,
+        kind: 'application',
         applicationId: application.id,
         applicationKind: application.kind,
-        name: application.name,
         status: 'pending',
         title: 'Application received',
         body: `We received your ${noun} application for “${application.name}”. Our review team will email you once a decision has been made.`,
@@ -78,9 +67,9 @@ export function buildApplicationInbox(
       const note = application.review_note?.trim();
       messages.push({
         id: decisionId,
+        kind: 'application',
         applicationId: application.id,
         applicationKind: application.kind,
-        name: application.name,
         status: application.status,
         title: approved ? 'Application approved' : 'Application rejected',
         body: approved
@@ -92,7 +81,5 @@ export function buildApplicationInbox(
     }
   }
 
-  return messages
-    .sort((a, b) => b.date.localeCompare(a.date))
-    .slice(0, limit);
+  return mergeInboxMessages(messages, limit);
 }

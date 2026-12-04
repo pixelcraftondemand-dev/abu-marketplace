@@ -54,6 +54,7 @@ const money = (value: number) => `SLE ${Number(value || 0).toLocaleString('en-US
 /** Colour per fulfilment stage, so a parcel's progress reads at a glance. */
 const FULFILMENT_STYLES: Record<string, string> = {
   placed: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200',
+  packed: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950/40 dark:text-violet-200',
   dispatched: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/40 dark:text-sky-200',
   delivered: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200',
   cancelled: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
@@ -62,7 +63,8 @@ const FULFILMENT_STYLES: Record<string, string> = {
 /** Friendly names for the fulfilment codes the API returns. */
 const FULFILMENT_LABELS: Record<string, string> = {
   placed: 'Placed',
-  dispatched: 'Dispatched',
+  packed: 'Packed',
+  dispatched: 'With courier',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
 };
@@ -119,6 +121,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const [orderBusy, setOrderBusy] = useState<string | null>(null);
   const [orderError, setOrderError] = useState('');
   const [orderFilter, setOrderFilter] = useState<'recent' | 'awaiting'>('recent');
+  // Courier details are collected at handover, so the buyer's tracker names the rider.
+  const [handoverFor, setHandoverFor] = useState<string | null>(null);
+  const [riderName, setRiderName] = useState('');
+  const [riderPhone, setRiderPhone] = useState('');
 
   const load = useCallback(async () => {
     setState('loading');
@@ -141,18 +147,47 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
     window.setTimeout(() => setNotice(''), 4000);
   };
 
-  /** Moves one order to its next stage: placed → dispatched → delivered. */
-  const advanceOrder = async (orderId: string, next: 'dispatched' | 'delivered') => {
+  /** Moves one order to its next stage: placed → packed → dispatched → delivered. */
+  const advanceOrder = async (
+    orderId: string,
+    next: 'packed' | 'dispatched' | 'delivered',
+    rider?: { name: string; phone: string },
+  ): Promise<boolean> => {
     setOrderBusy(orderId);
     setOrderError('');
     try {
-      await api.updateMerchantOrderStatus(orderId, next);
+      await api.updateMerchantOrderStatus(orderId, next, rider);
       await load();
-      flash(next === 'delivered' ? 'Order marked as delivered' : 'Order marked as dispatched');
+      flash(
+        next === 'delivered'
+          ? 'Order marked as delivered'
+          : next === 'packed'
+            ? 'Order packed and ready for the courier'
+            : 'Order handed to the courier',
+      );
+      return true;
     } catch (err) {
       setOrderError(describeFailure(err, 'update the order'));
+      return false;
     } finally {
       setOrderBusy(null);
+    }
+  };
+
+  const confirmHandover = async (event: React.FormEvent, orderId: string) => {
+    event.preventDefault();
+    if (!riderName.trim() || !riderPhone.trim()) {
+      setOrderError('Enter the courier name and phone number before handing over.');
+      return;
+    }
+    const handedOver = await advanceOrder(orderId, 'dispatched', {
+      name: riderName.trim(),
+      phone: riderPhone.trim(),
+    });
+    if (handedOver) {
+      setHandoverFor(null);
+      setRiderName('');
+      setRiderPhone('');
     }
   };
 
@@ -417,23 +452,88 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                         <button
                           type="button"
                           disabled={orderBusy === sale.orderId}
-                          onClick={() =>
+                          onClick={() => {
+                            if (sale.status === 'packed') {
+                              setOrderError('');
+                              setRiderName('');
+                              setRiderPhone('');
+                              setHandoverFor(sale.orderId);
+                              return;
+                            }
                             void advanceOrder(
                               sale.orderId,
-                              sale.status === 'placed' ? 'dispatched' : 'delivered',
-                            )
-                          }
+                              sale.status === 'placed' ? 'packed' : 'delivered',
+                            );
+                          }}
                           className="inline-flex h-7 items-center gap-1 rounded border border-[#0B3B60] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          {orderBusy === sale.orderId ? (
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                          ) : sale.status === 'placed' ? (
+                            <Package className="h-3 w-3" aria-hidden="true" />
+                          ) : sale.status === 'packed' ? (
+                            <Truck className="h-3 w-3" aria-hidden="true" />
+                          ) : (
+                            <Check className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          {sale.status === 'placed'
+                            ? 'Mark packed'
+                            : sale.status === 'packed'
+                              ? 'Hand to courier'
+                              : 'Mark delivered'}
+                        </button>
+                      )}
+                    </div>
+
+                    {/* Courier details are captured at the moment of handover, so the
+                        buyer's tracker names the person carrying the parcel. */}
+                    {handoverFor === sale.orderId && (
+                      <form
+                        onSubmit={(event) => void confirmHandover(event, sale.orderId)}
+                        className="mt-1 flex w-full flex-wrap items-end gap-1.5 rounded border border-[#DCE1E5] bg-white p-2 dark:border-slate-700 dark:bg-[#0E1720]"
+                      >
+                        <input
+                          value={riderName}
+                          onChange={(event) => setRiderName(event.target.value)}
+                          maxLength={120}
+                          aria-label="Courier name"
+                          placeholder="Courier name"
+                          className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
+                        />
+                        <input
+                          value={riderPhone}
+                          onChange={(event) => setRiderPhone(event.target.value)}
+                          maxLength={40}
+                          inputMode="tel"
+                          aria-label="Courier phone"
+                          placeholder="Courier phone"
+                          className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
+                        />
+                        <button
+                          type="submit"
+                          disabled={
+                            orderBusy === sale.orderId ||
+                            !riderName.trim() ||
+                            !riderPhone.trim()
+                          }
+                          className="inline-flex h-8 items-center gap-1 rounded bg-[#0B3B60] px-2.5 text-[10px] font-bold text-white hover:bg-[#002541] disabled:opacity-50 dark:bg-[#00875A]"
                         >
                           {orderBusy === sale.orderId ? (
                             <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
                           ) : (
                             <Truck className="h-3 w-3" aria-hidden="true" />
                           )}
-                          {sale.status === 'placed' ? 'Mark dispatched' : 'Mark delivered'}
+                          Confirm handover
                         </button>
-                      )}
-                    </div>
+                        <button
+                          type="button"
+                          onClick={() => setHandoverFor(null)}
+                          className="h-8 rounded px-2 text-[10px] font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          Cancel
+                        </button>
+                      </form>
+                    )}
                   </li>
                 ))}
               </ul>

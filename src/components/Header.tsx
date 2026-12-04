@@ -42,7 +42,7 @@ interface HeaderProps {
   isAdmin?: boolean;
   /** True while Clerk is still initialising, so the sign-up control can show its loading state. */
   isAuthLoading?: boolean;
-  /** Unread application messages, shown on the inbox button. */
+  /** Unread application and order messages, shown on the inbox button. */
   inboxUnreadCount?: number;
   onOpenInbox?: () => void;
 }
