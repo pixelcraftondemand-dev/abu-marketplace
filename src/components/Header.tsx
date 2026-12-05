@@ -16,7 +16,9 @@ import {
 import { LocationNode, Category, UserProfile, ViewMode } from '../types';
 import { AbuLogo } from './AbuLogo';
 import { ThemeToggle } from './ThemeToggle';
+import { NotificationBell } from './NotificationBell';
 import { ThemeMode } from '../lib/theme';
+import type { AppNotification } from '../services/api';
 
 interface HeaderProps {
   currentLocation: LocationNode;
@@ -45,6 +47,15 @@ interface HeaderProps {
   /** Unread application and order messages, shown on the inbox button. */
   inboxUnreadCount?: number;
   onOpenInbox?: () => void;
+  /** Notification center state; the bell only appears when this is supplied. */
+  notifications?: {
+    unreadCount: number;
+    items: AppNotification[];
+    isLoading: boolean;
+    onOpenAll: () => void;
+    onMarkAllRead: () => Promise<void>;
+    onRead: (id: string) => Promise<void>;
+  };
 }
 export const Header: React.FC<HeaderProps> = ({
   currentLocation,
@@ -69,6 +80,7 @@ export const Header: React.FC<HeaderProps> = ({
   isAuthLoading = false,
   inboxUnreadCount = 0,
   onOpenInbox,
+  notifications,
 }) => {
 
   // The catalog filters live as the visitor types, so the search button only has
@@ -233,6 +245,9 @@ export const Header: React.FC<HeaderProps> = ({
                 <span className="hidden text-xs font-bold leading-none sm:inline">Admin</span>
               </button>
             )}
+
+            {/* Notification center: badge and latest updates. */}
+            {currentUser && notifications && <NotificationBell {...notifications} />}
 
             {/* Application inbox: decisions and receipts for this merchant's submissions. */}
             {currentUser && onOpenInbox && (

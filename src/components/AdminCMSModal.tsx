@@ -47,6 +47,7 @@ interface AdminCMSModalProps {
   onResetCatalog: () => void;
   onShowToast: (msg: string) => void;
   onOpenStoreApprovals?: () => void;
+  onOpenDisputes?: () => void;
 }
 
 type CMSTab = 'overview' | 'analytics' | 'products' | 'media' | 'stores' | 'services' | 'orders' | 'backup' | 'diagnostics';
@@ -81,6 +82,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
   onResetCatalog,
   onShowToast,
   onOpenStoreApprovals,
+  onOpenDisputes,
 }) => {
   const [activeTab, setActiveTab] = useState<CMSTab>('overview');
   
@@ -391,6 +393,17 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                 )}
               </button>
             )}
+            {onOpenDisputes && (
+              <button
+                type="button"
+                onClick={onOpenDisputes}
+                className="h-8 px-2.5 rounded-lg hover:bg-white/10 text-amber-300 hover:text-white flex items-center gap-1.5 text-[11px] font-bold transition-colors cursor-pointer"
+                title="Review buyer disputes"
+              >
+                <AlertTriangle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="hidden sm:inline">Disputes</span>
+              </button>
+            )}
             <button
               onClick={onClose}
               className="w-8 h-8 rounded-lg hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center transition-colors cursor-pointer"
@@ -616,6 +629,25 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                 <div className="text-xs font-bold text-slate-900 dark:text-white mt-1">Store approvals</div>
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
                   {approvalsError ? approvalsError : 'Merchant applications waiting for review'}
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={onOpenDisputes}
+                disabled={!onOpenDisputes}
+                className="text-left p-3 rounded-lg bg-[#F8FAFC] dark:bg-[#111D27] border border-[#E7ECF0] dark:border-[#1E2E3D] hover:border-[#0B3B60] dark:hover:border-[#38BDF8] transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-60"
+                aria-label="Open buyer disputes"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <AlertTriangle className="w-4 h-4 text-rose-600" aria-hidden="true" />
+                  <span className="text-[10px] font-bold uppercase tracking-wide text-rose-600 dark:text-rose-300">
+                    Support
+                  </span>
+                </div>
+                <div className="text-xs font-bold text-slate-900 dark:text-white mt-1">Buyer disputes</div>
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                  Reported orders waiting for a decision
                 </div>
               </button>
 

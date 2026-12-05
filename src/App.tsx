@@ -68,9 +68,11 @@ import {
 import { LegalModal } from './components/LegalModal';
 import { MobileBottomBar } from './components/MobileBottomBar';
 import { AdminCMSModal } from './components/AdminCMSModal';
+import { AdminDisputes } from './components/AdminDisputes';
 import { AdminStoreApprovals } from './components/AdminStoreApprovals';
 import { AuthHealthBanner } from './components/AuthHealthBanner';
 import { ApplicationInbox } from './components/ApplicationInbox';
+import { NotificationInbox } from './components/NotificationInbox';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
 import { getProductOptions } from './lib/productOptions';
@@ -78,6 +80,7 @@ import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
 import { useCart } from './hooks/useCart';
 import { useStorefront } from './hooks/useStorefront';
 import { useVisibilityRefresh } from './hooks/useVisibilityRefresh';
+import { useNotifications } from './hooks/useNotifications';
 import { categorizeProduct } from './lib/autoCategory';
 import {
   detectDeliveryLocation,
@@ -324,6 +327,14 @@ export default function App() {
   };
   const handleCloseApprovals = () => setIsApprovalsOpen(false);
 
+  // Buyer disputes are reviewed from the same admin area, one panel at a time.
+  const [isDisputesOpen, setIsDisputesOpen] = useState(false);
+  const handleOpenDisputesFromCMS = () => {
+    handleCloseCMS();
+    setIsDisputesOpen(true);
+  };
+  const handleCloseDisputes = () => setIsDisputesOpen(false);
+
   const handleCloseCMS = () => {
     setIsCMSOpen(false);
     if (typeof window !== 'undefined') {
@@ -407,6 +418,11 @@ export default function App() {
     () => inboxMessages.filter((message) => message.unread).length,
     [inboxMessages],
   );
+
+  // Notification center: the latest rows feed the header dropdown and badge, while the
+  // full inbox pages and filters on its own.
+  const notifications = useNotifications(Boolean(activeUser));
+  const [isNotificationInboxOpen, setIsNotificationInboxOpen] = useState(false);
 
   /** Persists that this merchant has seen everything currently in the inbox. */
   const markInboxRead = useCallback(() => {
@@ -1098,6 +1114,18 @@ export default function App() {
         isAdmin={isAdmin}
         isAuthLoading={!clerkLoaded}
         inboxUnreadCount={inboxUnreadCount}
+        notifications={
+          activeUser
+            ? {
+                unreadCount: notifications.unreadCount,
+                items: notifications.items,
+                isLoading: notifications.isLoading,
+                onOpenAll: () => setIsNotificationInboxOpen(true),
+                onMarkAllRead: notifications.markAllRead,
+                onRead: notifications.markRead,
+              }
+            : undefined
+        }
         onOpenInbox={
           activeUser
             ? () => {
@@ -2168,6 +2196,14 @@ export default function App() {
         onOpenAuth={() => handleOpenAuthModal('signin')}
       />
 
+      {/* Notification center: order, payment, service and system updates. */}
+      <NotificationInbox
+        isOpen={isNotificationInboxOpen}
+        onClose={() => setIsNotificationInboxOpen(false)}
+        onMarkAllRead={notifications.markAllRead}
+        onRead={notifications.markRead}
+      />
+
       {/* Merchant application inbox: receipts and review decisions. */}
       <ApplicationInbox
         isOpen={isInboxOpen}
@@ -2315,6 +2351,7 @@ export default function App() {
         onResetCatalog={handleResetCatalogCMS}
         onShowToast={showToast}
         onOpenStoreApprovals={handleOpenApprovalsFromCMS}
+        onOpenDisputes={handleOpenDisputesFromCMS}
       />
 
       {/* First-visit experience chooser (also the gate for seller-only tools). */}
@@ -2322,6 +2359,13 @@ export default function App() {
         isOpen={isIntentChooserOpen}
         intent={intent}
         onChoose={handleChooseIntent}
+      />
+
+      {/* Buyer dispute queue */}
+      <AdminDisputes
+        isOpen={isDisputesOpen && isAdmin}
+        onClose={handleCloseDisputes}
+        onShowToast={showToast}
       />
 
       {/* Store application review queue */}

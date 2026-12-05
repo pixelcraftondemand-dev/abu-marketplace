@@ -141,6 +141,7 @@ function merchantApiMock() {
     riderPhone: '',
     dispatchedAt: null,
     patches: [],
+    reportReason: null,
   };
   const createdAt = new Date(now - 30 * 60 * 1000).toISOString();
   const sale = () => ({
@@ -154,6 +155,54 @@ function merchantApiMock() {
     createdAt,
   });
   const awaiting = () => (['placed', 'packed'].includes(state.status) ? [sale()] : []);
+  const notificationReads = new Set(['ntf-system']);
+  const notificationRows = () => [
+    {
+      id: 'ntf-order',
+      user_id: 'user_browser_merchant',
+      type: 'order_new',
+      title: 'New order received',
+      body: 'Browser Buyer ordered Browser Test Item.',
+      link: '/order/ord-browser-1',
+      entity_type: 'order',
+      entity_id: 'ord-browser-1',
+      read_at: notificationReads.has('ntf-order') ? new Date(now).toISOString() : null,
+      created_at: new Date(now - 10 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'ntf-payment',
+      user_id: 'user_browser_merchant',
+      type: 'payment_secured',
+      title: 'Payment secured in escrow',
+      body: 'Keep the delivery key safe and share it only with the courier.',
+      link: '/order/ord-browser-1',
+      entity_type: 'order',
+      entity_id: 'ord-browser-1',
+      read_at: notificationReads.has('ntf-payment') ? new Date(now).toISOString() : null,
+      created_at: new Date(now - 20 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'ntf-system',
+      user_id: 'user_browser_merchant',
+      type: 'system',
+      title: 'Delivery key locked',
+      body: 'Too many wrong attempts. Contact support to unlock it.',
+      link: null,
+      entity_type: null,
+      entity_id: null,
+      read_at: notificationReads.has('ntf-system') ? new Date(now).toISOString() : null,
+      created_at: new Date(now - 60 * 60 * 1000).toISOString(),
+    },
+  ];
+  const inNotificationCategory = (type, category) => {
+    if (!category || category === 'all') return true;
+    if (category === 'orders') return type.startsWith('order_') || type === 'payment_secured';
+    if (category === 'services') return type.startsWith('booking_');
+    if (category === 'payments') {
+      return ['payment_secured', 'order_paid_in_escrow', 'order_funds_released', 'booking_funds_released'].includes(type);
+    }
+    return type === 'system';
+  };
   const overview = () => ({
     store: merchantStore,
     products: [],
@@ -216,6 +265,29 @@ function merchantApiMock() {
       if (path === '/api/merchant/order-inbox') {
         return route.fulfill({ json: { success: true, count: 1, data: [sale()] } });
       }
+      if (path === '/api/notifications' && method === 'GET') {
+        const category = url.searchParams.get('category');
+        const limit = Number(url.searchParams.get('limit')) || 50;
+        const offset = Number(url.searchParams.get('offset')) || 0;
+        const rows = notificationRows().filter((row) => inNotificationCategory(row.type, category));
+        return route.fulfill({
+          json: {
+            success: true,
+            data: rows.slice(offset, offset + limit),
+            total: rows.length,
+            unreadCount: notificationRows().filter((row) => !row.read_at).length,
+          },
+        });
+      }
+      if (method === 'PATCH' && path === '/api/notifications/mark-all-read') {
+        for (const row of notificationRows()) notificationReads.add(row.id);
+        return route.fulfill({ json: { success: true, markedCount: 2 } });
+      }
+      const notificationRead = path.match(/^\/api\/notifications\/([^/]+)\/read$/);
+      if (method === 'PATCH' && notificationRead) {
+        notificationReads.add(decodeURIComponent(notificationRead[1]));
+        return route.fulfill({ json: { success: true } });
+      }
       if (path === '/api/merchant/overview') {
         return route.fulfill({ json: { success: true, data: overview() } });
       }
@@ -242,6 +314,41 @@ function merchantApiMock() {
           },
         });
       }
+      if (path === '/api/orders/ord-browser-1/rider-location') {
+        const points = [
+          { latitude: 8.47, longitude: -13.25, accuracy: 12, timestamp: new Date(now - 2 * 60 * 1000).toISOString() },
+          { latitude: 8.475, longitude: -13.245, accuracy: 10, timestamp: new Date(now - 60 * 1000).toISOString() },
+        ];
+        return route.fulfill({
+          json: {
+            success: true,
+            data: {
+              latest: points[1],
+              history: points,
+              riderName: 'Musa Browser Courier',
+              orderStatus: 'in_transit',
+            },
+          },
+        });
+      }
+      if (path === '/api/orders/ord-browser-1/delivery-key') {
+        return route.fulfill({
+          json: {
+            success: true,
+            data: { deliveryKey: 'AB12C', used: false, orderStatus: 'in_transit' },
+          },
+        });
+      }
+      if (method === 'POST' && path === '/api/orders/ord-browser-1/report-problem') {
+        let body = {};
+        try {
+          body = JSON.parse(request.postData() || '{}');
+        } catch {
+          body = {};
+        }
+        state.reportReason = body.reason || '';
+        return route.fulfill({ json: { success: true, message: 'Problem reported successfully' } });
+      }
       if (path === '/api/orders/ABU-BROWSER-0001') {
         return route.fulfill({ json: { success: true, data: trackedOrder() } });
       }
@@ -255,7 +362,7 @@ function merchantApiMock() {
 
 /** A packed run assigned to a rider, so the dashboard's pickup and delivery actions can run. */
 function riderApiMock() {
-  const state = { status: 'packed', deliveredAt: null };
+  const state = { status: 'packed', deliveredAt: null, positions: [], verifiedKey: null, verifiedPhone: null };
   const run = () => ({
     id: 'ord-rider-1',
     trackingNumber: 'ABU-RIDER-0001',
@@ -283,6 +390,27 @@ function riderApiMock() {
       const path = new URL(request.url()).pathname;
       if (path === '/api/rider/orders') {
         return route.fulfill({ json: { success: true, count: 1, data: [run()] } });
+      }
+      if (request.method() === 'POST' && path === '/api/rider/positions') {
+        let body = {};
+        try {
+          body = JSON.parse(request.postData() || '{}');
+        } catch {
+          body = {};
+        }
+        state.positions.push(body);
+        return route.fulfill({ json: { success: true } });
+      }
+      if (request.method() === 'POST' && path === '/api/orders/ord-rider-1/verify-delivery-key') {
+        let body = {};
+        try {
+          body = JSON.parse(request.postData() || '{}');
+        } catch {
+          body = {};
+        }
+        state.verifiedKey = body.key || null;
+        state.verifiedPhone = body.riderPhone || null;
+        return route.fulfill({ json: { success: true, message: 'Delivery confirmed successfully' } });
       }
       if (request.method() === 'POST' && path === '/api/rider/orders/ord-rider-1/pickup') {
         state.status = 'in_transit';
@@ -678,6 +806,8 @@ async function openRider() {
   const context = await browser.newContext({
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
+    permissions: ['geolocation'],
+    geolocation: { latitude: 8.4849, longitude: -13.2344, accuracy: 15 },
   });
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
@@ -701,6 +831,38 @@ async function openRider() {
     await page.getByRole('button', { name: /Mark delivered/i }).waitFor({ state: 'visible' });
     check('rider: pickup moves the run out for delivery', mock.state.status === 'in_transit');
     await page.screenshot({ path: `${OUT}/rider-picked-up.png` });
+
+    // Live location page: the rider starts GPS sharing and the fix reaches the API.
+    await page.getByRole('button', { name: /Share live location for 1 run/i }).click();
+    await page.getByRole('heading', { name: 'Live location' }).waitFor({ state: 'visible' });
+    check('rider live: page names the parcel out for delivery', await visible(page, page.getByText('ABU-RIDER-0001', { exact: false })));
+    await page.getByRole('button', { name: /Start sharing location/i }).click();
+    await page.getByText('Sharing your location').waitFor({ state: 'visible' });
+    await page.waitForFunction(
+      () => document.body.innerText.includes('Sent '),
+      null,
+      { timeout: 20000 },
+    ).catch(() => {});
+    const posted = mock.state.positions.at(-1) || {};
+    check('rider live: a GPS fix is posted for the run', posted.orderId === 'ord-rider-1');
+    check('rider live: the assigned phone authorises the upload', posted.riderPhone === '076123456');
+    check(
+      'rider live: the posted position is the phone fix',
+      typeof posted.latitude === 'number' && typeof posted.longitude === 'number',
+      JSON.stringify({ latitude: posted.latitude, longitude: posted.longitude }),
+    );
+    await page.screenshot({ path: `${OUT}/rider-live-location.png` });
+    await page.getByRole('button', { name: /Stop sharing/i }).click();
+    await page.getByRole('button', { name: /Close live location/i }).click();
+
+    // The buyer reads the 5-character key; the assigned rider enters it here.
+    await page.getByRole('button', { name: /Use delivery key/i }).click();
+    await page.getByLabel('Delivery key for ABU-RIDER-0001').fill('AB12C');
+    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await page.getByText(/Delivery key accepted for ABU-RIDER-0001/i).waitFor({ state: 'visible' });
+    check('rider key: the key screen posts the 5-character key', mock.state.verifiedKey === 'AB12C');
+    check('rider key: the assigned phone authorises the confirmation', mock.state.verifiedPhone === '076123456');
+    await page.screenshot({ path: `${OUT}/rider-delivery-key.png` });
 
     await page.getByRole('button', { name: /Mark delivered/i }).click();
     await page.getByText('Completed (1)', { exact: false }).waitFor({ state: 'visible' });
@@ -784,6 +946,92 @@ async function openMerchant() {
     check('merchant: handover sends the courier phone', handover.riderPhone === '076123456');
     check('merchant: handover moves the order to the courier', mock.state.status === 'dispatched');
     await page.screenshot({ path: `${OUT}/merchant-handover.png` });
+
+    // Notification center: unread badge, latest items, mark-all-read and the inbox filters.
+    // The merchant hub covers the header, so close it first.
+    await page.getByRole('button', { name: /Close merchant hub/i }).click();
+
+    // Buyer tracker: the Leaflet live map and courier marker for an in-transit parcel.
+    await page.getByRole('button', { name: /Track Order Shipment/i }).click();
+    await page.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
+    await page.getByRole('button', { name: 'Track', exact: true }).click();
+    await page.getByText('In Transit · On Schedule', { exact: false }).first().waitFor({ state: 'visible' });
+    await page.locator('.leaflet-container').first().waitFor({ state: 'visible' });
+    await page.locator('.abu-rider-marker').first().waitFor({ state: 'visible' });
+    check('tracking: Leaflet live map renders for an in-transit parcel', true);
+    check('tracking: the courier marker follows the latest fix', true);
+    await page.screenshot({ path: `${OUT}/tracking-live-map.png` });
+
+    // The handover key is revealed to the buyer on request, not fetched up front.
+    await page.getByRole('button', { name: /Show my delivery key/i }).click();
+    const deliveryKey = page.getByLabel('Delivery key', { exact: true });
+    await deliveryKey.waitFor({ state: 'visible' });
+    check('tracking: buyer can reveal the delivery key in the tracker', (await deliveryKey.innerText()).trim() === 'AB12C');
+    await page.screenshot({ path: `${OUT}/tracking-delivery-key.png` });
+
+    // Buyer opens a dispute from the tracker; support reads it in the admin queue.
+    await page.getByRole('button', { name: /Report a problem/i }).click();
+    await page.getByLabel('What went wrong?').fill('The parcel arrived damaged and the rider had already left.');
+    await page.getByRole('button', { name: /Submit report/i }).click();
+    await page.getByText('This order is under dispute', { exact: false }).waitFor({ state: 'visible' });
+    check('tracking: report a problem posts the buyer reason', (mock.state.reportReason || '').includes('damaged'));
+    check('tracking: the order shows as under dispute after reporting', true);
+    await page.screenshot({ path: `${OUT}/tracking-dispute.png` });
+    await page.getByRole('button', { name: /Close order tracker/i }).click();
+
+    const bell = page.getByRole('button', { name: /^Notifications/ }).first();
+    await bell.waitFor({ state: 'visible' });
+    check(
+      'notifications: unread badge counts the account updates',
+      ((await bell.getAttribute('aria-label')) || '').includes('2 unread'),
+    );
+    await bell.click();
+    const bellPanel = page.getByRole('dialog', { name: 'Notifications' });
+    await bellPanel.waitFor({ state: 'visible' });
+    check(
+      'notifications: dropdown shows the latest update',
+      await visible(page, bellPanel.getByText('New order received')),
+    );
+    await bellPanel.getByRole('button', { name: /Mark all read/i }).click();
+    await page.waitForFunction(
+      () =>
+        !document
+          .querySelector('button[aria-label^="Notifications"]')
+          ?.getAttribute('aria-label')
+          ?.includes('unread'),
+      null,
+      { timeout: 20000 },
+    );
+    check('notifications: mark all read clears the header badge', true);
+
+    await bellPanel.getByRole('button', { name: /View all notifications/i }).click();
+    const inboxDialog = page.getByRole('dialog', { name: 'Notifications' });
+    await inboxDialog.waitFor({ state: 'visible' });
+    await inboxDialog.getByRole('tab', { name: 'Orders', exact: true }).click();
+    // Wait for the filtered page itself, not just the row that is already on screen.
+    await inboxDialog.getByText('Showing 2 of 2').waitFor({ state: 'visible' });
+    check(
+      'notifications: the Orders filter keeps order updates and hides system ones',
+      !(await visible(page, inboxDialog.getByText('Delivery key locked'))),
+    );
+    await page.screenshot({ path: `${OUT}/merchant-notifications.png` });
+    await inboxDialog.getByRole('button', { name: /Close notifications/i }).click();
+
+    // The dropdown must stay inside a phone-width viewport too.
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: /^Notifications/ }).first().click();
+    const mobilePanel = page.getByRole('dialog', { name: 'Notifications' });
+    await mobilePanel.waitFor({ state: 'visible' });
+    const panelBox = await mobilePanel.boundingBox();
+    check(
+      'notifications: mobile dropdown fits the viewport',
+      Boolean(panelBox) && panelBox.x >= 0 && panelBox.x + panelBox.width <= 390,
+      panelBox ? `x=${Math.round(panelBox.x)} w=${Math.round(panelBox.width)}` : 'no box',
+    );
+    await page.screenshot({ path: `${OUT}/merchant-notifications-mobile.png` });
+    await page.keyboard.press('Escape');
+    await page.setViewportSize({ width: 1440, height: 1000 });
+
     handedOver = true;
   } catch (err) {
     check('merchant flow completed without throwing', false, err.message);
@@ -824,12 +1072,188 @@ async function openMerchant() {
   }
 }
 
+async function openAdminDisputes() {
+  const rows = [
+    {
+      id: 'dsp-open',
+      order_id: 'ord-admin-1',
+      opened_by: 'user_buyer_1',
+      opened_by_role: 'buyer',
+      reason: 'Damaged parcel on arrival',
+      status: 'open',
+      resolution: null,
+      resolved_by: null,
+      resolved_at: null,
+      created_at: new Date(now - 45 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'dsp-open-2',
+      order_id: 'ord-admin-3',
+      opened_by: 'user_buyer_3',
+      opened_by_role: 'buyer',
+      reason: 'Missing item in parcel',
+      status: 'open',
+      resolution: null,
+      resolved_by: null,
+      resolved_at: null,
+      created_at: new Date(now - 30 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'dsp-open-3',
+      order_id: 'ord-admin-4',
+      opened_by: 'user_buyer_4',
+      opened_by_role: 'buyer',
+      reason: 'Parcel arrived very late',
+      status: 'open',
+      resolution: null,
+      resolved_by: null,
+      resolved_at: null,
+      created_at: new Date(now - 20 * 60 * 1000).toISOString(),
+    },
+    {
+      id: 'dsp-resolved',
+      order_id: 'ord-admin-2',
+      opened_by: 'user_buyer_2',
+      opened_by_role: 'buyer',
+      reason: 'Resolved delivery dispute',
+      status: 'resolved',
+      resolution: 'Refund issued to the buyer.',
+      resolved_by: 'user_admin',
+      resolved_at: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
+      created_at: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
+    },
+  ];
+  const context = await browser.newContext({
+    viewport: { width: 1440, height: 1000 },
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  const actions = [];
+  await page.addInitScript(() => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_admin',
+      fullName: 'Browser Admin',
+      primaryEmailAddress: { emailAddress: 'browser.admin@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  await page.route('**/api/**', (route) => {
+    const url = new URL(route.request().url());
+    const request = route.request();
+    if (url.pathname === '/api/custom-auth/me') {
+      return route.fulfill({
+        json: {
+          success: true,
+          user: {
+            id: 'user_browser_admin',
+            name: 'Browser Admin',
+            email: 'browser.admin@example.test',
+            role: 'admin',
+            image: '/abu-logo.svg',
+            createdAt: new Date(now - 30 * 24 * 60 * 60 * 1000).toISOString(),
+          },
+          isAdmin: true,
+        },
+      });
+    }
+    if (url.pathname === '/api/admin/disputes') {
+      const status = url.searchParams.get('status');
+      return route.fulfill({
+        json: { success: true, data: status ? rows.filter((row) => row.status === status) : rows },
+      });
+    }
+    const disputeAction = url.pathname.match(/^\/api\/admin\/disputes\/([^/]+)$/);
+    if (request.method() === 'PATCH' && disputeAction) {
+      let body = {};
+      try {
+        body = JSON.parse(request.postData() || '{}');
+      } catch {
+        body = {};
+      }
+      const row = rows.find((item) => item.id === decodeURIComponent(disputeAction[1]));
+      if (row) {
+        row.status = body.action === 'resolve' ? 'resolved' : 'dismissed';
+        row.resolution = body.resolution || null;
+        row.resolved_by = 'user_browser_admin';
+        row.resolved_at = new Date(now).toISOString();
+      }
+      actions.push({ id: disputeAction[1], ...body });
+      return route.fulfill({ json: { success: true, message: 'Dispute updated' } });
+    }
+    return route.fulfill({ json: { success: true, count: 0, data: [] } });
+  });
+  page.on('pageerror', (err) => consoleErrors.push(`admin pageerror: ${err.message}`));
+  try {
+    await page.goto(`${BASE}/admin`, { waitUntil: 'domcontentloaded' });
+    const cms = page.getByRole('dialog', { name: 'ABU admin content management system' });
+    await cms.waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Disputes', exact: true }).click();
+    const dialog = page.getByRole('dialog', { name: 'Buyer disputes' });
+    await dialog.waitFor({ state: 'visible' });
+    await dialog.getByText('Damaged parcel on arrival').waitFor({ state: 'visible' });
+    check('admin: buyer disputes are listed for support', true);
+    check(
+      'admin: the open filter hides resolved disputes',
+      !(await visible(page, dialog.getByText('Resolved delivery dispute'))),
+    );
+    await dialog.getByRole('button', { name: 'Resolved', exact: true }).click();
+    await dialog.getByText('Resolved delivery dispute').waitFor({ state: 'visible' });
+    check('admin: the resolved filter shows closed disputes', true);
+
+    // Resolve the first open case: this refunds the buyer from escrow.
+    await dialog.getByRole('button', { name: 'Open', exact: true }).click();
+    await dialog.getByText('Damaged parcel on arrival').waitFor({ state: 'visible' });
+    await dialog.getByRole('button', { name: /Resolve & refund/i }).first().click();
+    await dialog.getByLabel('Resolution note').fill('Refund approved after the buyer sent photos.');
+    await dialog.getByRole('button', { name: /Confirm resolve/i }).click();
+    await dialog.getByText('Dispute resolved and the buyer refunded.').waitFor({ state: 'visible' });
+    check(
+      'admin: resolving posts the action and the resolution note',
+      actions[0]?.action === 'resolve' && (actions[0]?.resolution || '').includes('photos'),
+    );
+
+    // Dismiss the remaining case: this pays the vendor from escrow.
+    await dialog.getByText('Missing item in parcel').waitFor({ state: 'visible' });
+    await dialog
+      .locator('article')
+      .filter({ hasText: 'Missing item in parcel' })
+      .getByRole('button', { name: /Dismiss & release funds/i })
+      .click();
+    await dialog.getByRole('button', { name: /Confirm dismiss/i }).click();
+    await dialog.getByText('Dispute dismissed and the vendor paid.').waitFor({ state: 'visible' });
+    check('admin: dismissing posts the dismiss action', actions[1]?.action === 'dismiss');
+
+    // A case settled outside ABU is closed without moving escrow.
+    await dialog.getByText('Parcel arrived very late').waitFor({ state: 'visible' });
+    await dialog.getByRole('button', { name: /Resolve & refund/i }).click();
+    await dialog.getByLabel(/Payment was already settled outside ABU/i).check();
+    await dialog.getByLabel('Resolution note').fill('Refund was paid in cash at the shop.');
+    await dialog.getByRole('button', { name: /Confirm resolve/i }).click();
+    await dialog.getByText('Dispute closed as settled outside ABU.').waitFor({ state: 'visible' });
+    check(
+      'admin: manual settlement closes without moving escrow',
+      actions[2]?.action === 'resolve' && actions[2]?.settleInEscrow === false,
+    );
+    check('admin: no open disputes remain after all actions', await visible(page, dialog.getByText(/No open disputes right now/i)));
+    await page.screenshot({ path: `${OUT}/admin-disputes.png` });
+  } catch (err) {
+    check('admin disputes flow completed without throwing', false, err.message);
+    await page.screenshot({ path: `${OUT}/admin-disputes-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   await openDesktop();
   await openMobile();
   await openDark();
   await openMerchant();
   await openRider();
+  await openAdminDisputes();
 } finally {
   await browser.close();
   console.log('\n--- console errors ---');

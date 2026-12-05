@@ -34,7 +34,32 @@ import {
   type SubmissionStatus,
 } from './server/storeSubmissions.js';
 import { merchantApplicationsHandler } from './server/merchantApplications.js';
-import { submissionErrorResponse } from './server/submissionErrors.js';
+import {
+  submissionErrorResponse } from './server/submissionErrors.js';
+import {
+  createNotification,
+  listNotifications,
+  markNotificationRead,
+  markAllNotificationsRead,
+  getUnreadNotificationCount,
+  parseNotificationCategory,
+} from './server/notifications.js';
+import {
+  generateDeliveryKey,
+  generateSalt,
+  hashDeliveryKey,
+  verifyDeliveryKey,
+  findDeliveryKeyInText,
+  nextDeliveryKeyAttempt,
+  escrowProvider,
+} from './server/escrow.js';
+import { canTransitionStatus } from './server/orderStatus.js';
+import { planDisputeClose } from './server/disputes.js';
+import {
+  recordRiderPosition,
+  getLatestRiderPosition,
+  getRiderPositionHistory,
+} from './server/riderTracking.js';
 import {
   activeMerchantProducts,
   approvedStoreForOwner,
@@ -966,7 +991,888 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
   }
 });
 
-// 5. Mobile Money USSD Gateway Simulation
+// 5. Notifications API (in-app notification center)
+// List notifications for the signed-in user with pagination and filters
+app.get('/api/notifications', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'notifications-read', 60, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  const userId = authUser.id;
+  const type = typeof req.query.type === 'string' ? req.query.type : undefined;
+  const rawCategory = req.query.category;
+  const category = rawCategory === undefined ? 'all' : parseNotificationCategory(rawCategory);
+  if (category === null) {
+    return res.status(400).json({ success: false, error: 'Unknown notification category' });
+  }
+  const limit = Math.min(Math.max(Number(req.query.limit) || 50, 1), 100);
+  const offset = Math.max(Number(req.query.offset) || 0, 0);
+  
+  const notifications = await listNotifications(userId, { limit, offset, type, category });
+  
+  res.json({
+    success: true,
+    data: notifications.notifications,
+    total: notifications.total,
+    unreadCount: notifications.unreadCount,
+  });
+});
+
+// Get unread count for the user
+app.get('/api/notifications/unread-count', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'notifications-unread', 60, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  
+  const count = await getUnreadNotificationCount(authUser.id);
+  
+  res.json({
+    success: true,
+    unreadCount: count,
+  });
+});
+
+// Mark a single notification as read
+app.patch('/api/notifications/:id/read', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'notifications-read', 60, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  
+  const notificationId = req.params.id;
+  const marked = await markNotificationRead(authUser.id, notificationId);
+  
+  if (!marked) {
+    return res.status(500).json({ success: false, error: 'Could not mark notification as read' });
+  }
+  
+  res.json({ success: true });
+});
+
+// Mark all notifications as read
+app.patch('/api/notifications/mark-all-read', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'notifications-read', 60, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  
+  const markedCount = await markAllNotificationsRead(authUser.id);
+  
+  res.json({ success: true, markedCount });
+});
+
+// 5b. Order status management and delivery key verification
+
+/** True when the actor is the buyer, a vendor selling on the order, or an admin. */
+async function canViewOrder(
+  actor: any,
+  order: { buyer_id?: string | null },
+  orderId: string,
+): Promise<boolean> {
+  if (actor.role === 'admin' || actor.role === 'logistics_agent') return true;
+  if (order.buyer_id && order.buyer_id === actor.id) return true;
+  const { data: items } = await supabaseAdmin
+    .from('order_items')
+    .select('store_id')
+    .eq('order_id', orderId);
+  const storeIds = (items || []).map((item: any) => item.store_id).filter(Boolean);
+  if (storeIds.length === 0) return false;
+  const { data: stores } = await supabaseAdmin
+    .from('store_submissions')
+    .select('id')
+    .in('created_store_id', storeIds)
+    .eq('owner_id', actor.id);
+  return Boolean(stores && stores.length > 0);
+}
+
+// Get order status timeline for buyer
+app.get('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'order-status-read', 60, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  
+  const orderId = req.params.orderId;
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, created_at, updated_at, dispatched_at, delivered_at, delivery_confirmed_by, rider_name, rider_phone, tracking_number, delivery_key_hash, delivery_key_salt')
+    .eq('id', orderId)
+    .maybeSingle();
+  
+  if (error) {
+    return res.status(500).json({ success: false, error: 'Could not load order' });
+  }
+  if (!order) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+  
+  // Authorization: only buyer, vendor (store owner), or admin can view
+  const actor = authUser;
+  const isAdminUser = actor.role === 'admin' || actor.role === 'logistics_agent';
+  const isBuyer = order.buyer_id === actor.id;
+  // For vendor check, we need to see if the order contains items from their store
+  // This is simplified - in production, we'd check store ownership
+  if (!isAdminUser && !isBuyer) {
+    // Check if user is a vendor for this order's store
+    const { data: items } = await supabaseAdmin
+      .from('order_items')
+      .select('store_id')
+      .eq('order_id', orderId);
+    if (items && items.length > 0) {
+      const storeIds = items.map((i: any) => i.store_id).filter(Boolean);
+      if (storeIds.length > 0) {
+        const { data: stores } = await supabaseAdmin
+          .from('store_submissions')
+          .select('id')
+          .in('created_store_id', storeIds)
+          .eq('owner_id', actor.id);
+        if (!stores || stores.length === 0) {
+          return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
+        }
+      } else {
+        return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
+      }
+    } else {
+      return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
+    }
+  }
+  
+  // Get status history
+  const { data: history } = await supabaseAdmin
+    .from('order_status_history')
+    .select('from_status, to_status, actor_role, created_at')
+    .eq('order_id', orderId)
+    .order('created_at', { ascending: true });
+  
+  // Never expose delivery key hash or salt
+  const { delivery_key_hash, delivery_key_salt, ...safeOrder } = order;
+  
+  res.json({
+    success: true,
+    data: {
+      ...safeOrder,
+      statusHistory: history || [],
+    },
+  });
+});
+
+// Live courier position for an order (buyer, vendor or admin only)
+app.get('/api/orders/:orderId/rider-location', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'rider-location-read', 120, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  const orderId = req.params.orderId;
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, rider_name')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) {
+    return res.status(500).json({ success: false, error: 'Could not load the delivery' });
+  }
+  if (!order) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+  if (!(await canViewOrder(authUser, order, orderId))) {
+    return res.status(403).json({ success: false, error: 'Not authorized to follow this delivery' });
+  }
+
+  const [latest, history] = await Promise.all([
+    getLatestRiderPosition(orderId),
+    getRiderPositionHistory(orderId, 50),
+  ]);
+
+  res.json({
+    success: true,
+    data: {
+      latest: latest || null,
+      // Oldest first, so the browser can draw the trail in travel order.
+      history: history.slice().reverse(),
+      riderName: order.rider_name || null,
+      orderStatus: order.order_status,
+    },
+  });
+});
+
+// Update order status (vendor/merchant action)
+app.patch('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'order-status-update', 30, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  
+  const orderId = req.params.orderId;
+  const { status, rider } = req.body;
+  
+  if (!status || typeof status !== 'string') {
+    return res.status(400).json({ success: false, error: 'Status is required' });
+  }
+  
+  // Get current order
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, buyer_email, rider_name, rider_phone')
+    .eq('id', orderId)
+    .maybeSingle();
+  
+  if (error || !order) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+  
+  // Validate transition
+  if (!canTransitionStatus(order.order_status, status)) {
+    return res.status(400).json({ 
+      success: false, 
+      error: `Cannot transition from ${order.order_status} to ${status}`,
+    });
+  }
+  
+  // Authorization check: only vendor/admin can update status
+  const isAdminUser = authUser.role === 'admin' || authUser.role === 'logistics_agent';
+  const isVendor = authUser.role === 'merchant';
+  
+  if (!isAdminUser && !isVendor) {
+    return res.status(403).json({ success: false, error: 'Not authorized to update order status' });
+  }
+  
+  const now = new Date().toISOString();
+  const updateData: Record<string, any> = {
+    order_status: status,
+    updated_at: now,
+  };
+  
+  // Handle rider assignment for handed_to_rider status
+  if (status === 'handed_to_rider' && rider) {
+    updateData.rider_name = rider.name;
+    updateData.rider_phone = rider.phone;
+    if (rider.vehiclePlate) {
+      updateData.rider_vehicle_plate = rider.vehiclePlate;
+    }
+    updateData.dispatched_at = now;
+  }
+  
+  // Generate delivery key and hold funds when payment is secured in escrow
+  if (status === 'paid_in_escrow') {
+    const { generateDeliveryKey, generateSalt, hashDeliveryKey } = await import('./server/escrow.js');
+    const { escrowProvider } = await import('./server/escrow.js');
+    const key = generateDeliveryKey();
+    const salt = generateSalt();
+    const hash = hashDeliveryKey(key, salt);
+    
+    updateData.delivery_key_hash = hash;
+    updateData.delivery_key_salt = salt;
+    updateData.escrow_status = 'held';
+    
+    // Hold funds in escrow
+    const { holdId } = await escrowProvider.hold(orderId, 0, order.buyer_id || 'unknown');
+    updateData.escrow_hold_id = holdId;
+    
+    // Write escrow audit log
+    await supabaseAdmin.from('escrow_audit_log').insert({
+      event_type: 'hold',
+      order_id: orderId,
+      hold_id: holdId,
+      actor_id: authUser.id,
+      actor_role: authUser.role,
+      metadata: { status: 'held' },
+    });
+    
+    // Notify the buyer with the delivery key (only the buyer gets this)
+    if (order.buyer_id) {
+      const { createNotification } = await import('./server/notifications.js');
+      await createNotification(
+        order.buyer_id,
+        'payment_secured',
+        'Payment secured in escrow',
+        `Your payment has been secured. Your delivery key is: ${key}. Keep this safe and share it only with the delivery person.`,
+        { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
+      );
+    }
+  }
+  
+  // Update order status
+  const { error: updateError } = await supabaseAdmin
+    .from('orders')
+    .update(updateData)
+    .eq('id', orderId);
+  
+  if (updateError) {
+    return res.status(500).json({ success: false, error: 'Could not update order status' });
+  }
+  
+  // Log status change
+  await supabaseAdmin.from('order_status_history').insert({
+    order_id: orderId,
+    from_status: order.order_status,
+    to_status: status,
+    actor_id: authUser.id,
+    actor_role: authUser.role,
+  });
+  
+  // Create buyer notification for status change
+  const notificationMessages: Record<string, { title: string; body: string; type: string }> = {
+    confirmed: { title: 'Order confirmed', body: 'Your order has been confirmed by the vendor.', type: 'order_confirmed' },
+    packed: { title: 'Order packed', body: 'Your order has been packed and is ready for dispatch.', type: 'order_packed' },
+    handed_to_rider: { title: 'Handed to rider', body: 'Your order has been handed to the delivery rider.', type: 'order_handed_to_rider' },
+    in_transit: { title: 'Rider on the way', body: 'Your rider is on the way to you.', type: 'order_in_transit' },
+    delivered: { title: 'Delivered', body: 'Your order has been delivered.', type: 'order_delivered' },
+  };
+  
+  const msg = notificationMessages[status];
+  if (msg && order.buyer_id) {
+    await createNotification(
+      order.buyer_id,
+      msg.type as any,
+      msg.title,
+      msg.body,
+      { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
+    );
+  }
+  
+  res.json({ success: true, status });
+});
+
+// The buyer's delivery key. The raw key is deliberately never stored on the order, so it
+// is recovered from the payment notification that was sent with it and checked against
+// the stored hash before being returned.
+app.get('/api/orders/:orderId/delivery-key', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'delivery-key-read', 30, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+
+  const orderId = req.params.orderId;
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, delivery_key_hash, delivery_key_salt, delivery_key_used_at')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) {
+    return res.status(500).json({ success: false, error: 'Could not load the delivery key' });
+  }
+  if (!order) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+  if (!order.buyer_id || order.buyer_id !== authUser.id) {
+    return res.status(403).json({ success: false, error: 'Only the buyer can view this delivery key' });
+  }
+  if (!order.delivery_key_hash || !order.delivery_key_salt) {
+    return res.status(404).json({ success: false, error: 'No delivery key has been generated for this order' });
+  }
+
+  const { data: notifications, error: notificationError } = await supabaseAdmin
+    .from('notifications')
+    .select('body')
+    .eq('user_id', authUser.id)
+    .eq('type', 'payment_secured')
+    .eq('entity_id', orderId)
+    .order('created_at', { ascending: false })
+    .limit(5);
+  if (notificationError) {
+    return res.status(500).json({ success: false, error: 'Could not load the delivery key' });
+  }
+
+  let deliveryKey: string | null = null;
+  for (const notification of notifications || []) {
+    deliveryKey = findDeliveryKeyInText(
+      notification.body || '',
+      order.delivery_key_salt,
+      order.delivery_key_hash,
+    );
+    if (deliveryKey) break;
+  }
+  if (!deliveryKey) {
+    return res.status(404).json({
+      success: false,
+      error: 'The delivery key is no longer available. Contact ABU support.',
+    });
+  }
+
+  res.json({
+    success: true,
+    data: {
+      deliveryKey,
+      used: Boolean(order.delivery_key_used_at),
+      orderStatus: order.order_status,
+    },
+  });
+});
+
+// Verify delivery key and mark order as delivered/completed.
+// The buyer can confirm their own handover, and the assigned rider can enter the key the
+// buyer reads out; both are checked here rather than trusting the client.
+app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'delivery-key-verify', 10, 15 * 60 * 1000)) return;
+  const authUser = await currentActor(req);
+  
+  const orderId = req.params.orderId;
+  const rawKey = req.body?.key;
+  
+  if (!rawKey || typeof rawKey !== 'string') {
+    return res.status(400).json({ success: false, error: 'Delivery key is required' });
+  }
+  const key = rawKey.trim().toUpperCase();
+  if (!/^[A-Z0-9]{5}$/.test(key)) {
+    return res.status(400).json({ success: false, error: 'Enter the 5-character delivery key' });
+  }
+  
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, rider_phone, order_status, delivery_key_hash, delivery_key_salt, delivery_key_attempts, delivery_key_locked_until, delivery_key_used_at, escrow_hold_id, escrow_status')
+    .eq('id', orderId)
+    .maybeSingle();
+  
+  if (error || !order) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+
+  const onlyDigits = (value: unknown) => (typeof value === 'string' ? value.replace(/\D/g, '') : '');
+  const riderPhone = sanitizePhone(req.body?.riderPhone);
+  const isBuyer = Boolean(authUser && order.buyer_id && order.buyer_id === authUser.id);
+  const isRider = Boolean(riderPhone && onlyDigits(riderPhone) === onlyDigits(order.rider_phone));
+  if (!isBuyer && !isRider) {
+    return res.status(authUser || riderPhone ? 403 : 401).json({
+      success: false,
+      error:
+        authUser || riderPhone
+          ? 'This account or phone number cannot confirm that delivery'
+          : 'Sign in or enter the phone number assigned to this delivery',
+    });
+  }
+  const actorId = authUser?.id ?? null;
+  const actorRole = isBuyer ? authUser?.role || 'customer' : 'rider';
+  
+  // Check if key is locked
+  if (order.delivery_key_locked_until) {
+    const lockUntil = new Date(order.delivery_key_locked_until);
+    if (lockUntil > new Date()) {
+      return res.status(423).json({ 
+        success: false, 
+        error: 'Too many wrong keys. Try again in 15 minutes.',
+        lockedUntil: order.delivery_key_locked_until,
+      });
+    }
+  }
+  
+  // Check if key already used
+  if (order.delivery_key_used_at) {
+    return res.status(400).json({ success: false, error: 'This delivery key has already been used' });
+  }
+
+  if (!['in_transit', 'handed_to_rider'].includes(order.order_status)) {
+    return res.status(400).json({
+      success: false,
+      error:
+        order.order_status === 'delivered'
+          ? 'This delivery has already been confirmed'
+          : 'This parcel is not out for delivery yet',
+    });
+  }
+  
+  // Check if key hash exists
+  if (!order.delivery_key_hash || !order.delivery_key_salt) {
+    return res.status(400).json({ success: false, error: 'No delivery key has been generated for this order' });
+  }
+  
+  // Verify the key
+  const isCorrect = verifyDeliveryKey(key, order.delivery_key_salt, order.delivery_key_hash);
+  
+  if (!isCorrect) {
+    const attempt = nextDeliveryKeyAttempt(order.delivery_key_attempts || 0);
+    const updateData: Record<string, any> = {
+      delivery_key_attempts: attempt.attempts,
+    };
+    
+    // Lock after 5 wrong attempts
+    if (attempt.lockedUntil) {
+      updateData.delivery_key_locked_until = attempt.lockedUntil;
+    }
+    
+    await supabaseAdmin
+      .from('orders')
+      .update(updateData)
+      .eq('id', orderId);
+    
+    // Notify buyer and admin on lockout
+    if (attempt.lockedUntil) {
+      if (order.buyer_id) {
+        await createNotification(
+          order.buyer_id,
+          'system',
+          'Delivery key locked',
+          'Delivery key verification has been locked after 5 wrong attempts. Please contact support.',
+          { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
+        );
+      }
+    }
+    
+    return res.status(400).json({ 
+      success: false, 
+      error:
+        attempt.remaining > 0
+          ? `Incorrect delivery key. ${attempt.remaining} attempt${attempt.remaining === 1 ? '' : 's'} left.`
+          : 'Incorrect delivery key. Verification is locked for 15 minutes.',
+      attemptsRemaining: attempt.remaining,
+    });
+  }
+  
+  // Correct key - mark as delivered and completed
+  const now = new Date().toISOString();
+  
+  // Mark key as used
+  await supabaseAdmin
+    .from('orders')
+    .update({
+      delivery_key_used_at: now,
+      order_status: 'delivered',
+      delivered_at: now,
+      delivery_confirmed_by: isBuyer ? 'customer' : 'rider',
+      delivery_confirmed_at: now,
+      updated_at: now,
+    })
+    .eq('id', orderId);
+  
+  // Log status change
+  await supabaseAdmin.from('order_status_history').insert({
+    order_id: orderId,
+    from_status: order.order_status,
+    to_status: 'delivered',
+    actor_id: actorId,
+    actor_role: actorRole,
+  });
+  
+  // Idempotent release: check if already released
+  if (order.escrow_hold_id && order.escrow_status !== 'released') {
+    const { transactionId } = await escrowProvider.release(order.escrow_hold_id, 'vendor');
+    
+    // Update escrow status
+    await supabaseAdmin
+      .from('orders')
+      .update({ escrow_status: 'released' })
+      .eq('id', orderId);
+    
+    // Write audit log
+    await supabaseAdmin.from('escrow_audit_log').insert({
+      event_type: 'release',
+      order_id: orderId,
+      hold_id: order.escrow_hold_id,
+      actor_id: actorId,
+      actor_role: actorRole,
+      metadata: { transactionId },
+    });
+    
+    // Update to completed status
+    await supabaseAdmin
+          .from('orders')
+    .update({ order_status: 'completed', updated_at: now })
+    .eq('id', orderId);
+
+  // Create notifications
+  if (order.buyer_id) {
+    await createNotification(
+      order.buyer_id,
+      'order_funds_released',
+      'Funds released',
+      'Your delivery was confirmed and funds have been released to the vendor.',
+      { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
+    );
+  }
+  }
+
+  res.json({ success: true, message: 'Delivery confirmed successfully' });
+});
+
+// Rider position upload endpoint. Riders are identified by the phone number assigned to
+// the run, matching pickup and handover, so no signed-in session is required on the road.
+app.post('/api/rider/positions', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'rider-position', 120, 60 * 1000)) return;
+  try {
+    await recordRiderPosition({
+      orderId: req.body?.orderId,
+      riderPhone: req.body?.riderPhone,
+      latitude: req.body?.latitude,
+      longitude: req.body?.longitude,
+      accuracy: req.body?.accuracy,
+    });
+    res.json({ success: true });
+  } catch (err) {
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not store rider position',
+    });
+  }
+});
+
+// Report a problem (buyer moves order to disputed)
+app.post('/api/orders/:orderId/report-problem', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'report-problem', 10, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser) {
+    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  }
+  
+  const orderId = req.params.orderId;
+  const { reason } = req.body;
+  
+  if (!reason || typeof reason !== 'string' || reason.trim().length === 0) {
+    return res.status(400).json({ success: false, error: 'Reason is required' });
+  }
+  
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, escrow_hold_id')
+    .eq('id', orderId)
+    .maybeSingle();
+  
+  if (error || !order) {
+    return res.status(404).json({ success: false, error: 'Order not found' });
+  }
+  
+  // Only buyer can report a problem
+  if (order.buyer_id !== authUser.id) {
+    return res.status(403).json({ success: false, error: 'Only the buyer can report a problem' });
+  }
+
+  // One open case per order: a second report while support is already reviewing the
+  // first would duplicate the queue and the audit trail.
+  const { data: openDispute, error: openDisputeError } = await supabaseAdmin
+    .from('disputes')
+    .select('id')
+    .eq('order_id', orderId)
+    .eq('status', 'open')
+    .limit(1)
+    .maybeSingle();
+  if (openDisputeError) {
+    console.error('[disputes] could not check for an open dispute:', openDisputeError.message);
+    return res.status(500).json({ success: false, error: 'Could not open a dispute right now' });
+  }
+  if (openDispute) {
+    return res.status(409).json({
+      success: false,
+      error: 'This order already has an open dispute. ABU support is reviewing it.',
+    });
+  }
+  
+  // Move to disputed status
+  const now = new Date().toISOString();
+  await supabaseAdmin
+    .from('orders')
+    .update({
+      order_status: 'disputed',
+      updated_at: now,
+    })
+    .eq('id', orderId);
+  
+  // Create dispute record
+  await supabaseAdmin.from('disputes').insert({
+    order_id: orderId,
+    opened_by: authUser.id,
+    opened_by_role: authUser.role,
+    reason: reason.trim(),
+  });
+  
+  // Log status change
+  await supabaseAdmin.from('order_status_history').insert({
+    order_id: orderId,
+    from_status: order.order_status,
+    to_status: 'disputed',
+    actor_id: authUser.id,
+    actor_role: authUser.role,
+  });
+  
+  // Write escrow audit log
+  if (order.escrow_hold_id) {
+    await supabaseAdmin.from('escrow_audit_log').insert({
+      event_type: 'dispute',
+      order_id: orderId,
+      hold_id: order.escrow_hold_id,
+      actor_id: authUser.id,
+      actor_role: authUser.role,
+      metadata: { reason: reason.trim() },
+    });
+  }
+  
+  // Create notification for vendor
+  // (vendor notification would be created here if we had vendor user_id mapping)
+  
+  res.json({ success: true, message: 'Problem reported successfully' });
+});
+
+// Admin disputes view
+app.get('/api/admin/disputes', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'admin-disputes', 30, 60 * 1000)) return;
+  const authUser: any = await getSessionUser(req);
+  if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'logistics_agent')) {
+    return res.status(403).json({ success: false, error: 'Admin access required' });
+  }
+  
+  const status = req.query.status as string | undefined;
+  let query = supabaseAdmin
+    .from('disputes')
+    .select('*')
+    .order('created_at', { ascending: false });
+  
+  if (status) {
+    query = query.eq('status', status);
+  }
+  
+  const { data, error } = await query;
+  if (error) {
+    return res.status(500).json({ success: false, error: 'Could not load disputes' });
+  }
+  
+  res.json({ success: true, data: data || [] });
+});
+
+// Admin: close a dispute. Resolving upholds the buyer and refunds the escrow hold;
+// dismissing rejects the report and releases the funds to the vendor.
+app.patch('/api/admin/disputes/:id', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!allowAdmin(actor, res)) return;
+
+  const action = req.body?.action;
+  if (action !== 'resolve' && action !== 'dismiss') {
+    return res.status(400).json({ success: false, error: 'Choose resolve or dismiss' });
+  }
+  const resolution = sanitizeText(req.body?.resolution, 1000);
+  if (action === 'resolve' && resolution.length < 5) {
+    return res.status(400).json({
+      success: false,
+      error: 'Add a short resolution note before refunding the buyer',
+    });
+  }
+
+  const { data: dispute, error: disputeError } = await supabaseAdmin
+    .from('disputes')
+    .select('*')
+    .eq('id', req.params.id)
+    .maybeSingle();
+  if (disputeError) {
+    return res.status(500).json({ success: false, error: 'Could not load the dispute' });
+  }
+  if (!dispute) {
+    return res.status(404).json({ success: false, error: 'Dispute not found' });
+  }
+  if (dispute.status !== 'open') {
+    return res.status(409).json({ success: false, error: 'This dispute is already closed' });
+  }
+
+  const { data: order, error: orderError } = await supabaseAdmin
+    .from('orders')
+    .select('id, buyer_id, order_status, escrow_hold_id, escrow_status, total_sle, refunded_amount')
+    .eq('id', dispute.order_id)
+    .maybeSingle();
+  if (orderError || !order) {
+    return res.status(404).json({ success: false, error: 'The disputed order no longer exists' });
+  }
+  // `settleInEscrow: false` closes a case whose money was already handled outside ABU.
+  const settleInEscrow = req.body?.settleInEscrow !== false;
+  let plan;
+  try {
+    plan = planDisputeClose(action, order, settleInEscrow ? 'escrow' : 'manual');
+  } catch (err) {
+    return res.status(409).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'This dispute cannot be closed that way',
+    });
+  }
+
+  // A blank amount means a full refund of whatever is still held.
+  const requestedRefund = sanitizeNumber(req.body?.refundAmount, 0);
+  const orderTotal = Number(order.total_sle) || 0;
+  const alreadyRefunded = Number(order.refunded_amount) || 0;
+  let refundAmount: number | null = null;
+  if (action === 'resolve' && plan.moneyMovement === 'refund') {
+    const remaining = orderTotal > 0 ? Math.max(0, orderTotal - alreadyRefunded) : 0;
+    if (requestedRefund > 0) {
+      if (remaining > 0 && requestedRefund > remaining) {
+        return res.status(400).json({
+          success: false,
+          error: `The refund cannot exceed the remaining SLE ${Math.round(remaining)}`,
+        });
+      }
+      refundAmount = requestedRefund;
+    } else if (remaining > 0) {
+      refundAmount = remaining;
+    }
+  }
+
+  try {
+    // Move the money first: if the provider fails, the dispute stays open so the admin
+    // can retry instead of the order looking settled without a payout.
+    if (plan.moneyMovement && order.escrow_hold_id) {
+      if (plan.moneyMovement === 'refund') {
+        await escrowProvider.refund(
+          order.escrow_hold_id,
+          resolution || 'Dispute resolved by ABU support',
+          refundAmount ?? undefined,
+        );
+      } else {
+        await escrowProvider.release(order.escrow_hold_id, 'vendor');
+      }
+    }
+
+    const notificationTitle = action === 'resolve' ? 'Dispute resolved' : 'Dispute closed';
+    const notificationBody =
+      action === 'resolve'
+        ? `ABU support resolved your dispute for order ${order.id}.${resolution ? ` ${resolution}` : ''}`
+        : `ABU support reviewed your report for order ${order.id} and closed it.${resolution ? ` ${resolution}` : ''}`;
+
+    // One function call commits the dispute, order, history, audit entry and buyer notice
+    // together; a failed notice cannot leave the case closed without it.
+    const { error: closeError } = await supabaseAdmin.rpc('close_dispute', {
+      p_dispute_id: dispute.id,
+      p_dispute_status: action === 'resolve' ? 'resolved' : 'dismissed',
+      p_order_status: plan.nextOrderStatus,
+      p_escrow_status: plan.nextEscrowStatus,
+      p_resolution: resolution,
+      p_actor_id: actor?.id || null,
+      p_actor_role: actor?.role || 'admin',
+      p_escrow_event: plan.moneyMovement,
+      p_hold_id: order.escrow_hold_id,
+      p_notification_title: notificationTitle,
+      p_notification_body: notificationBody,
+      p_refund_amount: refundAmount,
+    });
+    if (closeError) {
+      console.error('[disputes] close_dispute failed:', closeError.message);
+      const alreadyClosed = closeError.message.includes('DISPUTE_ALREADY_CLOSED');
+      return res.status(alreadyClosed ? 409 : 500).json({
+        success: false,
+        error: alreadyClosed
+          ? 'This dispute is already closed'
+          : 'Could not close the dispute',
+      });
+    }
+
+    res.json({
+      success: true,
+      message: settleInEscrow
+        ? action === 'resolve'
+          ? 'Dispute resolved and buyer refunded'
+          : 'Dispute dismissed and vendor paid'
+        : 'Dispute closed as settled outside ABU',
+    });
+  } catch (err) {
+    console.error('[disputes] could not close dispute:', err instanceof Error ? err.message : err);
+    res.status(500).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not close the dispute',
+    });
+  }
+});
+
+// 6. Mobile Money USSD Gateway Simulation
 app.post('/api/payments/ussd-push', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'ussd', 5, 10 * 60 * 1000)) return;
   const phone = sanitizePhone(req.body?.phone);

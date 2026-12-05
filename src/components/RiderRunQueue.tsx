@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, MapPin, PackageCheck, Phone, RefreshCw, Truck, X } from 'lucide-react';
+import { CheckCircle2, Clock, KeyRound, MapPin, PackageCheck, Phone, Radio, RefreshCw, Truck, X } from 'lucide-react';
 import { api, type RiderRun } from '../services/api';
+import { RiderLiveLocation } from './RiderLiveLocation';
 
 interface RiderRunQueueProps {
   isOpen: boolean;
@@ -52,6 +53,10 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
   const [error, setError] = useState('');
   const [confirmingId, setConfirmingId] = useState<string | null>(null);
   const [pickingUpId, setPickingUpId] = useState<string | null>(null);
+  const [isLiveLocationOpen, setIsLiveLocationOpen] = useState(false);
+  const [keyRunId, setKeyRunId] = useState<string | null>(null);
+  const [deliveryKey, setDeliveryKey] = useState('');
+  const [verifyingKeyId, setVerifyingKeyId] = useState<string | null>(null);
 
   const load = async (value: string) => {
     setError('');
@@ -116,6 +121,29 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
       setError(err instanceof Error ? err.message : 'Could not confirm the delivery');
     } finally {
       setConfirmingId(null);
+    }
+  };
+
+  /** The buyer reads out the 5-character key; matching it releases the escrow. */
+  const handleVerifyKey = async (event: React.FormEvent, run: RiderRun) => {
+    event.preventDefault();
+    const code = deliveryKey.trim().toUpperCase();
+    if (code.length !== 5) {
+      setError('Enter the 5-character delivery key the buyer shows you');
+      return;
+    }
+    setVerifyingKeyId(run.id);
+    setError('');
+    try {
+      await api.verifyDeliveryKey(run.id, code, phone.trim());
+      setKeyRunId(null);
+      setDeliveryKey('');
+      await load(phone);
+      onShowToast?.(`Delivery key accepted for ${run.trackingNumber}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not verify the delivery key');
+    } finally {
+      setVerifyingKeyId(null);
     }
   };
 
@@ -213,15 +241,62 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
                 </button>
               )}
               {run.orderStatus === 'in_transit' && (
-                <button
-                  type="button"
-                  onClick={() => void handleConfirm(run)}
-                  disabled={confirmingId === run.id}
-                  className="flex items-center gap-1.5 rounded bg-[#00875A] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] disabled:opacity-50 cursor-pointer"
-                >
-                  <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                  {confirmingId === run.id ? 'Confirming…' : 'Mark delivered'}
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => void handleConfirm(run)}
+                    disabled={confirmingId === run.id}
+                    className="flex items-center gap-1.5 rounded bg-[#00875A] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] disabled:opacity-50 cursor-pointer"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
+                    {confirmingId === run.id ? 'Confirming…' : 'Mark delivered'}
+                  </button>
+                  {keyRunId === run.id ? (
+                    <form onSubmit={(event) => void handleVerifyKey(event, run)} className="flex items-center gap-1">
+                      <input
+                        value={deliveryKey}
+                        onChange={(event) => setDeliveryKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))}
+                        inputMode="text"
+                        autoComplete="off"
+                        maxLength={5}
+                        aria-label={`Delivery key for ${run.trackingNumber}`}
+                        placeholder="5-char key"
+                        className="h-8 w-24 rounded border border-[#DCE1E5] bg-white px-2 font-mono text-[11px] font-bold tracking-widest text-[#1A242D] focus:border-[#0B3B60] focus:outline-none dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
+                      />
+                      <button
+                        type="submit"
+                        disabled={verifyingKeyId === run.id || deliveryKey.length !== 5}
+                        className="h-8 rounded bg-[#0B3B60] px-2 text-[10px] font-bold text-white hover:bg-[#002541] disabled:opacity-50"
+                      >
+                        {verifyingKeyId === run.id ? 'Checking…' : 'Confirm'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setKeyRunId(null);
+                          setDeliveryKey('');
+                        }}
+                        aria-label="Cancel delivery key entry"
+                        className="grid h-8 w-8 place-items-center rounded text-[#5A6872] hover:bg-black/5 dark:text-slate-400 dark:hover:bg-white/10"
+                      >
+                        <X className="h-3.5 w-3.5" aria-hidden="true" />
+                      </button>
+                    </form>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setKeyRunId(run.id);
+                        setDeliveryKey('');
+                        setError('');
+                      }}
+                      className="flex items-center gap-1.5 rounded border border-[#DCE1E5] px-3 py-1.5 text-[11px] font-bold text-[#0B3B60] transition-colors hover:bg-black/5 dark:border-[#1E2E3D] dark:text-[#38BDF8] dark:hover:bg-white/10"
+                    >
+                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
+                      Use delivery key
+                    </button>
+                  )}
+                </>
               )}
               {run.orderStatus === 'placed' && (
                 <span className="text-[10px] font-semibold text-[#8a4b00] dark:text-amber-300">
@@ -311,6 +386,16 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
               </div>
             </div>
           )}
+          {outForDelivery > 0 && (
+            <button
+              type="button"
+              onClick={() => setIsLiveLocationOpen(true)}
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded border border-[#00875A]/40 bg-[#F0FBF6] px-3 py-2 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#e2f7ee] dark:border-[#8df7c1]/30 dark:bg-[#06301f] dark:text-[#8df7c1] dark:hover:bg-[#083a26]"
+            >
+              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
+              Share live location for {outForDelivery} run{outForDelivery === 1 ? '' : 's'}
+            </button>
+          )}
         </div>
 
         <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
@@ -362,6 +447,14 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
           </button>
         </div>
       </div>
+
+      <RiderLiveLocation
+        isOpen={isLiveLocationOpen}
+        onClose={() => setIsLiveLocationOpen(false)}
+        phone={phone.trim()}
+        runs={runs}
+        onShowToast={onShowToast}
+      />
     </div>
   );
 };

@@ -240,6 +240,39 @@ export interface RiderRun {
   quantity: number;
 }
 
+/** One GPS fix from a rider's phone. */
+export interface RiderPositionPoint {
+  latitude: number;
+  longitude: number;
+  accuracy: number | null;
+  timestamp: string;
+}
+
+/** The latest courier position plus the trail and rider details for an order. */
+export interface RiderLocationSnapshot {
+  latest: RiderPositionPoint | null;
+  /** Oldest first. */
+  history: RiderPositionPoint[];
+  riderName: string | null;
+  orderStatus: string;
+}
+
+/** A buyer complaint opened against an order, reviewed by ABU support. */
+export type DisputeStatus = 'open' | 'resolved' | 'dismissed';
+
+export interface DisputeRow {
+  id: string;
+  order_id: string;
+  opened_by: string;
+  opened_by_role: string;
+  reason: string;
+  status: DisputeStatus;
+  resolution: string | null;
+  resolved_by: string | null;
+  resolved_at: string | null;
+  created_at: string;
+}
+
 /** One published buyer review: stars, comment and date, never the buyer's identity. */
 export interface StoreReview {
   rating: number;
@@ -262,12 +295,78 @@ export interface AiProEntitlement {
   activeUntil: string | null;
 }
 
+/** Inbox tabs, matching the server's notification categories. */
+export type NotificationCategory = 'all' | 'orders' | 'services' | 'payments' | 'system';
+
+/** One row from the signed-in user's notification inbox. */
+export interface AppNotification {
+  id: string;
+  user_id: string;
+  type: string;
+  title: string;
+  body: string;
+  link: string | null;
+  entity_type: string | null;
+  entity_id: string | null;
+  read_at: string | null;
+  created_at: string;
+}
+
+export interface NotificationPage {
+  notifications: AppNotification[];
+  total: number;
+  unreadCount: number;
+}
+
 export const api = {
   async getCurrentUser() {
     const res = await authFetch('/api/custom-auth/me');
     if (!res.ok) return throwApiError(res, 'Could not load your account');
     const data = await res.json();
     return { user: data.user, isAdmin: data.isAdmin === true };
+  },
+
+  /** The signed-in user's notifications, newest first. */
+  async getNotifications(params?: {
+    category?: NotificationCategory;
+    limit?: number;
+    offset?: number;
+  }): Promise<NotificationPage> {
+    const query = new URLSearchParams();
+    if (params?.category && params.category !== 'all') query.set('category', params.category);
+    if (params?.limit) query.set('limit', String(params.limit));
+    if (params?.offset) query.set('offset', String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : '';
+    const res = await authFetch(`/api/notifications${suffix}`);
+    if (!res.ok) return throwApiError(res, 'Could not load your notifications');
+    const data = await res.json();
+    return {
+      notifications: (data.data || []) as AppNotification[],
+      total: Number(data.total) || 0,
+      unreadCount: Number(data.unreadCount) || 0,
+    };
+  },
+
+  async getUnreadNotificationCount(): Promise<number> {
+    const res = await authFetch('/api/notifications/unread-count');
+    if (!res.ok) return throwApiError(res, 'Could not load your notifications');
+    const data = await res.json();
+    return Number(data.unreadCount) || 0;
+  },
+
+  async markNotificationRead(id: string): Promise<void> {
+    const res = await authFetch(`/api/notifications/${encodeURIComponent(id)}/read`, {
+      method: 'PATCH',
+    });
+    if (!res.ok) await throwApiError(res, 'Could not mark the notification as read');
+  },
+
+  /** Marks every unread notification as read and returns how many changed. */
+  async markAllNotificationsRead(): Promise<number> {
+    const res = await authFetch('/api/notifications/mark-all-read', { method: 'PATCH' });
+    if (!res.ok) return throwApiError(res, 'Could not mark your notifications as read');
+    const data = await res.json();
+    return Number(data.markedCount) || 0;
   },
 
   // 1. Fetch products
@@ -425,6 +524,67 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not confirm the handover');
   },
 
+  /** Buyer: reveal the delivery key that was sent with the payment notification. */
+  async getBuyerDeliveryKey(
+    orderId: string,
+  ): Promise<{ deliveryKey: string; used: boolean; orderStatus: string }> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/delivery-key`);
+    if (!res.ok) await throwApiError(res, 'Could not load your delivery key');
+    const data = await res.json();
+    return data.data;
+  },
+
+  /**
+   * Confirms a handover with the buyer's 5-character key. The assigned rider sends their
+   * dispatch phone, so this works without a signed-in session on the road.
+   */
+  async verifyDeliveryKey(orderId: string, key: string, riderPhone?: string): Promise<{ message: string }> {
+    // A signed-in buyer sends their session; a rider on the road authenticates with the
+    // phone number assigned to the delivery instead.
+    const optionalHeaders = await optionalAuthHeaders();
+    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/verify-delivery-key`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...optionalHeaders },
+      body: JSON.stringify({ key, riderPhone }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not confirm the delivery key');
+    return res.json();
+  },
+
+  /** Buyer: open a dispute on an order that went wrong. */
+  async reportOrderProblem(orderId: string, reason: string): Promise<void> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/report-problem`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not report the problem');
+  },
+
+  /** Admin: close a dispute, refunding the buyer or releasing funds to the vendor. */
+  async closeAdminDispute(
+    disputeId: string,
+    action: 'resolve' | 'dismiss',
+    resolution = '',
+    settleInEscrow = true,
+  ): Promise<void> {
+    const res = await authFetch(`/api/admin/disputes/${encodeURIComponent(disputeId)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action, resolution, settleInEscrow }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not close the dispute');
+  },
+
+  /** Admin: every buyer dispute, newest first, optionally filtered by status. */
+  async getAdminDisputes(status?: DisputeStatus): Promise<DisputeRow[]> {
+    const suffix = status ? `?status=${encodeURIComponent(status)}` : '';
+    const res = await authFetch(`/api/admin/disputes${suffix}`);
+    if (!res.ok) await throwApiError(res, 'Could not load disputes');
+    const data = await res.json();
+    return (data.data || []) as DisputeRow[];
+  },
+
   /** Buyer: rate a delivered order. The average is what the selling store shows. */
   async rateOrder(orderId: string, rating: number, comment = ''): Promise<void> {
     const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/review`, {
@@ -441,6 +601,34 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not load your runs');
     const data = await res.json();
     return (data.data || []) as RiderRun[];
+  },
+
+  /**
+   * Upload the rider's GPS position for one run. The assigned phone number authorises the
+   * write, so this works on the road without a signed-in session. It throws so the rider
+   * page can keep the fix and retry on a weak connection.
+   */
+  async uploadRiderPosition(
+    orderId: string,
+    riderPhone: string,
+    latitude: number,
+    longitude: number,
+    accuracy?: number,
+  ): Promise<void> {
+    const res = await fetch('/api/rider/positions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderId, riderPhone, latitude, longitude, accuracy }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not upload rider position');
+  },
+
+  /** Buyer, vendor or admin: the courier's latest position and recent trail. */
+  async getRiderLocation(orderId: string): Promise<RiderLocationSnapshot> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/rider-location`);
+    if (!res.ok) await throwApiError(res, 'Could not load the courier map');
+    const data = await res.json();
+    return data.data as RiderLocationSnapshot;
   },
 
   async getOrder(trackingNumber: string): Promise<Order | null> {
@@ -733,7 +921,7 @@ export const api = {
   /** Merchant: mark their lines of an order as dispatched or delivered. */
   async updateMerchantOrderStatus(
     orderId: string,
-    status: 'packed' | 'dispatched' | 'delivered',
+    status: 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled',
     rider?: { name: string; phone: string },
   ): Promise<{ status: FulfillmentStatus; orderStatus: string }> {
     const res = await authFetch(`/api/merchant/orders/${encodeURIComponent(orderId)}/status`, {

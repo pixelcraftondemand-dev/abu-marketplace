@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { 
   X, 
   Wrench, 
@@ -30,13 +30,42 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   currentUser,
   onOpenAuth,
 }) => {
-  const [customerName, setCustomerName] = useState('Samuel Turay');
-  const [rawPhone, setRawPhone] = useState('076 554 321');
-  const [location, setLocation] = useState('Lumley Road, near St. Mary Supermarket');
-  const [preferredTime, setPreferredTime] = useState('Today (Within 2–3 hours)');
-  const [issueDescription, setIssueDescription] = useState('Inverter shuts down when freezer starts; needs battery check.');
+  // Start completely empty. Only prefill from the logged-in user's own profile data.
+  const [customerName, setCustomerName] = useState('');
+  const [rawPhone, setRawPhone] = useState('');
+  const [location, setLocation] = useState('');
+  const [preferredTime, setPreferredTime] = useState('');
+  const [issueDescription, setIssueDescription] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<MobileMoneyProvider>('cash');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // Reset form state when the modal opens and when it closes.
+  // Only prefill from the user's own profile (name, phone, email), never from
+  // the technician or another user's data.
+  const resetForm = useCallback(() => {
+    setCustomerName(currentUser?.name || '');
+    setRawPhone(currentUser?.phoneNumber || currentUser?.whatsappNumber || '');
+    setLocation('');
+    setPreferredTime('');
+    setIssueDescription('');
+    setPaymentMethod('cash');
+    setIsSubmitting(false);
+  }, [currentUser]);
+
+  useEffect(() => {
+    if (service) {
+      resetForm();
+    } else {
+      // Reset when modal closes
+      setCustomerName('');
+      setRawPhone('');
+      setLocation('');
+      setPreferredTime('');
+      setIssueDescription('');
+      setPaymentMethod('cash');
+      setIsSubmitting(false);
+    }
+  }, [service, resetForm]);
 
   if (!service) return null;
 
@@ -177,6 +206,8 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               required
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
+              placeholder="Enter your full name"
+              autoComplete="name"
               className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
@@ -205,6 +236,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 value={rawPhone}
                 onChange={(e) => setRawPhone(e.target.value)}
                 placeholder="076 123 456 or 088 123 456"
+                autoComplete="tel"
                 className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-r text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               />
             </div>
@@ -220,6 +252,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               value={location}
               onChange={(e) => setLocation(e.target.value)}
               placeholder="e.g. 15 Main Motor Road, Congo Cross near Shell"
+              autoComplete="street-address"
               className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
@@ -232,8 +265,10 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               <select
                 value={preferredTime}
                 onChange={(e) => setPreferredTime(e.target.value)}
+                autoComplete="off"
                 className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               >
+                <option value="">Select a time window</option>
                 <option value="Today (Within 2–3 hours)">Immediate (2–3 hours)</option>
                 <option value="Today Afternoon (2:00 PM – 5:00 PM)">Today Afternoon</option>
                 <option value="Tomorrow Morning (9:00 AM – 12:00 PM)">Tomorrow Morning</option>
@@ -248,6 +283,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               <select
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as MobileMoneyProvider)}
+                autoComplete="off"
                 className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               >
                 <option value="cash">Cash on Arrival (Inspect & Pay on site)</option>
@@ -267,6 +303,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               value={issueDescription}
               onChange={(e) => setIssueDescription(e.target.value)}
               placeholder="e.g. AC blowing warm air, need 5kVA inverter wiring, water pump leaking..."
+              autoComplete="off"
               className="w-full p-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
@@ -295,4 +332,4 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
       </div>
     </div>
   );
-};
+};

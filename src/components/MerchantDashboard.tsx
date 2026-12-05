@@ -120,7 +120,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const [notice, setNotice] = useState('');
   const [orderBusy, setOrderBusy] = useState<string | null>(null);
   const [orderError, setOrderError] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'recent' | 'awaiting'>('recent');
+  const [orderFilter, setOrderFilter] = useState<'recent' | 'awaiting' | 'placed'>('recent');
   // Courier details are collected at handover, so the buyer's tracker names the rider.
   const [handoverFor, setHandoverFor] = useState<string | null>(null);
   const [riderName, setRiderName] = useState('');
@@ -150,7 +150,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   /** Moves one order to its next stage: placed → packed → dispatched → delivered. */
   const advanceOrder = async (
     orderId: string,
-    next: 'packed' | 'dispatched' | 'delivered',
+    next: 'placed' | 'packed' | 'dispatched' | 'delivered',
     rider?: { name: string; phone: string },
   ): Promise<boolean> => {
     setOrderBusy(orderId);
@@ -163,7 +163,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           ? 'Order marked as delivered'
           : next === 'packed'
             ? 'Order packed and ready for the courier'
-            : 'Order handed to the courier',
+            : next === 'dispatched'
+              ? 'Order handed to the courier'
+              : 'Order status updated',
       );
       return true;
     } catch (err) {

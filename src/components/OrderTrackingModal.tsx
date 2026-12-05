@@ -8,11 +8,15 @@ import {
   ShieldCheck,
   Truck,
   MapPin,
-  Star
+  Star,
+  KeyRound,
+  Eye,
+  EyeOff
 } from 'lucide-react';
 import { Order, UserProfile } from '../types';
-import { api } from '../services/api';
+import { api, type RiderLocationSnapshot } from '../services/api';
 import { SITE_CONTACT } from '../lib/contact';
+import { LiveTrackingMap } from './LiveTrackingMap';
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -31,6 +35,14 @@ const STAGES: Array<{ status: Order['orderStatus']; title: string }> = [
   { status: 'in_transit', title: 'In Transit via Courier' },
   { status: 'delivered', title: 'Delivered' },
 ];
+
+/** When the rider's last GPS fix was sent, in the buyer's local time. */
+function formatFixTime(iso: string): string {
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime())
+    ? ''
+    : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+}
 
 const STATUS_LABELS: Record<Order['orderStatus'], string> = {
   placed: 'Order placed',
@@ -62,6 +74,17 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   const [isRating, setIsRating] = useState(false);
   const [ratingError, setRatingError] = useState('');
   const [ratingMessage, setRatingMessage] = useState('');
+  const [riderTrack, setRiderTrack] = useState<RiderLocationSnapshot | null>(null);
+  const [liveTrackingError, setLiveTrackingError] = useState('');
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [reportReason, setReportReason] = useState('');
+  const [isReporting, setIsReporting] = useState(false);
+  const [reportError, setReportError] = useState('');
+  const [reportDone, setReportDone] = useState(false);
+  const [buyerKey, setBuyerKey] = useState<string | null>(null);
+  const [isKeyVisible, setIsKeyVisible] = useState(false);
+  const [isKeyLoading, setIsKeyLoading] = useState(false);
+  const [keyError, setKeyError] = useState('');
 
   // A different order starts with an empty rating form; the saved rating lives on the
   // store, not in this dialog.
@@ -70,7 +93,44 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     setRatingComment('');
     setRatingError('');
     setRatingMessage('');
+    setIsReportOpen(false);
+    setReportReason('');
+    setReportError('');
+    setReportDone(false);
+    setBuyerKey(null);
+    setIsKeyVisible(false);
+    setKeyError('');
   }, [selectedOrder?.id]);
+
+  // A different order starts with no courier on the map.
+  useEffect(() => {
+    setRiderTrack(null);
+    setLiveTrackingError('');
+  }, [selectedOrder?.id]);
+
+  // Follow the courier while the parcel is on the road. The last known position stays on
+  // screen once it is delivered, so the buyer can still see where it was handed over.
+  useEffect(() => {
+    if (!currentUser || !selectedOrder?.id || selectedOrder.orderStatus !== 'in_transit') return;
+    let cancelled = false;
+    const load = async () => {
+      try {
+        const snapshot = await api.getRiderLocation(selectedOrder.id);
+        if (cancelled) return;
+        setRiderTrack(snapshot);
+        setLiveTrackingError('');
+      } catch (err) {
+        if (cancelled) return;
+        setLiveTrackingError(err instanceof Error ? err.message : 'Could not load the courier map');
+      }
+    };
+    void load();
+    const timer = window.setInterval(() => void load(), 15_000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [currentUser, selectedOrder?.id, selectedOrder?.orderStatus]);
 
   /** Re-reads the open order so the tracker shows the status that was just written. */
   const refreshSelectedOrder = async (trackingNumber: string) => {
@@ -105,6 +165,49 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
       setConfirmError(error instanceof Error ? error.message : 'Could not confirm the handover');
     } finally {
       setIsConfirming(false);
+    }
+  };
+
+  /** Reveals the key on demand; it is not fetched until the buyer asks for it. */
+  const handleShowDeliveryKey = async () => {
+    if (!selectedOrder) return;
+    if (buyerKey) {
+      setIsKeyVisible(true);
+      return;
+    }
+    setIsKeyLoading(true);
+    setKeyError('');
+    try {
+      const { deliveryKey } = await api.getBuyerDeliveryKey(selectedOrder.id);
+      setBuyerKey(deliveryKey);
+      setIsKeyVisible(true);
+    } catch (error) {
+      setKeyError(error instanceof Error ? error.message : 'Could not load your delivery key');
+    } finally {
+      setIsKeyLoading(false);
+    }
+  };
+
+  /** Opens a dispute when the parcel never arrived or arrived wrong. */
+  const handleReportProblem = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!selectedOrder) return;
+    if (reportReason.trim().length < 10) {
+      setReportError('Tell us what went wrong in at least 10 characters');
+      return;
+    }
+    setIsReporting(true);
+    setReportError('');
+    try {
+      await api.reportOrderProblem(selectedOrder.id, reportReason.trim());
+      setReportDone(true);
+      setIsReportOpen(false);
+      setReportReason('');
+      await refreshSelectedOrder(selectedOrder.trackingNumber);
+    } catch (error) {
+      setReportError(error instanceof Error ? error.message : 'Could not report the problem');
+    } finally {
+      setIsReporting(false);
     }
   };
 
@@ -385,23 +488,102 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 </div>
               </div>
 
-              {/* Where the parcel is headed. The map is keyless: it centres on the
-                  delivery hub the order was placed against. */}
+              {/* Live courier map: Leaflet with OpenStreetMap tiles, fed by the rider's phone. */}
               <div className="rounded border border-[#DCE1E5] overflow-hidden">
-                <div className="flex items-center gap-1.5 bg-[#F4F6F8] px-3 py-2 text-[11px] font-semibold text-[#0B3B60]">
-                  <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                  Delivery map · {displayOrder.destination.name}
+                <div className="flex items-center justify-between gap-2 bg-[#F4F6F8] px-3 py-2 text-[11px] font-semibold text-[#0B3B60]">
+                  <span className="flex items-center gap-1.5">
+                    <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+                    Live courier map · {displayOrder.destination.name}
+                  </span>
+                  {displayOrder.riderName && (
+                    <span className="truncate text-[#5A6872]">{displayOrder.riderName}</span>
+                  )}
                 </div>
-                <iframe
-                  title={`Map of ${displayOrder.destination.name}`}
-                  src={`https://maps.google.com/maps?q=${encodeURIComponent(
-                    `${displayOrder.destination.name}, Sierra Leone`,
-                  )}&z=12&output=embed`}
-                  className="h-44 w-full border-0"
-                  loading="lazy"
-                  referrerPolicy="no-referrer-when-downgrade"
-                />
+                {currentUser ? (
+                  riderTrack?.latest ? (
+                    <div>
+                      <LiveTrackingMap
+                        positions={
+                          riderTrack.history.length > 0 ? riderTrack.history : [riderTrack.latest]
+                        }
+                        riderName={riderTrack.riderName || displayOrder.riderName}
+                      />
+                      <p className="px-3 py-1.5 text-[10px] text-[#5A6872]">
+                        Updated {formatFixTime(riderTrack.latest.timestamp)}
+                        {riderTrack.latest.accuracy
+                          ? ` · within about ${Math.round(riderTrack.latest.accuracy)} m`
+                          : ''}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5A6872]">
+                      {displayOrder.orderStatus === 'in_transit'
+                        ? 'Waiting for the courier to share a location. The map appears as soon as their phone sends the first fix.'
+                        : 'The live map turns on when the courier starts the delivery.'}
+                    </p>
+                  )
+                ) : (
+                  <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5A6872]">
+                    {displayOrder.orderStatus === 'in_transit'
+                      ? 'Sign in with the account that placed this order to follow the courier live.'
+                      : 'Sign in to follow the courier on the live map once the parcel is on the way.'}
+                  </p>
+                )}
+                {liveTrackingError && (
+                  <p className="px-3 pb-2 text-[10px] font-semibold text-[#ba1a1a]">{liveTrackingError}</p>
+                )}
               </div>
+
+              {/* The handover key, shown only on request because it is what releases the
+                  vendor's funds. The rider asks for it at the door. */}
+              {currentUser &&
+                ['paid_in_escrow', 'confirmed', 'packed', 'handed_to_rider', 'in_transit'].includes(
+                  displayOrder.orderStatus as string,
+                ) && (
+                  <div className="rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26]">
+                    <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
+                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                      Your delivery key
+                    </h4>
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
+                      Give this 5-character key to the rider only when the parcel is in your
+                      hands. It confirms the handover and releases the vendor&apos;s payment.
+                    </p>
+                    {isKeyVisible && buyerKey ? (
+                      <div className="mt-2 flex flex-wrap items-center gap-2">
+                        <span
+                          aria-label="Delivery key"
+                          className="rounded bg-[#F4F6F8] px-3 py-1.5 font-mono text-xl font-black tracking-[0.35em] text-[#0B3B60] dark:bg-[#15222E] dark:text-[#8df7c1]"
+                        >
+                          {buyerKey}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => setIsKeyVisible(false)}
+                          className="flex items-center gap-1 text-[11px] font-bold text-[#0B3B60] hover:underline dark:text-[#38BDF8]"
+                        >
+                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+                          Hide
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => void handleShowDeliveryKey()}
+                        disabled={isKeyLoading}
+                        className="mt-2 flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#002541] disabled:opacity-50"
+                      >
+                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+                        {isKeyLoading ? 'Loading key…' : 'Show my delivery key'}
+                      </button>
+                    )}
+                    {keyError && (
+                      <p className="mt-2 rounded bg-[#ffdad6] p-2 text-[11px] font-semibold text-[#ba1a1a]">
+                        {keyError}
+                      </p>
+                    )}
+                  </div>
+                )}
 
               {/* Handover confirmation: the buyer closes their own delivery, or the
                   assigned rider closes it with the phone number on the run. */}
@@ -554,6 +736,88 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   )}
                 </div>
               )}
+
+              {/* A buyer who never received the parcel, or received the wrong one, can
+                  open a dispute for support to review. */}
+              {(reportDone || (displayOrder.orderStatus as string) === 'disputed') && (
+                <div className="rounded border border-amber-300 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+                  This order is under dispute. ABU support will review the report and contact
+                  the buyer and vendor.
+                </div>
+              )}
+              {currentUser &&
+                !reportDone &&
+                !['disputed', 'cancelled', 'refunded'].includes(displayOrder.orderStatus as string) && (
+                  <div className="rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26]">
+                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
+                      Something wrong with this order?
+                    </h4>
+                    {isReportOpen ? (
+                      <form onSubmit={handleReportProblem} className="mt-2 space-y-2">
+                        <label
+                          htmlFor="order-problem-reason"
+                          className="block text-[11px] font-semibold text-[#42474e] dark:text-slate-300"
+                        >
+                          What went wrong?
+                        </label>
+                        <textarea
+                          id="order-problem-reason"
+                          value={reportReason}
+                          onChange={(event) => {
+                            setReportReason(event.target.value);
+                            setReportError('');
+                          }}
+                          rows={3}
+                          maxLength={500}
+                          placeholder="e.g. The parcel arrived damaged and the rider had already left."
+                          className="w-full rounded border border-[#DCE1E5] bg-white px-2 py-1.5 text-xs text-[#1A242D] focus:border-[#0B3B60] focus:outline-none dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-slate-100"
+                        />
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="submit"
+                            disabled={isReporting}
+                            className="h-8 rounded bg-[#ba1a1a] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#93000a] disabled:opacity-50"
+                          >
+                            {isReporting ? 'Sending…' : 'Submit report'}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsReportOpen(false);
+                              setReportError('');
+                            }}
+                            disabled={isReporting}
+                            className="h-8 rounded border border-[#DCE1E5] px-3 text-[11px] font-bold text-[#42474e] disabled:opacity-50 dark:border-[#1E2E3D] dark:text-slate-300"
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                        {reportError && (
+                          <p className="rounded bg-[#ffdad6] p-2 text-[11px] font-semibold text-[#ba1a1a]">
+                            {reportError}
+                          </p>
+                        )}
+                      </form>
+                    ) : (
+                      <>
+                        <p className="mt-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+                          Missing parcel, wrong item or damage? Report it and ABU support will
+                          step in before the vendor is paid.
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsReportOpen(true);
+                            setReportError('');
+                          }}
+                          className="mt-2 h-8 rounded border border-[#ba1a1a]/40 px-3 text-[11px] font-bold text-[#ba1a1a] transition-colors hover:bg-[#ffdad6] dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                        >
+                          Report a problem
+                        </button>
+                      </>
+                    )}
+                  </div>
+                )}
             </>
           )}
         </div>
