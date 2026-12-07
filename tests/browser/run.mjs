@@ -140,10 +140,53 @@ function merchantApiMock() {
     riderName: '',
     riderPhone: '',
     dispatchedAt: null,
+    deliveryIssue: null,
     patches: [],
     reportReason: null,
   };
   const createdAt = new Date(now - 30 * 60 * 1000).toISOString();
+  // The dashboard renders the same milestone object the API returns, not a flat list.
+  const timeline = () => {
+    const milestones = [{ status: 'placed', label: 'Order placed', at: createdAt, message: null, actorRole: null, storeName: null }];
+    if (state.status === 'packed' || state.status === 'dispatched') {
+      milestones.push({
+        status: 'packed',
+        label: 'Packed and ready',
+        at: new Date(now - 20 * 60 * 1000).toISOString(),
+        message: 'Packed for courier',
+        actorRole: 'merchant',
+        storeName: null,
+      });
+    }
+    if (state.status === 'dispatched') {
+      milestones.push({
+        status: 'dispatched',
+        label: 'Handed to courier',
+        at: state.dispatchedAt || new Date(now).toISOString(),
+        message: 'Collected by the courier',
+        actorRole: 'merchant',
+        storeName: null,
+      });
+    }
+    if (state.deliveryIssue) {
+      milestones.push({
+        status: 'failed',
+        label: 'Delivery attempt failed',
+        at: new Date(now).toISOString(),
+        message: state.deliveryIssue,
+        actorRole: 'merchant',
+        storeName: null,
+      });
+    }
+    return {
+      status: state.status,
+      completed: milestones.map((milestone) => milestone.status),
+      next: state.status === 'dispatched' ? { status: 'delivered', action: 'Mark delivered', description: 'Confirm the buyer received the parcel' } : null,
+      milestones,
+      eta: null,
+      updatedAt: milestones.at(-1).at,
+    };
+  };
   const sale = () => ({
     orderId: 'ord-browser-1',
     trackingNumber: 'ABU-BROWSER-0001',
@@ -153,6 +196,7 @@ function merchantApiMock() {
     quantity: 1,
     totalSLE: 15000,
     createdAt,
+    timeline: timeline(),
   });
   const awaiting = () => (['placed', 'packed'].includes(state.status) ? [sale()] : []);
   const notificationReads = new Set(['ntf-system']);
@@ -290,6 +334,22 @@ function merchantApiMock() {
       }
       if (path === '/api/merchant/overview') {
         return route.fulfill({ json: { success: true, data: overview() } });
+      }
+      if (method === 'POST' && /^\/api\/merchant\/orders\/[^/]+\/delivery-issue$/.test(path)) {
+        let body = {};
+        try {
+          body = JSON.parse(request.postData() || '{}');
+        } catch {
+          body = {};
+        }
+        state.deliveryIssue = body.reason || null;
+        return route.fulfill({
+          json: {
+            success: true,
+            message: 'Delivery problem recorded',
+            data: { orderId: 'ord-browser-1', reason: state.deliveryIssue, reportedAt: new Date(now).toISOString() },
+          },
+        });
       }
       if (method === 'PATCH' && /^\/api\/merchant\/orders\/[^/]+\/status$/.test(path)) {
         let body = {};
@@ -946,6 +1006,32 @@ async function openMerchant() {
     check('merchant: handover sends the courier phone', handover.riderPhone === '076123456');
     check('merchant: handover moves the order to the courier', mock.state.status === 'dispatched');
     await page.screenshot({ path: `${OUT}/merchant-handover.png` });
+
+    // Tracking timeline: the store sees the same milestones the buyer sees.
+    await page.getByRole('button', { name: 'Track', exact: true }).first().click();
+    await page.getByText('Packed and ready', { exact: false }).first().waitFor({ state: 'visible' });
+    check('merchant: tracking shows the packing milestone', true);
+    check(
+      'merchant: tracking shows the courier handover',
+      await visible(page, page.getByText('Handed to courier', { exact: false })),
+    );
+    await page.screenshot({ path: `${OUT}/merchant-tracking.png` });
+
+    // A failed delivery attempt is recorded with its reason and lands on the timeline.
+    await page.getByRole('button', { name: /Delivery failed/i }).first().click();
+    await page.getByLabel('What went wrong with the delivery').fill('Buyer phone unreachable');
+    await page.getByRole('button', { name: /Record problem/i }).click();
+    await page.getByText('Delivery attempt failed', { exact: false }).first().waitFor({ state: 'visible' });
+    check(
+      'merchant: delivery problem reaches the API',
+      mock.state.deliveryIssue === 'Buyer phone unreachable',
+      mock.state.deliveryIssue || 'no reason recorded',
+    );
+    check(
+      'merchant: failed attempt appears on the timeline',
+      await visible(page, page.getByText('Buyer phone unreachable', { exact: false })),
+    );
+    await page.screenshot({ path: `${OUT}/merchant-delivery-issue.png` });
 
     // Notification center: unread badge, latest items, mark-all-read and the inbox filters.
     // The merchant hub covers the header, so close it first.
