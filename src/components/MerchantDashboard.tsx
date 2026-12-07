@@ -130,6 +130,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   // Which row has its tracking timeline open, and whether the store was just deleted.
   const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
   const [storeDeleted, setStoreDeleted] = useState(false);
+  // A failed delivery attempt is recorded with its reason, not just a status flip.
+  const [issueFor, setIssueFor] = useState<string | null>(null);
+  const [issueReason, setIssueReason] = useState('');
+  const [issueBusy, setIssueBusy] = useState(false);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -195,6 +199,23 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       setHandoverFor(null);
       setRiderName('');
       setRiderPhone('');
+    }
+  };
+
+  const reportIssue = async (event: React.FormEvent, orderId: string) => {
+    event.preventDefault();
+    setOrderError('');
+    setIssueBusy(true);
+    try {
+      await api.reportDeliveryIssue(orderId, issueReason.trim());
+      setIssueFor(null);
+      setIssueReason('');
+      await load();
+      flash('Delivery problem recorded — the buyer sees it on their tracker');
+    } catch (err) {
+      setOrderError(describeFailure(err, 'record the delivery problem'));
+    } finally {
+      setIssueBusy(false);
     }
   };
 
@@ -506,6 +527,20 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                               : 'Mark delivered'}
                         </button>
                       )}
+                      {sale.status === 'dispatched' && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setOrderError('');
+                            setIssueReason('');
+                            setIssueFor(sale.orderId);
+                          }}
+                          className="inline-flex h-7 items-center gap-1 rounded border border-rose-300 px-2 text-[10px] font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
+                        >
+                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                          Delivery failed
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setTrackedOrder(trackedOrder === sale.orderId ? null : sale.orderId)}
@@ -520,6 +555,41 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                     {/* The same milestone list the buyer sees, so both sides read one story. */}
                     {trackedOrder === sale.orderId && sale.timeline && (
                       <OrderTimeline timeline={sale.timeline} />
+                    )}
+
+                    {issueFor === sale.orderId && (
+                      <form
+                        onSubmit={(event) => void reportIssue(event, sale.orderId)}
+                        className="mt-1 flex w-full flex-wrap items-end gap-1.5 rounded border border-rose-300 bg-white p-2 dark:border-rose-800 dark:bg-[#0E1720]"
+                      >
+                        <input
+                          value={issueReason}
+                          onChange={(event) => setIssueReason(event.target.value)}
+                          maxLength={300}
+                          aria-label="What went wrong with the delivery"
+                          placeholder="What went wrong? e.g. Buyer's phone was unreachable"
+                          className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
+                        />
+                        <button
+                          type="submit"
+                          disabled={issueBusy || issueReason.trim().length < 5}
+                          className="inline-flex h-8 items-center gap-1 rounded bg-rose-600 px-2.5 text-[10px] font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+                        >
+                          {issueBusy ? (
+                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+                          ) : (
+                            <AlertCircle className="h-3 w-3" aria-hidden="true" />
+                          )}
+                          Record problem
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setIssueFor(null)}
+                          className="h-8 rounded px-2 text-[10px] font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
+                        >
+                          Cancel
+                        </button>
+                      </form>
                     )}
 
                     {/* Courier details are captured at the moment of handover, so the
@@ -610,6 +680,7 @@ const MILESTONE_DOT: Record<string, string> = {
   dispatched: 'bg-sky-500',
   delivered: 'bg-emerald-500',
   cancelled: 'bg-slate-400',
+  failed: 'bg-rose-500',
 };
 
 /**

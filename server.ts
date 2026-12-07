@@ -83,6 +83,7 @@ import {
   updateOrderFulfillment,
   deleteMerchantStore,
   getOrderTracking,
+  reportDeliveryIssue,
   confirmOrderDelivery,
   assignRider,
   listOrdersForOperations,
@@ -2466,6 +2467,30 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
   }
 });
 
+
+// Merchant: record that a courier could not complete the delivery. The parcel stays in
+// transit so it can be retried, and the reason lands on the buyer's timeline.
+app.post('/api/merchant/orders/:orderId/delivery-issue', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
+  try {
+    const live = await requireLiveStore(req, res);
+    if (!live) return;
+    const storeId = live.store!.created_store_id || `store-${live.store!.id.slice(0, 8)}`;
+    const result = await reportDeliveryIssue(
+      storeId,
+      req.params.orderId,
+      String(req.body?.reason || ''),
+      { id: live.actor.id, role: live.actor.role },
+    );
+    res.json({ success: true, message: 'Delivery problem recorded', data: result });
+  } catch (err) {
+    console.error('[merchant] delivery issue failed:', err);
+    res.status(400).json({
+      success: false,
+      error: err instanceof Error ? err.message : 'Could not record the delivery problem',
+    });
+  }
+});
 
 // ----------------------------------------------------
 // DELIVERY HANDOVER

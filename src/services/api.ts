@@ -169,7 +169,14 @@ export interface MerchantStoreProfile {
   reviewedAt: string | null;
 }
 
-export type FulfillmentStatus = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
+export type FulfillmentStatus =
+  | 'placed'
+  | 'packed'
+  | 'dispatched'
+  | 'delivered'
+  | 'cancelled'
+  /** An exception on an active parcel: the courier could not hand it over. */
+  | 'failed';
 
 /** One timestamped step in a parcel's journey. */
 export interface TrackingMilestone {
@@ -957,6 +964,25 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'Could not update the order');
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not update the order');
+    return data.data;
+  },
+
+  /** Merchant: record that a courier could not complete the delivery. */
+  async reportDeliveryIssue(
+    orderId: string,
+    reason: string,
+  ): Promise<{ orderId: string; reason: string; reportedAt: string }> {
+    const res = await authFetch(
+      `/api/merchant/orders/${encodeURIComponent(orderId)}/delivery-issue`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason }),
+      },
+    );
+    if (!res.ok) return throwApiError(res, 'Could not record the delivery problem');
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || 'Could not record the delivery problem');
     return data.data;
   },
 

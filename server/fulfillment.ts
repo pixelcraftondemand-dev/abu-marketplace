@@ -16,7 +16,7 @@
  * This module is pure: the routes and the merchant data layer own persistence.
  */
 
-export const FULFILLMENT_STATUSES = ['placed', 'packed', 'dispatched', 'delivered', 'cancelled'] as const;
+export const FULFILLMENT_STATUSES = ['placed', 'packed', 'dispatched', 'delivered', 'cancelled', 'failed'] as const;
 
 export type FulfillmentStatus = (typeof FULFILLMENT_STATUSES)[number];
 
@@ -41,15 +41,36 @@ export const STAGE_LABELS: Record<FulfillmentStatus, string> = {
   dispatched: 'Handed to courier',
   delivered: 'Delivered',
   cancelled: 'Cancelled',
+  failed: 'Delivery attempt failed',
 };
 
 export function isFulfillmentStatus(value: unknown): value is FulfillmentStatus {
   return typeof value === 'string' && (FULFILLMENT_STATUSES as readonly string[]).includes(value);
 }
 
-/** Unknown or legacy codes read as the first stage rather than breaking the tracker. */
+/**
+ * The order-level lifecycle uses different words for the same journey (`in_transit`,
+ * `handed_to_rider`, `confirmed`, `completed`). The tracker reads both vocabularies so an
+ * in-transit order is never reported as merely placed. Unknown codes read as the first
+ * stage rather than breaking the tracker.
+ */
 export function normalizeStatus(value: unknown): FulfillmentStatus {
-  return isFulfillmentStatus(value) ? value : 'placed';
+  if (isFulfillmentStatus(value)) return value;
+  switch (value) {
+    case 'in_transit':
+    case 'handed_to_rider':
+    case 'out_for_delivery':
+      return 'dispatched';
+    case 'delivered':
+    case 'completed':
+    case 'disputed':
+      return 'delivered';
+    case 'cancelled':
+    case 'refunded':
+      return 'cancelled';
+    default:
+      return 'placed';
+  }
 }
 
 function isOrderStage(status: FulfillmentStatus): status is OrderStage {
@@ -256,7 +277,10 @@ export function buildTrackingTimeline(input: TimelineInput): TrackingTimeline {
 
   const completed = ORDER_STAGES.filter((stage) => {
     if (stage === 'placed') return true;
-    if (status === 'cancelled') return milestones.some((milestone) => milestone.status === stage);
+    // A cancelled or failed parcel has no reliable stage rank: read its actual events.
+    if (status === 'cancelled' || status === 'failed') {
+      return milestones.some((milestone) => milestone.status === stage);
+    }
     return STAGE_RANK[stage] <= STAGE_RANK[status] || milestones.some((m) => m.status === stage);
   });
 

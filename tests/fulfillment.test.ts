@@ -6,6 +6,7 @@ import {
   checkStoreDeletion,
   estimateDeliveryWindow,
   nextMerchantAction,
+  normalizeStatus,
   transitHours,
 } from '../server/fulfillment.ts';
 
@@ -132,14 +133,49 @@ test('an order whose status has no event still shows that milestone', () => {
   assert.equal(timeline.next, null);
 });
 
-test('legacy and unknown statuses read as placed instead of breaking the tracker', () => {
+test('the order lifecycle vocabulary maps onto the tracking stages', () => {
+  // The buyer's tracker is fed order_status, not the per-store fulfilment status.
+  assert.equal(normalizeStatus('in_transit'), 'dispatched');
+  assert.equal(normalizeStatus('handed_to_rider'), 'dispatched');
+  assert.equal(normalizeStatus('confirmed'), 'placed');
+  assert.equal(normalizeStatus('completed'), 'delivered');
+  assert.equal(normalizeStatus('disputed'), 'delivered');
+  assert.equal(normalizeStatus('refunded'), 'cancelled');
+  assert.equal(normalizeStatus('teleported'), 'placed');
+
   const timeline = buildTrackingTimeline({
     placedAt: '2026-12-01T08:00:00.000Z',
-    status: 'handed_to_rider',
-    events: [],
+    status: 'in_transit',
+    events: [{ status: 'packed', at: '2026-12-01T09:00:00.000Z' }],
   });
-  assert.equal(timeline.status, 'placed');
-  assert.equal(timeline.milestones[0].status, 'placed');
+  assert.equal(timeline.status, 'dispatched');
+  assert.deepEqual(timeline.completed, ['placed', 'packed', 'dispatched']);
+  assert.equal(timeline.next?.status, 'delivered');
+});
+
+test('a failed delivery attempt is an exception, not a completed stage', () => {
+  const timeline = buildTrackingTimeline({
+    placedAt: '2026-12-01T08:00:00.000Z',
+    status: 'in_transit',
+    events: [
+      { status: 'packed', at: '2026-12-01T09:00:00.000Z' },
+      { status: 'dispatched', at: '2026-12-01T10:00:00.000Z', message: 'Handed to Musa' },
+      { status: 'failed', at: '2026-12-01T14:00:00.000Z', message: "Buyer's phone was unreachable" },
+    ],
+  });
+
+  assert.deepEqual(
+    timeline.milestones.map((milestone) => milestone.status),
+    ['placed', 'packed', 'dispatched', 'failed'],
+  );
+  assert.equal(
+    timeline.milestones.find((milestone) => milestone.status === 'failed')?.message,
+    "Buyer's phone was unreachable",
+  );
+  // The parcel is still on its way, so the next real action remains delivery.
+  assert.equal(timeline.status, 'dispatched');
+  assert.deepEqual(timeline.completed, ['placed', 'packed', 'dispatched']);
+  assert.equal(timeline.next?.status, 'delivered');
 });
 
 test('a store cannot be deleted while an order is still in flight', () => {

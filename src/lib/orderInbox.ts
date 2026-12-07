@@ -11,6 +11,10 @@ const NEXT_STEP: Record<MerchantSaleRow['status'], { title: string; hint: string
   dispatched: { title: 'Order with the courier', hint: 'The courier has collected the parcel.' },
   delivered: { title: 'Order delivered', hint: 'The buyer has the parcel.' },
   cancelled: { title: 'Order cancelled', hint: 'This order is no longer active.' },
+  failed: {
+    title: 'Delivery attempt failed',
+    hint: 'The courier could not hand the parcel over. Retry or contact the buyer.',
+  },
 };
 
 /**

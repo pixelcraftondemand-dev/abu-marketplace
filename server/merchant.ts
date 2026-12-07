@@ -718,6 +718,34 @@ export async function merchantSales(storeId: string): Promise<MerchantSalesSumma
 }
 
 /**
+ * Appends one milestone to the parcel's journey.
+ *
+ * Best-effort by design: the status move it describes has already been committed, so a
+ * missing audit row must never undo a real handover.
+ */
+async function recordTrackingEvent(input: {
+  orderId: string;
+  from?: string | null;
+  to: string;
+  actorId?: string | null;
+  actorRole: string;
+  message: string;
+  storeId?: string | null;
+}): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const { error } = await supabaseAdmin.from('order_status_history').insert({
+    order_id: input.orderId,
+    from_status: input.from ?? null,
+    to_status: input.to,
+    actor_id: input.actorId ?? null,
+    actor_role: input.actorRole,
+    store_id: input.storeId ?? null,
+    message: input.message,
+  });
+  if (error) console.error('[tracking] could not record the milestone:', error.message);
+}
+
+/**
  * Moves one store's lines of an order to a new fulfilment stage and rolls the overall
  * order status up from every store's lines. Other stores in the order are untouched.
  */
@@ -790,17 +818,15 @@ export async function updateOrderFulfillment(
           ? `Handed to ${rider.name} (${rider.phone})`
           : 'Handed to a courier'
         : 'Delivery confirmed by the merchant';
-  const { error: eventError } = await supabaseAdmin.from('order_status_history').insert({
-    order_id: orderId,
-    from_status: current,
-    to_status: status,
-    actor_id: actor?.id ?? null,
-    actor_role: actor?.role || 'merchant',
-    store_id: storeId,
+  await recordTrackingEvent({
+    orderId,
+    from: current,
+    to: status,
+    actorId: actor?.id,
+    actorRole: actor?.role || 'merchant',
+    storeId,
     message,
   });
-  // The move itself already succeeded; a missing audit row must not undo it.
-  if (eventError) console.error('[merchant] could not record the tracking event:', eventError.message);
   const { error: orderError } = await supabaseAdmin
     .from('orders')
     .update({
@@ -895,7 +921,66 @@ export interface OrderTracking {
   status: string;
   riderName: string | null;
   riderPhone: string | null;
+  /** Why the last delivery attempt failed, when the courier could not hand it over. */
+  deliveryFailureReason: string | null;
   timeline: TrackingTimeline;
+}
+
+export interface DeliveryIssueResult {
+  orderId: string;
+  reason: string;
+  reportedAt: string;
+}
+
+/**
+ * Records that a courier could not complete the delivery.
+ *
+ * The parcel stays dispatched: a failed attempt is an exception on an active shipment,
+ * not a terminal state, so the merchant can retry or hand it to another courier. The
+ * reason is stored on the order and appended as a milestone, which is how Shopify's
+ * attempted-delivery events and the rider apps surface the same situation.
+ */
+export async function reportDeliveryIssue(
+  storeId: string,
+  orderId: string,
+  reason: string,
+  actor?: { id?: string | null; role?: string | null },
+): Promise<DeliveryIssueResult> {
+  if (!isSupabaseConfigured()) unavailable();
+  const text = String(reason || '').trim();
+  if (text.length < 5) throw new Error('Describe what went wrong in at least a few words');
+  if (text.length > 300) throw new Error('Keep the reason under 300 characters');
+
+  const { data: mine, error: mineError } = await supabaseAdmin
+    .from('order_items')
+    .select('id, fulfillment_status')
+    .eq('order_id', orderId)
+    .eq('store_id', storeId);
+  if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
+  if (!mine?.length) throw new Error('That order does not contain anything from your store');
+  if (normalizeStatus((mine[0] as { fulfillment_status?: string }).fulfillment_status) !== 'dispatched') {
+    throw new Error('A delivery can only fail while the parcel is with a courier');
+  }
+
+  const now = new Date().toISOString();
+  const { error } = await supabaseAdmin
+    .from('orders')
+    .update({ delivery_failure_reason: text, updated_at: now })
+    .eq('id', orderId)
+    .neq('order_status', 'cancelled');
+  if (error) throw new Error(`Could not record the failed attempt: ${error.message}`);
+
+  await recordTrackingEvent({
+    orderId,
+    from: 'dispatched',
+    to: 'failed',
+    actorId: actor?.id,
+    actorRole: actor?.role || 'merchant',
+    storeId,
+    message: text,
+  });
+
+  return { orderId, reason: text, reportedAt: now };
 }
 
 /**
@@ -911,7 +996,9 @@ export async function getOrderTracking(
   if (!isSupabaseConfigured()) return null;
   const { data: order, error } = await supabaseAdmin
     .from('orders')
-    .select('id, tracking_number, order_status, created_at, dispatched_at, rider_name, rider_phone')
+    .select(
+      'id, tracking_number, order_status, created_at, dispatched_at, rider_name, rider_phone, delivery_failure_reason',
+    )
     .eq('id', orderId)
     .maybeSingle();
   if (error) throw new Error(`Could not load the delivery: ${error.message}`);
@@ -930,6 +1017,7 @@ export async function getOrderTracking(
     status: order.order_status,
     riderName: order.rider_name || null,
     riderPhone: order.rider_phone || null,
+    deliveryFailureReason: order.delivery_failure_reason || null,
     timeline: buildTrackingTimeline({
       placedAt: order.created_at,
       status: order.order_status,
@@ -1204,6 +1292,19 @@ export async function confirmOrderDelivery(
     .eq('order_id', orderId);
   if (linesError) console.error('[orders] could not close the order lines:', linesError.message);
 
+  await recordTrackingEvent({
+    orderId,
+    from: order.order_status,
+    to: 'delivered',
+    actorRole: confirmation.by === 'customer' ? 'buyer' : confirmation.by,
+    message:
+      confirmation.by === 'customer'
+        ? 'Delivery confirmed by the buyer'
+        : confirmation.by === 'rider'
+          ? 'Handover confirmed by the rider'
+          : 'Delivery confirmed by the merchant',
+  });
+
   return { orderStatus: 'delivered', confirmedBy: confirmation.by };
 }
 
@@ -1314,6 +1415,15 @@ export async function markRiderPickedUp(
     .update({ fulfillment_status: 'dispatched' })
     .eq('order_id', orderId);
   if (linesError) console.error('[rider] could not mark the order lines dispatched:', linesError.message);
+
+  // The rider collected the parcel, so the buyer's timeline shows that handover too.
+  await recordTrackingEvent({
+    orderId,
+    from: 'packed',
+    to: 'dispatched',
+    actorRole: 'rider',
+    message: 'Collected by the assigned rider',
+  });
 
   return { orderStatus: 'in_transit', lineStatus: 'dispatched', changed: true };
 }
