@@ -259,6 +259,22 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     ? Math.max(0, STAGES.findIndex((stage) => stage.status === displayOrder.orderStatus))
     : -1;
 
+  // A stage's timestamp comes from the recorded milestone, not from the status alone, so
+  // the buyer sees when the merchant actually packed and dispatched the parcel.
+  const milestone = (status: string) =>
+    displayOrder?.timeline?.find((item) => item.status === status) || null;
+  const when = (status: string): string | null => {
+    const at = milestone(status)?.at;
+    return at
+      ? new Date(at).toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : null;
+  };
+
   const steps = displayOrder
     ? STAGES.map((stage, index) => ({
         title: stage.title,
@@ -272,20 +288,22 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     : 'Pay on Delivery'
               }`
             : stage.status === 'packed'
-              ? `Preparing at ${displayOrder.destination.hubName}`
+              ? milestone('packed')?.message || `Preparing at ${displayOrder.destination.hubName}`
               : stage.status === 'in_transit'
-                ? 'Courier has collected the parcel for the provincial run'
+                ? milestone('dispatched')?.message ||
+                  'Courier has collected the parcel for the provincial run'
                 : `Handed to the recipient at ${displayOrder.streetAddress}`,
         time:
           stage.status === 'placed'
-            ? displayOrder.placedAt
+            ? when('placed') ||
+              (displayOrder.placedAt
+                ? new Date(displayOrder.placedAt).toLocaleDateString()
+                : 'Placed')
             : stage.status === 'delivered'
-              ? displayOrder.orderStatus === 'delivered'
-                ? displayOrder.placedAt
-                : displayOrder.estimatedDelivery
-              : index <= stageIndex
-                ? 'Reached'
-                : 'Pending',
+              ? when('delivered') ||
+                (displayOrder.orderStatus === 'delivered' ? 'Delivered' : displayOrder.estimatedDelivery)
+              : (index <= stageIndex ? when(stage.status === 'in_transit' ? 'dispatched' : stage.status) : null) ||
+                (index <= stageIndex ? 'Reached' : 'Pending'),
         completed: index <= stageIndex,
       }))
     : [];
@@ -450,6 +468,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   </div>
                 ))}
               </div>
+
+              {displayOrder?.eta && displayOrder.orderStatus !== 'delivered' && (
+                <p className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-[#0B3B60]">
+                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
+                  Estimated delivery {new Date(displayOrder.eta.from).toLocaleDateString()} –{' '}
+                  {new Date(displayOrder.eta.to).toLocaleDateString()}
+                </p>
+              )}
 
               {/* Logistics Driver & Destination Info */}
               <div className="bg-[#fafbfc] p-3.5 rounded border border-[#DCE1E5] text-xs space-y-2">

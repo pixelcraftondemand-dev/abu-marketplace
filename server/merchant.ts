@@ -1,4 +1,13 @@
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
+import {
+  MERCHANT_ACTIONS,
+  buildTrackingTimeline,
+  checkMerchantAdvance,
+  checkStoreDeletion,
+  normalizeStatus,
+  type FulfillmentStatus,
+  type TrackingTimeline,
+} from './fulfillment.js';
 import type { SubmissionRow } from './storeSubmissions.js';
 import { categorizeProduct } from '../src/lib/autoCategory.js';
 import type { Product } from '../src/types.js';
@@ -68,14 +77,10 @@ export interface MerchantProduct {
   createdAt: string | null;
 }
 
-export type FulfillmentStatus = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
+export type { FulfillmentStatus };
 
 /** A merchant may move their own lines forward, never backwards or to cancelled. */
-export const MERCHANT_FULFILLMENT_ACTIONS: FulfillmentStatus[] = [
-  'packed',
-  'dispatched',
-  'delivered',
-];
+export const MERCHANT_FULFILLMENT_ACTIONS: FulfillmentStatus[] = [...MERCHANT_ACTIONS];
 
 export interface MerchantOrderSummary {
   orderId: string;
@@ -87,6 +92,8 @@ export interface MerchantOrderSummary {
   quantity: number;
   totalSLE: number;
   createdAt: string;
+  /** The parcel's timestamped journey, as the buyer's tracker shows it. */
+  timeline: TrackingTimeline;
 }
 
 /**
@@ -642,6 +649,37 @@ export async function merchantSales(storeId: string): Promise<MerchantSalesSumma
     }
   }
 
+  // The dashboard shows the same milestone timeline the buyer sees, in one query for
+  // every listed order rather than one per row.
+  const eventsByOrder = new Map<string, Array<{ status: string; at: string; actorRole: string | null; message: string | null }>>();
+  if (metadataIds.length) {
+    const { data: events, error: eventsError } = await supabaseAdmin
+      .from('order_status_history')
+      .select('order_id, to_status, actor_role, message, created_at')
+      .in('order_id', metadataIds)
+      .order('created_at', { ascending: true });
+    if (eventsError) {
+      console.error('[merchant] could not load tracking events:', eventsError.message);
+    } else {
+      for (const event of (events || []) as Array<{
+        order_id: string;
+        to_status: string;
+        actor_role: string | null;
+        message: string | null;
+        created_at: string;
+      }>) {
+        const list = eventsByOrder.get(event.order_id) || [];
+        list.push({
+          status: event.to_status,
+          at: event.created_at,
+          actorRole: event.actor_role,
+          message: event.message,
+        });
+        eventsByOrder.set(event.order_id, list);
+      }
+    }
+  }
+
   const toOrder = (orderId: string): MerchantOrderSummary => {
     const lines = linesByOrder.get(orderId) || [];
     const order = ordersById.get(orderId);
@@ -663,6 +701,11 @@ export async function merchantSales(storeId: string): Promise<MerchantSalesSumma
       quantity,
       totalSLE: Math.round(total * 100) / 100,
       createdAt: lines[0]?.created_at || new Date().toISOString(),
+      timeline: buildTrackingTimeline({
+        placedAt: lines[0]?.created_at || null,
+        status: statusOf(orderId),
+        events: eventsByOrder.get(orderId) || [],
+      }),
     };
   };
 
@@ -684,7 +727,9 @@ export async function updateOrderFulfillment(
   status: FulfillmentStatus,
   /** Named when the merchant dispatches, so the buyer knows who is carrying it. */
   rider?: { name: string; phone: string },
-): Promise<{ status: FulfillmentStatus; orderStatus: OrderStatus }> {
+  /** Recorded on the tracking event, so a later dispute names who moved the parcel. */
+  actor?: { id?: string | null; role?: string | null },
+): Promise<{ status: FulfillmentStatus; orderStatus: OrderStatus; changed: boolean }> {
   if (!isSupabaseConfigured()) unavailable();
   if (!MERCHANT_FULFILLMENT_ACTIONS.includes(status)) {
     throw new Error(`An order can only be marked ${MERCHANT_FULFILLMENT_ACTIONS.join(' or ')}`);
@@ -692,11 +737,28 @@ export async function updateOrderFulfillment(
 
   const { data: mine, error: mineError } = await supabaseAdmin
     .from('order_items')
-    .select('id')
+    .select('id, fulfillment_status')
     .eq('order_id', orderId)
     .eq('store_id', storeId);
   if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
   if (!mine?.length) throw new Error('That order does not contain anything from your store');
+
+  // The parcel may only move forward, one stage at a time. Repeating the current stage is
+  // an idempotent no-op, so a double tap records no duplicate event in the buyer's tracker.
+  const current = normalizeStatus((mine[0] as { fulfillment_status?: string }).fulfillment_status);
+  const advance = checkMerchantAdvance(current, status);
+  if (!advance.allowed) throw new Error(advance.error);
+  if (!advance.changed) {
+    const unchanged: OrderStatus =
+      current === 'delivered'
+        ? 'delivered'
+        : current === 'dispatched'
+          ? 'in_transit'
+          : current === 'packed'
+            ? 'packed'
+            : 'placed';
+    return { status: current, orderStatus: unchanged, changed: false };
+  }
 
   const { error } = await supabaseAdmin
     .from('order_items')
@@ -711,7 +773,7 @@ export async function updateOrderFulfillment(
     .eq('order_id', orderId);
   if (allError) {
     console.error('[merchant] could not read the order lines:', allError.message);
-    return { status, orderStatus: status === 'delivered' ? 'delivered' : 'in_transit' };
+    return { status, orderStatus: status === 'delivered' ? 'delivered' : 'in_transit', changed: true };
   }
 
   const orderStatus = overallOrderStatus(
@@ -719,6 +781,26 @@ export async function updateOrderFulfillment(
   );
 
   const now = new Date().toISOString();
+  // One immutable event per real move: this is what the buyer's timeline is built from.
+  const message =
+    status === 'packed'
+      ? 'Packed and ready for the courier'
+      : status === 'dispatched'
+        ? rider
+          ? `Handed to ${rider.name} (${rider.phone})`
+          : 'Handed to a courier'
+        : 'Delivery confirmed by the merchant';
+  const { error: eventError } = await supabaseAdmin.from('order_status_history').insert({
+    order_id: orderId,
+    from_status: current,
+    to_status: status,
+    actor_id: actor?.id ?? null,
+    actor_role: actor?.role || 'merchant',
+    store_id: storeId,
+    message,
+  });
+  // The move itself already succeeded; a missing audit row must not undo it.
+  if (eventError) console.error('[merchant] could not record the tracking event:', eventError.message);
   const { error: orderError } = await supabaseAdmin
     .from('orders')
     .update({
@@ -737,7 +819,7 @@ export async function updateOrderFulfillment(
     .neq('order_status', 'cancelled');
   if (orderError) console.error('[merchant] could not update the order status:', orderError.message);
 
-  return { status, orderStatus };
+  return { status, orderStatus, changed: true };
 }
 
 /** Recent orders for the header inbox, newest first and deduplicated across both lists. */
@@ -750,6 +832,122 @@ export async function merchantOrderInbox(storeId: string): Promise<MerchantOrder
   return [...byId.values()]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 30);
+}
+
+export interface StoreDeletionResult {
+  storeName: string;
+  productsRemoved: number;
+}
+
+/**
+ * Deletes the merchant's own live store and its catalog.
+ *
+ * The order history keeps its line items: `order_items.store_id` is a plain text column,
+ * and every line already carries the title and price it sold for, so past orders and
+ * disputes stay readable after the store is gone. What cannot survive is an order still
+ * in flight, hence the guard.
+ */
+export async function deleteMerchantStore(ownerId: string, confirmation: string): Promise<StoreDeletionResult> {
+  if (!isSupabaseConfigured()) unavailable();
+  const store = await approvedStoreForOwner(ownerId);
+  if (!store) throw new Error('You do not have a live store to delete');
+  const storeId = store.created_store_id || `store-${store.id.slice(0, 8)}`;
+
+  const { data: open, error: openError } = await supabaseAdmin
+    .from('order_items')
+    .select('id')
+    .eq('store_id', storeId)
+    .in('fulfillment_status', ['placed', 'packed', 'dispatched']);
+  if (openError) throw new Error(`Could not check your open orders: ${openError.message}`);
+
+  const check = checkStoreDeletion({
+    storeName: store.name,
+    confirmation,
+    openOrders: open?.length || 0,
+  });
+  if (!check.allowed) throw new Error(check.error);
+
+  // Products reference vendor_stores, so the catalog goes before the mirror row.
+  const { data: removed, error: productsError } = await supabaseAdmin
+    .from('products')
+    .delete()
+    .eq('store_id', storeId)
+    .select('id');
+  if (productsError) throw new Error(`Could not remove your products: ${productsError.message}`);
+
+  const { error: mirrorError } = await supabaseAdmin.from('vendor_stores').delete().eq('id', storeId);
+  if (mirrorError) console.error('[merchant] could not remove the store mirror:', mirrorError.message);
+
+  const { error: storeError } = await supabaseAdmin
+    .from('store_submissions')
+    .delete()
+    .eq('id', store.id)
+    .eq('owner_id', ownerId)
+    .eq('status', 'approved');
+  if (storeError) throw new Error(`Could not delete your store: ${storeError.message}`);
+
+  return { storeName: store.name, productsRemoved: removed?.length || 0 };
+}
+
+export interface OrderTracking {
+  orderId: string;
+  trackingNumber: string;
+  status: string;
+  riderName: string | null;
+  riderPhone: string | null;
+  timeline: TrackingTimeline;
+}
+
+/**
+ * The buyer-facing (and merchant-facing) tracker for one order.
+ *
+ * Shared by the signed-in status route and the public tracking-number route so a guest
+ * and a buyer see exactly the same milestones.
+ */
+export async function getOrderTracking(
+  orderId: string,
+  transitTime?: string | null,
+): Promise<OrderTracking | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data: order, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, tracking_number, order_status, created_at, dispatched_at, rider_name, rider_phone')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error) throw new Error(`Could not load the delivery: ${error.message}`);
+  if (!order) return null;
+
+  const { data: events, error: eventsError } = await supabaseAdmin
+    .from('order_status_history')
+    .select('to_status, actor_role, message, created_at')
+    .eq('order_id', orderId)
+    .order('created_at', { ascending: true });
+  if (eventsError) console.error('[merchant] could not load tracking events:', eventsError.message);
+
+  return {
+    orderId: order.id,
+    trackingNumber: order.tracking_number,
+    status: order.order_status,
+    riderName: order.rider_name || null,
+    riderPhone: order.rider_phone || null,
+    timeline: buildTrackingTimeline({
+      placedAt: order.created_at,
+      status: order.order_status,
+      events: ((events || []) as Array<{
+        to_status: string;
+        actor_role: string | null;
+        message: string | null;
+        created_at: string;
+      }>).map((event) => ({
+        status: event.to_status,
+        at: event.created_at,
+        actorRole: event.actor_role,
+        message: event.message,
+      })),
+      dispatchedAt: order.dispatched_at,
+      transitTime,
+    }),
+  };
 }
 
 export async function merchantOverview(ownerId: string): Promise<MerchantOverview> {

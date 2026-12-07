@@ -93,6 +93,18 @@ export interface Order {
   placedAt: string;
   estimatedDelivery: string;
   trackingNumber: string;
+  /**
+   * Timestamped milestones from the tracking endpoint. Locally placed orders may not have
+   * them until the order is read back from the server.
+   */
+  timeline?: Array<{
+    status: string;
+    label: string;
+    at: string | null;
+    message: string | null;
+  }>;
+  /** The destination hub's promised delivery window, counted from dispatch. */
+  eta?: { from: string; to: string } | null;
 }
 
 // ----------------------------------------------------

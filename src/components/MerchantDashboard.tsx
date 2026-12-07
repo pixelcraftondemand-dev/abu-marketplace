@@ -9,6 +9,7 @@ import {
   ImagePlus,
   Loader2,
   Lock,
+  MapPin,
   Package,
   Pencil,
   Plus,
@@ -31,6 +32,7 @@ import {
   type MerchantProduct,
   type MerchantProductInput,
   type MerchantStoreProfile,
+  type TrackingTimeline,
 } from '../services/api';
 import { prepareStoreLogo, STORE_LOGO_MAX_BYTES } from '../lib/logoImage';
 import { PRODUCT_CATEGORIES } from '../lib/categories';
@@ -125,6 +127,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const [handoverFor, setHandoverFor] = useState<string | null>(null);
   const [riderName, setRiderName] = useState('');
   const [riderPhone, setRiderPhone] = useState('');
+  // Which row has its tracking timeline open, and whether the store was just deleted.
+  const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
+  const [storeDeleted, setStoreDeleted] = useState(false);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -232,6 +237,22 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
           Try again
         </button>
+      </div>
+    );
+  }
+
+  if (storeDeleted) {
+    return (
+      <div className="space-y-2 rounded border border-[#DCE1E5] bg-[#f5faff] p-4 text-xs dark:border-[#1E2E3D] dark:bg-[#152738]">
+        <p className="flex items-center gap-2 text-sm font-bold text-[#0B3B60] dark:text-white">
+          <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
+          Your store has been deleted
+        </p>
+        <p className="text-slate-600 dark:text-slate-300">
+          The storefront, its products and payout details are gone. Your past orders and
+          reviews stay on record for buyers. You can apply for a new store whenever you
+          are ready.
+        </p>
       </div>
     );
   }
@@ -485,7 +506,21 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                               : 'Mark delivered'}
                         </button>
                       )}
+                      <button
+                        type="button"
+                        onClick={() => setTrackedOrder(trackedOrder === sale.orderId ? null : sale.orderId)}
+                        aria-expanded={trackedOrder === sale.orderId}
+                        className="inline-flex h-7 items-center gap-1 rounded border border-[#DCE1E5] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                      >
+                        <MapPin className="h-3 w-3" aria-hidden="true" />
+                        {trackedOrder === sale.orderId ? 'Hide track' : 'Track'}
+                      </button>
                     </div>
+
+                    {/* The same milestone list the buyer sees, so both sides read one story. */}
+                    {trackedOrder === sale.orderId && sale.timeline && (
+                      <OrderTimeline timeline={sale.timeline} />
+                    )}
 
                     {/* Courier details are captured at the moment of handover, so the
                         buyer's tracker names the person carrying the parcel. */}
@@ -561,7 +596,68 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             flash(message);
             await load();
           }}
+          onDeleted={() => setStoreDeleted(true)}
         />
+      )}
+    </div>
+  );
+};
+
+/** Colour per milestone, matched to the status chips on the row. */
+const MILESTONE_DOT: Record<string, string> = {
+  placed: 'bg-amber-500',
+  packed: 'bg-violet-500',
+  dispatched: 'bg-sky-500',
+  delivered: 'bg-emerald-500',
+  cancelled: 'bg-slate-400',
+};
+
+/**
+ * One parcel's journey. Events come from the server already ordered; the ETA is the
+ * destination hub's published transit window, counted from dispatch.
+ */
+const OrderTimeline: React.FC<{ timeline: TrackingTimeline }> = ({ timeline }) => {
+  const format = (iso: string | null) =>
+    iso
+      ? new Date(iso).toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: 'numeric',
+          minute: '2-digit',
+        })
+      : 'Time not recorded';
+
+  return (
+    <div className="mt-1 w-full rounded border border-[#DCE1E5] bg-[#f8fbff] p-2 dark:border-slate-700 dark:bg-[#0E1720]">
+      <ol className="space-y-1.5">
+        {timeline.milestones.map((milestone, index) => (
+          <li
+            key={`${milestone.status}-${milestone.storeName || ''}-${milestone.at || index}`}
+            className="flex items-start gap-2"
+          >
+            <span
+              className={`mt-1 h-2 w-2 shrink-0 rounded-full ${MILESTONE_DOT[milestone.status] || 'bg-slate-400'}`}
+              aria-hidden="true"
+            />
+            <div className="min-w-0 flex-1">
+              <p className="font-bold text-[#1A242D] dark:text-slate-100">
+                {milestone.label}
+                {milestone.storeName ? ` · ${milestone.storeName}` : ''}
+              </p>
+              {milestone.message && (
+                <p className="text-[10px] text-slate-500 dark:text-slate-400">{milestone.message}</p>
+              )}
+            </div>
+            <span className="shrink-0 text-[10px] text-slate-500 dark:text-slate-400">
+              {format(milestone.at)}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {timeline.eta && (
+        <p className="mt-1.5 border-t border-[#DCE1E5] pt-1.5 text-[10px] font-semibold text-[#0B3B60] dark:border-slate-700 dark:text-slate-200">
+          Estimated delivery {format(timeline.eta.from)} — {format(timeline.eta.to)}
+        </p>
       )}
     </div>
   );
@@ -1105,11 +1201,17 @@ const ProductsPanel: React.FC<{
 const StoreSettingsPanel: React.FC<{
   store: MerchantStoreProfile;
   onSaved: (message: string) => Promise<void>;
-}> = ({ store, onSaved }) => {
+  onDeleted: () => void;
+}> = ({ store, onSaved, onDeleted }) => {
   const [draft, setDraft] = useState<MerchantStoreProfile>(store);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
+  // Deleting takes two deliberate steps: open the panel, then type the store's name.
+  const [deleteOpen, setDeleteOpen] = useState(false);
+  const [confirmName, setConfirmName] = useState('');
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => setDraft(store), [store]);
 
@@ -1136,6 +1238,19 @@ const StoreSettingsPanel: React.FC<{
       setError(describeFailure(err, 'save your store'));
     } finally {
       setBusy(false);
+    }
+  };
+
+  const removeStore = async () => {
+    setDeleteError('');
+    setDeleting(true);
+    try {
+      await api.deleteMerchantStore(confirmName);
+      onDeleted();
+    } catch (err) {
+      setDeleteError(describeFailure(err, 'delete your store'));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -1259,6 +1374,72 @@ const StoreSettingsPanel: React.FC<{
         )}
         {busy ? 'Saving…' : dirty ? 'Save store profile' : 'All changes saved'}
       </button>
+
+      <div className="space-y-2 rounded border border-rose-300 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-950/30">
+        <p className="flex items-center gap-1.5 font-bold text-rose-800 dark:text-rose-200">
+          <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+          Delete this store
+        </p>
+        <p className="text-[11px] text-rose-800 dark:text-rose-200">
+          This removes your storefront, every product and your payout details. Orders that
+          are still packed or with a courier must be completed first. This cannot be undone.
+        </p>
+        {deleteError && (
+          <p className="font-bold text-rose-800 dark:text-rose-200">{deleteError}</p>
+        )}
+        {!deleteOpen ? (
+          <button
+            type="button"
+            onClick={() => {
+              setDeleteError('');
+              setConfirmName('');
+              setDeleteOpen(true);
+            }}
+            className="inline-flex h-8 items-center gap-1.5 rounded border border-rose-400 bg-white px-3 font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-700 dark:bg-transparent dark:text-rose-200 dark:hover:bg-rose-900/40"
+          >
+            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+            Delete store…
+          </button>
+        ) : (
+          <div className="space-y-1.5">
+            <label className="block font-bold text-rose-800 dark:text-rose-200">
+              Type <span className="underline">{store.name}</span> to confirm
+            </label>
+            <div className="flex flex-wrap items-center gap-1.5">
+              <input
+                value={confirmName}
+                onChange={(event) => setConfirmName(event.target.value)}
+                aria-label={`Type ${store.name} to confirm deletion`}
+                placeholder={store.name}
+                className="h-8 min-w-0 flex-1 rounded border border-rose-300 bg-white px-2 text-[11px] dark:border-rose-700 dark:bg-[#0E1720] dark:text-slate-100"
+              />
+              <button
+                type="button"
+                disabled={
+                  deleting ||
+                  !confirmName.trim() ||
+                  confirmName.trim().toLowerCase() !== store.name.trim().toLowerCase()
+                }
+                onClick={() => void removeStore()}
+                className="inline-flex h-8 items-center gap-1.5 rounded bg-rose-600 px-3 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
+              >
+                {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
+                {deleting ? 'Deleting…' : 'Delete permanently'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setDeleteOpen(false);
+                  setConfirmName('');
+                }}
+                className="h-8 rounded px-2 font-bold text-rose-700 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-900/40"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
     </form>
   );
 };

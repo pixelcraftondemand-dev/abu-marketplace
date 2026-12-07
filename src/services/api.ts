@@ -171,6 +171,26 @@ export interface MerchantStoreProfile {
 
 export type FulfillmentStatus = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
 
+/** One timestamped step in a parcel's journey. */
+export interface TrackingMilestone {
+  status: FulfillmentStatus;
+  label: string;
+  at: string | null;
+  message: string | null;
+  actorRole: string | null;
+  storeName: string | null;
+}
+
+export interface TrackingTimeline {
+  status: FulfillmentStatus;
+  completed: Array<'placed' | 'packed' | 'dispatched' | 'delivered'>;
+  next: { status: string; action: string; description: string } | null;
+  milestones: TrackingMilestone[];
+  /** The destination's promised delivery window, once the parcel is on its way. */
+  eta: { from: string; to: string } | null;
+  updatedAt: string | null;
+}
+
 export interface MerchantSaleRow {
   orderId: string;
   trackingNumber: string;
@@ -181,6 +201,8 @@ export interface MerchantSaleRow {
   quantity: number;
   totalSLE: number;
   createdAt: string;
+  /** The same milestone list the buyer's tracker shows. */
+  timeline: TrackingTimeline;
 }
 
 export interface MerchantSalesSummary {
@@ -923,7 +945,7 @@ export const api = {
     orderId: string,
     status: 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled',
     rider?: { name: string; phone: string },
-  ): Promise<{ status: FulfillmentStatus; orderStatus: string }> {
+  ): Promise<{ status: FulfillmentStatus; orderStatus: string; changed: boolean }> {
     const res = await authFetch(`/api/merchant/orders/${encodeURIComponent(orderId)}/status`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
@@ -958,6 +980,22 @@ export const api = {
       body: JSON.stringify(rider),
     });
     if (!res.ok) await throwApiError(res, 'Could not assign the rider');
+  },
+
+  /**
+   * Merchant: delete their own store. The name must match exactly, and the server refuses
+   * while any order for the store is still in flight.
+   */
+  async deleteMerchantStore(confirmName: string): Promise<{ storeName: string; productsRemoved: number }> {
+    const res = await authFetch('/api/merchant/store', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirmName }),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not delete your store');
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || 'Could not delete your store');
+    return data.data as { storeName: string; productsRemoved: number };
   },
 
   /** Merchant: remove a product from the catalog. */

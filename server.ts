@@ -81,6 +81,8 @@ import {
   updateMerchantProduct,
   updateMerchantStore,
   updateOrderFulfillment,
+  deleteMerchantStore,
+  getOrderTracking,
   confirmOrderDelivery,
   assignRider,
   listOrdersForOperations,
@@ -90,6 +92,7 @@ import {
   type FulfillmentStatus,
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
+import { buildTrackingTimeline } from './server/fulfillment.js';
 import {
   assertOrderSchemaComplete,
   checkOrderSchema,
@@ -715,6 +718,33 @@ function publicOrderView(order: Order) {
   };
 }
 
+/**
+ * The buyer's milestone timeline, from persisted events when the order is stored and from
+ * its status when it is still only in memory. Both trackers (guest and signed in) share
+ * this, so a receipt lookup and the order page never disagree.
+ */
+async function trackingViewFor(
+  orderId: string,
+  destinationId: string | undefined,
+  fallback: { placedAt?: string; status?: string } = {},
+): Promise<{ timeline: unknown[]; eta: { from: string; to: string } | null; nextAction: unknown }> {
+  const destination = LOCATIONS.find((location) => location.id === destinationId);
+  const stored = await getOrderTracking(orderId, destination?.transitTime).catch((err) => {
+    console.error('[orders] tracking timeline failed:', err?.message || err);
+    return null;
+  });
+  if (stored) {
+    return { timeline: stored.timeline.milestones, eta: stored.timeline.eta, nextAction: stored.timeline.next };
+  }
+  const timeline = buildTrackingTimeline({
+    placedAt: fallback.placedAt,
+    status: fallback.status,
+    events: [],
+    transitTime: destination?.transitTime,
+  });
+  return { timeline: timeline.milestones, eta: timeline.eta, nextAction: timeline.next };
+}
+
 app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
   const trackingNumber = req.params.trackingNumber.trim().toUpperCase();
   if (!/^ABU-[A-Z0-9-]{4,24}$/.test(trackingNumber)) {
@@ -730,7 +760,15 @@ app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
 
   const inMemory = orders.find((o) => o.trackingNumber.toUpperCase() === trackingNumber);
   if (inMemory) {
-    return res.json({ success: true, data: publicOrderView(inMemory), rlsEnforced: true });
+    const tracking = await trackingViewFor(inMemory.id, inMemory.destinationId, {
+      placedAt: inMemory.placedAt,
+      status: inMemory.orderStatus,
+    });
+    return res.json({
+      success: true,
+      data: { ...publicOrderView(inMemory), ...tracking },
+      rlsEnforced: true,
+    });
   }
 
   // The in-memory list is empty after every cold start, so a guest checking yesterday's
@@ -738,11 +776,12 @@ app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
   try {
     const stored = await findOrderByTracking(trackingNumber);
     if (stored) {
-      return res.json({
-        success: true,
-        data: publicOrderView(toApiOrder(stored.order, stored.items, LOCATIONS)),
-        rlsEnforced: true,
+      const view = publicOrderView(toApiOrder(stored.order, stored.items, LOCATIONS));
+      const tracking = await trackingViewFor(stored.order.id, stored.order.destination_id, {
+        placedAt: stored.order.created_at,
+        status: stored.order.order_status,
       });
+      return res.json({ success: true, data: { ...view, ...tracking }, rlsEnforced: true });
     }
   } catch (err) {
     // A database outage is not the same as a bogus tracking number, and telling a paying
@@ -1101,7 +1140,7 @@ app.get('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: Req
   const orderId = req.params.orderId;
   const { data: order, error } = await supabaseAdmin
     .from('orders')
-    .select('id, buyer_id, order_status, created_at, updated_at, dispatched_at, delivered_at, delivery_confirmed_by, rider_name, rider_phone, tracking_number, delivery_key_hash, delivery_key_salt')
+    .select('id, buyer_id, order_status, created_at, updated_at, dispatched_at, delivered_at, delivery_confirmed_by, rider_name, rider_phone, tracking_number, destination_id, delivery_key_hash, delivery_key_salt')
     .eq('id', orderId)
     .maybeSingle();
   
@@ -1152,12 +1191,19 @@ app.get('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: Req
   
   // Never expose delivery key hash or salt
   const { delivery_key_hash, delivery_key_salt, ...safeOrder } = order;
+
+  const tracking = await trackingViewFor(order.id, order.destination_id, {
+    placedAt: order.created_at,
+    status: order.order_status,
+  });
   
   res.json({
     success: true,
     data: {
       ...safeOrder,
       statusHistory: history || [],
+      // The same milestones the merchant dashboard and the guest tracker show.
+      ...tracking,
     },
   });
 });
@@ -2292,6 +2338,27 @@ app.patch('/api/merchant/store', async (req: Request, res: Response) => {
   }
 });
 
+// Merchant: close and delete their own store. The typed name is the confirmation, and the
+// data layer refuses while an order is still placed, packed or in transit.
+app.delete('/api/merchant/store', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
+  try {
+    const live = await requireLiveStore(req, res);
+    if (!live) return;
+    const result = await deleteMerchantStore(live.actor.id, String(req.body?.confirmName || ''));
+    invalidateApprovedCache('store');
+    console.warn('[merchant] store deleted:', result.storeName, 'products removed:', result.productsRemoved);
+    res.json({
+      success: true,
+      message: `${result.storeName} has been deleted`,
+      data: result,
+    });
+  } catch (err) {
+    console.error('[merchant] store deletion failed:', err);
+    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Could not delete your store' });
+  }
+});
+
 // Merchant: add a product to their live catalog.
 app.post('/api/merchant/products', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
@@ -2368,6 +2435,7 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
       req.params.orderId,
       status,
       riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
+      { id: live.actor.id, role: live.actor.role },
     );
     if (status === 'dispatched' || status === 'delivered') {
       void notifyBuyerOfOrderStatus(
@@ -2380,8 +2448,9 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
     }
     res.json({
       success: true,
-      message:
-        result.status === 'delivered'
+      message: !result.changed
+        ? 'That order is already at this stage'
+        : result.status === 'delivered'
           ? 'Order marked as delivered'
           : result.status === 'packed'
             ? 'Order marked as packed'
