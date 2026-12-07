@@ -30,6 +30,29 @@ const fixtureProduct = {
   condition: 'brand_new',
   sellerType: 'store',
 };
+const fixtureService = {
+  id: 'svc-browser-solar',
+  title: 'Solar Inverter Installation',
+  tradeCategory: 'Solar & Inverter Technician',
+  providerName: 'Musa Solar Works',
+  phone: '23276000009',
+  whatsapp: '23276000009',
+  payoutProvider: 'orange',
+  experienceYears: 8,
+  locationHub: 'Freetown Central',
+  province: 'Western Area',
+  coverageAreas: ['Freetown Central'],
+  calloutFeeSLE: 250,
+  pricingModel: 'flat_callout',
+  rating: 4.8,
+  completedJobs: 41,
+  isAvailableNow: true,
+  avatar: '/abu-logo.svg',
+  description: 'Certified solar and inverter installation.',
+  skills: ['Solar panels', 'Inverters'],
+  certification: 'SL Energy Board',
+};
+
 const fixtureStores = [
   {
     id: 'store-browser-anbarr',
@@ -501,6 +524,21 @@ function riderApiMock() {
 }
 
 async function mockMarketplaceApi(page) {
+  // The home page renders product cards and the artisan strip from these two feeds. The
+  // tracking and contrast checks read both, so the fixture has to serve them.
+  await page.route('**/api/products**', (route) =>
+    route.fulfill({ json: { success: true, count: 1, data: [fixtureProduct] } }),
+  );
+  await page.route('**/api/services**', (route) => {
+    if (route.request().method() !== 'GET') {
+      return route.fulfill({ json: { success: true, data: {} } });
+    }
+    const trade = new URL(route.request().url()).searchParams.get('tradeCategory');
+    const rows = !trade || trade === 'All'
+      ? [fixtureService]
+      : [fixtureService].filter((service) => service.tradeCategory === trade);
+    return route.fulfill({ json: { success: true, count: rows.length, data: rows } });
+  });
   await page.route('**/api/stores**', async (route) => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/stores') {
@@ -559,6 +597,22 @@ const visible = async (page, locator) => {
     return await locator.first().isVisible();
   } catch {
     return false;
+  }
+};
+
+/**
+ * A storefront deep link resolves its store from the directory after the app boots. Under the
+ * mocked API that can take several seconds on a loaded machine, so wait once, explicitly,
+ * instead of letting each assertion race the render.
+ */
+const waitForStorefrontEmpty = async (page) => {
+  const heading = page.locator('#storefront-empty-title');
+  try {
+    await heading.waitFor({ state: 'visible', timeout: 45000 });
+  } catch {
+    await page
+      .screenshot({ path: `${OUT}/storefront-empty-timeout.png`, fullPage: true })
+      .catch(() => {});
   }
 };
 
@@ -692,8 +746,8 @@ async function openDesktop() {
 
     // A storefront with no published products should still look intentional.
     await page.goto(`${BASE}/stores/amans`, { waitUntil: 'domcontentloaded' });
+    await waitForStorefrontEmpty(page);
     const emptyStorefront = page.getByRole('heading', { name: /Amans is getting its shelves ready/i });
-    await emptyStorefront.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
     check(
       'empty storefront: dedicated empty layout appears',
       await visible(page, emptyStorefront),
@@ -790,6 +844,51 @@ async function openMobile() {
   }
 }
 
+/**
+ * A storefront deep link must show its loading skeleton while the catalog read is in flight
+ * and must never flash the empty layout first. The catalog response is delayed so the loading
+ * window is observable, and an init-script observer records any empty-layout render.
+ */
+async function openStorefrontLoading() {
+  const { context, page } = await open({ width: 1440, height: 900 }, false, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    window.__storefrontEmptyFlash = false;
+    new MutationObserver(() => {
+      if (document.getElementById('storefront-empty-title')) window.__storefrontEmptyFlash = true;
+    }).observe(document, { childList: true, subtree: true });
+  });
+  try {
+    await page.route('**/api/stores/amans', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return route.fulfill({
+        json: { success: true, data: { store: fixtureStores[1], products: [] } },
+      });
+    });
+    await page.goto(`${BASE}/stores/amans`, { waitUntil: 'domcontentloaded' });
+
+    const skeleton = page.locator('[role="status"]').filter({ hasText: 'Loading store catalog' });
+    await skeleton.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+    check('storefront loading: skeleton appears while the catalog is in flight', await visible(page, skeleton));
+    check(
+      'storefront loading: empty layout never flashes before the catalog settles',
+      !(await page.evaluate(() => window.__storefrontEmptyFlash)),
+    );
+    await page.screenshot({ path: `${OUT}/storefront-loading.png` });
+
+    await waitForStorefrontEmpty(page);
+    check(
+      'storefront loading: empty layout replaces the skeleton once settled',
+      await visible(page, page.getByRole('heading', { name: /Amans is getting its shelves ready/i })),
+    );
+    check('storefront loading: skeleton is removed after the read', !(await visible(page, skeleton)));
+  } catch (err) {
+    check('storefront loading flow completed without throwing', false, err.message);
+    await page.screenshot({ path: `${OUT}/storefront-loading-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 async function openDark() {
   const { context, page } = await open({ width: 1440, height: 900 }, false, () => {
     localStorage.setItem('abu_marketplace_theme', 'dark');
@@ -815,8 +914,17 @@ async function openDark() {
             return (hi + 0.05) / (lo + 0.05);
           };
           const text = document.querySelector(textSelector);
-          const background = document.querySelector(bgSelector);
-          if (!text || !background) return null;
+          // The card/section that paints the background is the text's own ancestor, not
+          // whichever element happens to come first in the document.
+          const background = text?.closest(bgSelector) || document.querySelector(bgSelector);
+          if (!text || !background) {
+            return {
+              ratio: 0,
+              missing: !text ? 'text' : 'background',
+              url: location.pathname,
+              body: document.body.innerText.slice(0, 80),
+            };
+          }
           const color = getComputedStyle(text).color;
           const bg = getComputedStyle(background).backgroundColor;
           return { ratio: Number(ratio(color, bg).toFixed(2)), color, bg };
@@ -845,7 +953,7 @@ async function openDark() {
     await page.screenshot({ path: `${OUT}/stores-dark-desktop.png` });
 
     await page.goto(`${BASE}/stores/amans`, { waitUntil: 'domcontentloaded' });
-    await page.locator('#storefront-empty-title').waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+    await waitForStorefrontEmpty(page);
     const emptyContrast = await contrastOf('#storefront-empty-title', 'section');
     check(
       'dark: empty storefront heading contrast is at least 4.5:1',
@@ -1336,6 +1444,7 @@ async function openAdminDisputes() {
 try {
   await openDesktop();
   await openMobile();
+  await openStorefrontLoading();
   await openDark();
   await openMerchant();
   await openRider();

@@ -599,7 +599,7 @@ export default function App() {
     selectedStoreFilter,
     setSelectedStoreFilter,
     storeCatalog,
-    isStoreCatalogLoading,
+    hasLoadedStoreCatalog,
     storefrontItems,
     filteredProducts,
     storefrontCategories,
@@ -1154,7 +1154,7 @@ export default function App() {
           services={services}
           onBookService={(srv) => setSelectedServiceToBook(srv)}
           onOpenRegisterModal={() => handleOpenMerchantHub('service')}
-          showRegisterCta={intent !== 'buyer'}
+          showRegisterCta={intent === 'seller'}
         />
       )}
 
@@ -2024,7 +2024,7 @@ export default function App() {
               </div>
 
               {selectedStoreFilter && filteredProducts.length === 0 ? (
-                isStoreCatalogLoading && !storeCatalog ? (
+                !hasLoadedStoreCatalog ? (
                   <StorefrontCatalogSkeleton />
                 ) : (
                   <StorefrontEmptyState

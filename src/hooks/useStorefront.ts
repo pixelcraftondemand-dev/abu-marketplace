@@ -93,6 +93,9 @@ export interface UseStorefrontResult {
   setSelectedStoreFilter: (store: VendorStore | null) => void;
   storeCatalog: Product[] | null;
   isStoreCatalogLoading: boolean;
+  /** True once the open storefront's catalog read has settled, so the empty layout never
+   *  flashes before that read has even started. */
+  hasLoadedStoreCatalog: boolean;
   storefrontItems: Product[];
   filteredProducts: Product[];
   storefrontCategories: Category[];
@@ -125,6 +128,7 @@ export function useStorefront({
   // guessed from the seller name on marketplace products.
   const [storeCatalog, setStoreCatalog] = useState<Product[] | null>(null);
   const [isStoreCatalogLoading, setIsStoreCatalogLoading] = useState(false);
+  const [hasLoadedStoreCatalog, setHasLoadedStoreCatalog] = useState(false);
   const [sortBy, setSortBy] = useState<StoreSort>(initialFilters?.sort ?? 'featured');
   const [onlyVerified, setOnlyVerified] = useState(false);
   const [inStockOnly, setInStockOnly] = useState(initialFilters?.stock ?? false);
@@ -149,10 +153,12 @@ export function useStorefront({
     if (!selectedStoreFilter) {
       setStoreCatalog(null);
       setIsStoreCatalogLoading(false);
+      setHasLoadedStoreCatalog(false);
       return;
     }
     let cancelled = false;
     setIsStoreCatalogLoading(true);
+    setHasLoadedStoreCatalog(false);
     const key = selectedStoreFilter.slug || selectedStoreFilter.id;
     void api.getStore(key).then((result) => {
       if (cancelled) return;
@@ -169,6 +175,7 @@ export function useStorefront({
           : null,
       );
       setIsStoreCatalogLoading(false);
+      setHasLoadedStoreCatalog(true);
     });
     return () => {
       cancelled = true;
@@ -331,6 +338,7 @@ export function useStorefront({
     setSelectedStoreFilter,
     storeCatalog,
     isStoreCatalogLoading,
+    hasLoadedStoreCatalog,
     storefrontItems,
     filteredProducts,
     storefrontCategories,
