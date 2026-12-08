@@ -119,6 +119,11 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
       onShowToast?.(`Delivery confirmed for ${run.trackingNumber}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not confirm the delivery');
+      // DealGuard orders need the buyer's key: open the key form straight away.
+      if ((err as { code?: string | null })?.code === 'DELIVERY_KEY_REQUIRED') {
+        setDeliveryKey('');
+        setKeyRunId(run.id);
+      }
     } finally {
       setConfirmingId(null);
     }

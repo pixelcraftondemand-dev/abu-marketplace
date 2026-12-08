@@ -104,8 +104,9 @@ in reporting.
 4. **Reviews have no store reply or moderation.** The store page now lists the stars and
    comments buyers leave, but a merchant cannot answer a review and an abusive comment has
    to be removed in the database.
-5. **No delivery evidence.** A handover photo or a one-time code from the buyer would make
-   confirmation harder to dispute than a single press.
+5. **Delivery evidence on cash orders.** Paid (DealGuard) orders can only be closed by a
+   rider with the buyer's 5-character key. Pay on Delivery orders can still be closed by
+   the assigned rider's phone alone; a handover photo would make those harder to dispute.
 6. **Tracking lookup is unauthenticated.** The tracking number is still the only secret,
    but new codes are 8 characters from a 31-symbol alphabet drawn with `crypto.randomInt`
    (`ABU-SL-XXXX-XXXX`, about 850 billion codes), and lookups are capped at 60 per client

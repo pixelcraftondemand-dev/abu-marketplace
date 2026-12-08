@@ -2,6 +2,7 @@ import dotenv from 'dotenv';
 dotenv.config();
 
 import express, { type Request, type Response, type NextFunction, type RequestHandler } from 'express';
+import crypto from 'crypto';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
@@ -111,7 +112,7 @@ import {
   switchToCash,
   type PaymentRecord,
 } from './server/payments.js';
-import { AnbarrEscrowProvider, anbarrHoldId, cancellationDecision } from './server/dealGuard.js';
+import { AnbarrEscrowProvider, anbarrHoldId, autoReleaseDecision, cancellationDecision } from './server/dealGuard.js';
 import { buildTrackingTimeline } from './server/fulfillment.js';
 import {
   assertOrderSchemaComplete,
@@ -419,7 +420,11 @@ async function secureOrderWithDealGuard(record: PaymentRecord) {
 }
 
 /** DealGuard: delivery is confirmed, so the seller gets the held money. Safe to repeat. */
-async function releaseDealGuard(orderId: string, actor: { id?: string | null; role?: string | null }) {
+async function releaseDealGuard(
+  orderId: string,
+  actor: { id?: string | null; role?: string | null },
+  eventType: 'release' | 'auto_release' = 'release',
+) {
   if (!isSupabaseConfigured()) return 'none';
   const { data: order } = await supabaseAdmin
     .from('orders')
@@ -432,7 +437,7 @@ async function releaseDealGuard(orderId: string, actor: { id?: string | null; ro
     const { transactionId } = await escrowProvider.release(order.escrow_hold_id, 'vendor');
     await supabaseAdmin.from('orders').update({ escrow_status: 'released' }).eq('id', orderId);
     await supabaseAdmin.from('escrow_audit_log').insert({
-      event_type: 'release',
+      event_type: eventType,
       order_id: orderId,
       hold_id: order.escrow_hold_id,
       actor_id: actor.id || null,
@@ -445,6 +450,61 @@ async function releaseDealGuard(orderId: string, actor: { id?: string | null; ro
     console.error('[dealguard] release failed; still held:', err instanceof Error ? err.message : err);
     return 'release_pending';
   }
+}
+
+/**
+ * DealGuard sweeper: pays sellers whose delivery is settled. It retries releases that failed
+ * after the buyer confirmed, and releases unconfirmed deliveries once the buyer's report window
+ * (3 days) has passed with no dispute. Safe to run on several instances: the release is
+ * idempotent in Anbarr Pay and only a still-held order is touched.
+ */
+async function sweepDealGuard(now: number = Date.now()): Promise<{ released: number; failed: number }> {
+  const summary = { released: 0, failed: 0 };
+  if (!isSupabaseConfigured() || !anbarrGateway) return summary;
+  const { data: orders, error } = await supabaseAdmin
+    .from('orders')
+    .select('id, order_status, escrow_status, escrow_hold_id, delivered_at, delivery_confirmed_by, delivery_key_used_at')
+    .eq('escrow_status', 'held')
+    .eq('order_status', 'delivered')
+    .like('escrow_hold_id', 'anbarr:%')
+    .limit(200);
+  if (error) {
+    console.error('[dealguard] sweep could not list held orders:', error.message);
+    return summary;
+  }
+  if (!orders?.length) return summary;
+  const { data: disputes } = await supabaseAdmin
+    .from('disputes')
+    .select('order_id')
+    .eq('status', 'open')
+    .in('order_id', orders.map((order) => order.id));
+  const disputed = new Set((disputes || []).map((row) => row.order_id));
+  for (const order of orders) {
+    const buyerConfirmed = order.delivery_confirmed_by === 'customer' || Boolean(order.delivery_key_used_at);
+    const decision = autoReleaseDecision(
+      {
+        orderStatus: order.order_status,
+        escrowStatus: order.escrow_status,
+        escrowHoldId: order.escrow_hold_id,
+        deliveredAt: order.delivered_at,
+        buyerConfirmed,
+        hasOpenDispute: disputed.has(order.id),
+      },
+      now,
+    );
+    if (decision !== 'release') continue;
+    const outcome = await releaseDealGuard(
+      order.id,
+      { id: null, role: 'system' },
+      buyerConfirmed ? 'release' : 'auto_release',
+    );
+    if (outcome === 'released') summary.released += 1;
+    else if (outcome === 'release_pending') summary.failed += 1;
+  }
+  if (summary.released || summary.failed) {
+    console.log(`[dealguard] sweep released ${summary.released}, still pending ${summary.failed}`);
+  }
+  return summary;
 }
 
 function paymentErrorResponse(res: Response, error: unknown) {
@@ -2170,6 +2230,24 @@ app.patch('/api/admin/disputes/:id', requireSupabaseForBearer, async (req: Reque
 
 // 6. Payments through Anbarr Pay
 
+/**
+ * DealGuard sweep for hosts without a long-running process (Vercel Cron calls this hourly
+ * with `Authorization: Bearer $CRON_SECRET`). Without CRON_SECRET the route does not exist.
+ */
+app.get('/api/cron/dealguard', async (req: Request, res: Response) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || secret.length < 16) return res.status(404).json({ success: false, error: 'Not found' });
+  const header = String(req.headers.authorization || '');
+  const expected = `Bearer ${secret}`;
+  const a = Buffer.from(header);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
+  const summary = await sweepDealGuard();
+  res.json({ success: true, data: summary });
+});
+
 /** Tells the checkout which payment methods it may offer. */
 app.get('/api/payments/options', (_req: Request, res: Response) => {
   res.json({ success: true, data: { mobileMoney: Boolean(anbarrGateway), methods: anbarrGateway ? ['cash', 'orange', 'afrimoney'] : ['cash'] } });
@@ -2332,7 +2410,7 @@ app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Re
     res.json({
       success: true,
       message: refunded
-        ? 'Order cancelled and your payment refunded. ABU support sends it back to your mobile-money number.'
+        ? 'Order cancelled and refunded. The money is on its way back to the mobile-money number you paid with.'
         : 'Order cancelled.',
       data: { orderStatus: 'cancelled', refunded },
     });
@@ -3029,6 +3107,22 @@ app.post('/api/rider/orders/:orderId/confirm', async (req: Request, res: Respons
   if (!riderPhone) {
     return res.status(400).json({ success: false, error: 'Enter the phone number assigned to this delivery' });
   }
+  // A DealGuard order is closed only with the buyer's key: a phone number alone is not proof
+  // the buyer has the goods, and it would leave the held money with no one to release it.
+  if (isSupabaseConfigured()) {
+    const { data: keyed } = await supabaseAdmin
+      .from('orders')
+      .select('delivery_key_hash')
+      .eq('id', req.params.orderId)
+      .maybeSingle();
+    if (keyed?.delivery_key_hash) {
+      return res.status(409).json({
+        success: false,
+        code: 'DELIVERY_KEY_REQUIRED',
+        error: "This order is protected by DealGuard. Ask the buyer for their 5-character delivery key and enter it instead.",
+      });
+    }
+  }
   try {
     const result = await confirmOrderDelivery(req.params.orderId, { by: 'rider', riderPhone });
     void notifyBuyerOfMilestone(req.params.orderId, 'delivered');
@@ -3608,6 +3702,13 @@ async function startServer() {
   // waits for the probe and refuses to start with the exact missing columns named.
   if (process.env.NODE_ENV === 'production') {
     assertOrderSchemaComplete(await schemaCheck);
+  }
+
+  // DealGuard: pay sellers whose deliveries are settled, hourly (and once shortly after boot).
+  if (anbarrGateway) {
+    const runSweep = () => void sweepDealGuard().catch((err) => console.error('[dealguard] sweep failed:', err));
+    setTimeout(runSweep, 60_000).unref();
+    setInterval(runSweep, 60 * 60 * 1000).unref();
   }
 
   if (process.env.NODE_ENV === 'production') {

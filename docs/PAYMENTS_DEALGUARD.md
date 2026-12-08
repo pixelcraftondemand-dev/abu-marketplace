@@ -32,7 +32,22 @@ Holds live in Anbarr Pay's ledger, not in ABU, so a restart or a bug in ABU cann
 
 Without these settings ABU starts normally and offers Pay on Delivery only.
 
+## Automatic release
+
+Money is never left held forever. A sweep runs hourly (inside the Node server, or on Vercel through the cron in `vercel.json` calling `GET /api/cron/dealguard` with `Authorization: Bearer $CRON_SECRET`):
+
+- if the buyer confirmed delivery or the rider entered the buyer's key but the release failed (for example Anbarr Pay was briefly down), it retries the release;
+- if a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money to the seller (`auto_release` in `escrow_audit_log`);
+- an open dispute keeps the money held until support decides.
+
+The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: the rider must enter the buyer's 5-character key.
+
+Note: Vercel's Hobby plan runs crons only once a day; hourly needs Pro. A daily run still works, just later.
+
+## Refunds
+
+When a mobile-money order is refunded (buyer cancels in time, or support resolves a dispute), Anbarr Pay reverses the payment in its ledger and **pays the money back to the phone that paid** through Monime payouts. If a payout fails (for example the Monime account is short of funds), the refund still stands and the payout is retried with `POST /v1/checkouts/{id}/refund-payouts/retry` on Anbarr Pay.
+
 ## Not done yet
 
-- **Automatic release** when a buyer never confirms and opens no dispute. Today support releases it from the dispute screen. A scheduled job should release holds some days after delivery.
-- **Refunds to a phone.** Anbarr Pay reverses the payment in its ledger, but sending money back to a buyer's mobile-money wallet needs Monime payouts, which are not built yet.
+- **Refund payout status in ABU.** ABU tells the buyer the money is on its way but does not yet show when the payout completes or fails; check `refund_payout` on the Anbarr Pay checkout.

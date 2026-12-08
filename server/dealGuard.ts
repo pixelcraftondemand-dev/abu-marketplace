@@ -121,3 +121,34 @@ export function cancellationDecision(input: CancellationInput): CancellationDeci
   }
   return { allowed: true, refund: held, closePayment: input.paymentStatus === 'awaiting_payment' };
 }
+
+/** How long a buyer has to report a problem after a delivery nobody confirmed with the key. */
+export const AUTO_RELEASE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
+
+export interface AutoReleaseInput {
+  orderStatus: string;
+  escrowStatus: string | null;
+  escrowHoldId: string | null;
+  deliveredAt: string | null;
+  /** True when the buyer confirmed receipt or the rider entered the buyer's key. */
+  buyerConfirmed: boolean;
+  hasOpenDispute: boolean;
+}
+
+/**
+ * What the DealGuard sweeper does with one order:
+ * - `release`: pay the seller now. Either the buyer confirmed (an earlier release failed and
+ *   is retried) or the delivery is older than the report window with no dispute.
+ * - `wait`: delivered, but the buyer may still report a problem.
+ * - `skip`: nothing to release here (not held, not ours, not delivered, or disputed).
+ */
+export function autoReleaseDecision(input: AutoReleaseInput, now: number = Date.now()): 'release' | 'wait' | 'skip' {
+  if (input.escrowStatus !== 'held') return 'skip';
+  if (!input.escrowHoldId || !input.escrowHoldId.startsWith(ANBARR_HOLD_PREFIX)) return 'skip';
+  if (input.orderStatus !== 'delivered') return 'skip';
+  if (input.hasOpenDispute) return 'skip';
+  if (input.buyerConfirmed) return 'release';
+  const delivered = input.deliveredAt ? Date.parse(input.deliveredAt) : NaN;
+  if (!Number.isFinite(delivered)) return 'wait';
+  return now - delivered >= AUTO_RELEASE_AFTER_MS ? 'release' : 'wait';
+}

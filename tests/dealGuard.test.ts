@@ -4,7 +4,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import {
+  AUTO_RELEASE_AFTER_MS,
   AnbarrEscrowProvider,
+  autoReleaseDecision,
   anbarrHoldId,
   cancellationDecision,
   checkoutIdFromHold,
@@ -102,4 +104,31 @@ test('holds are routed: Anbarr ones to Anbarr Pay, everything else to the mock',
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('the sweeper pays the seller only once a delivery is settled and undisputed', () => {
+  const now = Date.parse('2026-12-08T12:00:00Z');
+  const base = {
+    orderStatus: 'delivered',
+    escrowStatus: 'held',
+    escrowHoldId: anbarrHoldId('chk_1'),
+    deliveredAt: new Date(now - 60 * 60 * 1000).toISOString(),
+    buyerConfirmed: false,
+    hasOpenDispute: false,
+  };
+  // Fresh, unconfirmed delivery: the buyer can still report a problem.
+  assert.equal(autoReleaseDecision(base, now), 'wait');
+  // Past the report window with no dispute: release.
+  const old = new Date(now - AUTO_RELEASE_AFTER_MS - 1000).toISOString();
+  assert.equal(autoReleaseDecision({ ...base, deliveredAt: old }, now), 'release');
+  // Buyer confirmed (an earlier release failed): retry straight away.
+  assert.equal(autoReleaseDecision({ ...base, buyerConfirmed: true }, now), 'release');
+  // An open dispute keeps the money held however old the delivery is.
+  assert.equal(autoReleaseDecision({ ...base, deliveredAt: old, hasOpenDispute: true }, now), 'skip');
+  // Not delivered, already released, or a mock (cash) hold: nothing to do.
+  assert.equal(autoReleaseDecision({ ...base, orderStatus: 'in_transit', deliveredAt: old }, now), 'skip');
+  assert.equal(autoReleaseDecision({ ...base, escrowStatus: 'released', deliveredAt: old }, now), 'skip');
+  assert.equal(autoReleaseDecision({ ...base, escrowHoldId: 'hold_mock_1', deliveredAt: old }, now), 'skip');
+  // A delivered order missing its timestamp waits for support rather than guessing.
+  assert.equal(autoReleaseDecision({ ...base, deliveredAt: null }, now), 'wait');
 });
