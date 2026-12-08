@@ -30,7 +30,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   currentUser,
   onOpenAuth,
 }) => {
-  // Start completely empty. Only prefill from the logged-in user's own profile data.
+  // Start completely empty: everything here is the customer's own declaration for this job.
   const [customerName, setCustomerName] = useState('');
   const [rawPhone, setRawPhone] = useState('');
   const [location, setLocation] = useState('');
@@ -39,32 +39,23 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   const [paymentMethod, setPaymentMethod] = useState<MobileMoneyProvider>('cash');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  // Reset form state when the modal opens and when it closes.
-  // Only prefill from the user's own profile (name, phone, email), never from
-  // the technician or another user's data.
+  // Reset form state when the modal opens and when it closes. The booking is the
+  // customer's own declaration, so nothing is prefilled: a cached profile name or phone
+  // from another session must never appear in these fields.
   const resetForm = useCallback(() => {
-    setCustomerName(currentUser?.name || '');
-    setRawPhone(currentUser?.phoneNumber || currentUser?.whatsappNumber || '');
+    setCustomerName('');
+    setRawPhone('');
     setLocation('');
     setPreferredTime('');
     setIssueDescription('');
     setPaymentMethod('cash');
     setIsSubmitting(false);
-  }, [currentUser]);
+  }, []);
 
+  // Reset only when the service being booked changes (or the modal closes). Depending on
+  // currentUser here would wipe what the customer is typing when the profile API resolves.
   useEffect(() => {
-    if (service) {
-      resetForm();
-    } else {
-      // Reset when modal closes
-      setCustomerName('');
-      setRawPhone('');
-      setLocation('');
-      setPreferredTime('');
-      setIssueDescription('');
-      setPaymentMethod('cash');
-      setIsSubmitting(false);
-    }
+    resetForm();
   }, [service, resetForm]);
 
   if (!service) return null;
