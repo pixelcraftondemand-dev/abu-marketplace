@@ -9,13 +9,17 @@ on:
 permissions:
   contents: read
 
+# One run per branch: a new push cancels the previous, still-running CI.
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  NODE_VERSION: '22'
+
 jobs:
-  store-lifecycle:
-    name: Store lifecycle tests
+  static:
+    name: Typecheck, build & audit
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -23,12 +27,20 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
 
       # Vercel installs this repo with bun.lock; package-lock.json is intentionally ignored.
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.x
+
+      - name: Cache bun install
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
@@ -36,14 +48,19 @@ jobs:
       - name: Typecheck
         run: npm run lint
 
-      - name: Run store lifecycle tests
-        run: npm run test:store-lifecycle
+      # The Vercel build can fail where the typecheck passes (missing import, bad asset).
+      # Build here so a broken bundle is caught in review, not in production.
+      - name: Production build
+        run: npm run build
 
-      - name: Run merchant applications HTTP tests
-        run: npm run test:merchant-applications-http
+      # Report known advisories without blocking merges. A new high/critical advisory
+      # should be triaged, not silently merged past, so the step is visible but non-fatal.
+      - name: Dependency audit (production)
+        continue-on-error: true
+        run: npm audit --omit=dev --audit-level=high
 
-  browser-experiences:
-    name: Buyer / services / seller browser checks
+  test:
+    name: Test suite
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -51,17 +68,54 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: ${{ env.NODE_VERSION }}
 
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.x
 
+      - name: Cache bun install
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
-      # Builds the real app with Clerk stubbed and mocked store APIs, so no secrets or
-      # external services are needed. GitHub's Ubuntu image ships Google Chrome.
+      - name: Run all tests
+        run: npm test
+
+  browser:
+    name: Browser experience checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.x
+
+      - name: Cache bun install
+        uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: ${{ runner.os }}-bun-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-bun-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      # Builds the real app with Clerk stubbed and mocked APIs, so no secrets or external
+      # services are needed. GitHub's Ubuntu image ships Google Chrome.
       - name: Build browser-check bundle
         run: npm run test:browser:build
 
@@ -89,23 +143,72 @@ jobs:
           path: .browser-check-artifacts/
           if-no-files-found: ignore
 
-  full-suite:
-    name: Full test suite
+  docker:
+    name: Docker image builds
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - uses: docker/setup-buildx-action@v3
+
+      # No secrets are needed: the Clerk publishable key defaults to empty in the
+      # Dockerfile, which is enough to prove the image builds. Cached in the GitHub
+      # Actions cache so unchanged layers are not rebuilt on every pull request.
+      - name: Build image
+        uses: docker/build-push-action@v6
         with:
-          node-version: 22
+          context: .
+          push: false
+          load: true
+          tags: abu-marketplace:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
 
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.x
+      # A build can succeed while the entrypoint is broken, so start the image and
+      # require the health endpoint to answer. Clerk/Supabase are unset, and
+      # /api/health is a liveness probe that reports readiness in its body, so this
+      # checks the process serves requests rather than that config is complete.
+      - name: Smoke test the image
+        run: |
+          docker run -d --name abu-marketplace-ci -p 3000:3000 abu-marketplace:ci
+          for i in $(seq 1 30); do
+            if curl -sf http://localhost:3000/api/health > /tmp/health.json; then
+              cat /tmp/health.json
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::The container did not answer /api/health in time."
+          docker logs abu-marketplace-ci
+          exit 1
 
-      - name: Install dependencies
-        run: bun install --frozen-lockfile
+      - name: Container logs
+        if: failure()
+        run: docker logs abu-marketplace-ci || true
 
-      - name: Run all tests
-        run: npx tsx --test tests/*.test.ts
+      - name: Stop container
+        if: always()
+        run: docker rm -f abu-marketplace-ci || true
+
+  # A single required check for branch protection, so the required list does not have to
+  # be updated every time a job is added.
+  ci:
+    name: CI
+    runs-on: ubuntu-latest
+    if: always()
+    needs: [static, test, browser, docker]
+    steps:
+      - name: Verify every job succeeded
+        run: |
+          echo "static: ${{ needs.static.result }}"
+          echo "test: ${{ needs.test.result }}"
+          echo "browser: ${{ needs.browser.result }}"
+          echo "docker: ${{ needs.docker.result }}"
+          if [ "${{ needs.static.result }}" != "success" ] \
+            || [ "${{ needs.test.result }}" != "success" ] \
+            || [ "${{ needs.browser.result }}" != "success" ] \
+            || [ "${{ needs.docker.result }}" != "success" ]; then
+            echo "::error::One or more CI jobs did not succeed."
+            exit 1
+          fi

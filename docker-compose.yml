@@ -1,0 +1,92 @@
+# Local stack: the app container plus a database it can actually talk to.
+#
+# The server never opens a Postgres connection — it goes through supabase-js, which speaks
+# PostgREST's HTTP API — so "database" here means Postgres plus PostgREST, wired the way a
+# hosted Supabase project is. `db` holds the data, `rest` exposes it on the same paths the
+# app already calls, and `app` points SUPABASE_URL at `rest`.
+#
+#   docker compose up --build     app on http://localhost:3000
+#
+# Values are read from .env when it exists (Clerk keys, mail, and so on); the database
+# addresses below override the hosted ones from .env. Everything in this file is a local
+# development default, including the demo JWT signing secret and the service key derived
+# from it.
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-postgres}
+    ports:
+      # Exposed so psql, pg_dump and a schema restore can reach it from the host.
+      - '${POSTGRES_PORT:-5432}:5432'
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      # Runs once, on an empty volume, to create the roles and auth helpers that the RLS
+      # policies in supabase/migrations expect. See the file for details.
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres -d ${POSTGRES_DB:-postgres}']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  rest:
+    image: postgrest/postgrest:v12.2.12
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      PGRST_DB_URI: postgres://postgres:${POSTGRES_PASSWORD:-postgres}@db:5432/${POSTGRES_DB:-postgres}
+      PGRST_DB_SCHEMAS: public
+      PGRST_DB_ANON_ROLE: anon
+      # Demo secret from Supabase's local-development examples. The service key below is
+      # signed with it; both are for this local stack only and are worthless elsewhere.
+      PGRST_JWT_SECRET: ${LOCAL_JWT_SECRET:-super-secret-jwt-token-with-at-least-32-characters-long}
+      PGRST_SERVER_PORT: 3000
+      PGRST_LOG_LEVEL: info
+
+  # supabase-js requests `${SUPABASE_URL}/rest/v1/...`, the path a hosted project's gateway
+  # exposes. PostgREST serves at the root, so this forwards and strips that prefix.
+  api:
+    image: nginx:1.27-alpine
+    depends_on:
+      rest:
+        condition: service_started
+    volumes:
+      - ./docker/postgrest-proxy.conf:/etc/nginx/conf.d/default.conf:ro
+    ports:
+      - '${SUPABASE_API_PORT:-54321}:80'
+
+  app:
+    build:
+      context: .
+      args:
+        # Inlined into the browser bundle at build time, like the Vercel build. Rebuild
+        # the image after changing it.
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    # Clerk, mail and the optional integrations come from .env. It is optional so a clone
+    # can start the stack before anyone has filled the file in.
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      SUPABASE_URL: http://api:80
+      # service_role JWT signed with LOCAL_JWT_SECRET above: the server-side client's
+      # equivalent of SUPABASE_SECRET_KEY, valid against this stack only.
+      SUPABASE_SECRET_KEY: ${LOCAL_SUPABASE_SERVICE_KEY:-eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoic2VydmljZV9yb2xlIiwiaXNzIjoic3VwYWJhc2UtbG9jYWwiLCJpYXQiOjE3MDAwMDAwMDAsImV4cCI6MjAwMDAwMDAwMH0.9_WHxhoI9jZs8KndmscQgGXl1tLJEUNhIINpNsZNBRA}
+    ports:
+      - '${APP_PORT:-3000}:3000'
+    # server.ts closes the HTTP server on SIGTERM; give it time before the container dies.
+    stop_grace_period: 15s
+
+volumes:
+  pgdata:

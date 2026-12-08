@@ -1,0 +1,67 @@
+name: Deploy verification
+
+# Vercel deploys on push to main. This workflow does not deploy; it verifies the result,
+# so a release that is up but misconfigured (Clerk key rejected, Supabase unreachable,
+# approval queue exposed) fails loudly instead of silently serving broken sign-in.
+on:
+  deployment_status:
+  workflow_dispatch:
+    inputs:
+      url:
+        description: Deployment URL to verify
+        required: true
+        default: https://abumarketplace.shop
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Probe the live deployment
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only verify successful, non-preview deployments; a failed deploy is already red.
+    if: >
+      github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'deployment_status' &&
+       github.event.deployment_status.state == 'success' &&
+       github.event.deployment.environment != 'Preview')
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      # The doctor script uses only Node built-ins and the global fetch, so no install is
+      # needed. --live-only skips the local env and static checks and talks to the site.
+      - name: Resolve target URL
+        id: target
+        run: |
+          URL="${{ github.event.deployment_status.environment_url }}"
+          if [ -z "$URL" ]; then
+            URL="${{ github.event.deployment_status.target_url }}"
+          fi
+          if [ -z "$URL" ]; then
+            URL="${{ github.event.inputs.url }}"
+          fi
+          if [ -z "$URL" ]; then
+            URL="https://abumarketplace.shop"
+          fi
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Verifying $URL"
+
+      - name: Smoke test the deployment
+        run: node scripts/doctor.mjs --url "${{ steps.target.outputs.url }}" --live-only --max 12
+
+      - name: Upload doctor report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: doctor-report
+          path: doctor-report.json
+          if-no-files-found: ignore

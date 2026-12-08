@@ -1,0 +1,35 @@
+# Keep the build context small and the image free of local or secret material.
+
+# Dependencies are installed inside the image from the lockfile.
+node_modules
+**/node_modules
+
+# Build output is produced in the image.
+dist
+dist-browser-check
+
+# Local environment and secrets — never bake these into an image.
+.env
+.env.*
+!.env.example
+
+# History, editor and OS noise.
+.git
+.gitignore
+.github
+.vscode
+.idea
+*.log
+logs
+
+# Test and dev-only material the runtime does not need.
+tests
+.browser-check-artifacts
+.doctor-server.log
+doctor-report.json
+docs
+.supabase
+.local-escrow
+.quickcart-ref
+.freebuff
+.agents

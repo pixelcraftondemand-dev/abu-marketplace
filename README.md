@@ -71,6 +71,59 @@ Set these in `.env` locally and in Vercel under **Settings → Environment Varia
 Removed variables (`CLERK_DEV_PUBLISHABLE_KEY`, `CLERK_USE_DEV_INSTANCE`,
 `NEXT_PUBLIC_CLERK_*`) are no longer read — see [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
 
+## Docker
+
+Build a single image that serves the API and the built SPA on port 3000:
+
+```bash
+docker build \
+  --build-arg VITE_CLERK_PUBLISHABLE_KEY="$VITE_CLERK_PUBLISHABLE_KEY" \
+  -t abu-marketplace .
+docker run --rm -p 3000:3000 --env-file .env abu-marketplace
+```
+
+The publishable key is inlined into the browser bundle at build time (exactly as on
+Vercel), so rebuild the image after changing it. `CLERK_SECRET_KEY`, `SUPABASE_*` and the
+other server variables are read at runtime from `--env-file` (or `-e`), not baked in.
+
+The container builds `dist/` in a first stage and runs `server.ts` with Bun in a slim
+runtime stage as the unprivileged `bun` user. Unlike Vercel, which serves the static bundle
+itself, the container serves `dist/` from Express with SPA history fallback. `/api/health`
+is the health check, and `docker stop` reaches the existing `SIGTERM` graceful-shutdown
+handler.
+
+### Compose: app + local database
+
+`docker-compose.yml` starts four services: the app image, Postgres, PostgREST and a small
+nginx proxy. The app has no Postgres driver — it reaches Supabase through PostgREST's HTTP
+API — so a bare Postgres container would not be a database it can use. `db` stores the
+data, `rest` serves it, `api` adds the `/rest/v1` prefix that supabase-js always requests
+(a hosted project's gateway supplies it), and `app` is pointed at `api` instead of the
+hosted project. `docker/initdb/00-roles.sql` creates the Supabase-style roles and
+`auth.jwt()` helper that PostgREST and the RLS policies expect.
+
+```bash
+docker compose up --build
+```
+
+The app is on <http://localhost:3000>, Postgres on `5432` (for `psql`/`pg_dump`), and the
+Supabase-style API on `54321`. Clerk keys, mail settings and the rest are read from `.env`
+when it exists. `docker compose down` stops the stack; add `-v` to discard the database
+volume.
+
+**The local database starts empty** until the migrations are applied. `supabase/migrations`
+begins with a baseline for the tables the hosted project predates, so the repo alone can
+build a fresh database. Apply them in order once after the first start:
+
+```bash
+for file in supabase/migrations/*.sql; do
+  docker compose exec -T db psql -v ON_ERROR_STOP=1 -U postgres -d postgres < "$file"
+done
+```
+
+Without them the stack still starts, but pages and endpoints that need data return their
+usual "not configured"/error responses.
+
 ## Scripts
 
 | Command | What it does |
@@ -171,9 +224,25 @@ npx vite preview --config tests/browser/vite.config.ts --port 4173
 MOCK_API=1 BASE_URL=http://localhost:4173 npm run test:browser
 ```
 
-CI (`.github/workflows/ci.yml`) runs three jobs on Node 22 with Bun: typecheck plus the
-store-lifecycle and merchant-application HTTP suites, the browser experience checks, and
-the full test suite.
+CI (`.github/workflows/ci.yml`) runs four jobs on Node 22 with Bun — a `static` job
+(typecheck, production build, and a non-blocking production dependency audit), a `test`
+job (the full suite), a `browser` job (the Playwright experience checks), and a `docker`
+job that builds the image and smoke-tests `/api/health` from a running container — plus a
+single `CI` aggregator job. Require **CI** in branch protection so the required list does
+not need updating when a job is added.
+
+After a successful non-preview deploy, **Deploy verification**
+(`.github/workflows/deploy.yml`) runs the `doctor` script in `--live-only` mode against the
+deployment URL Vercel reports. It fails the check when sign-in, Supabase, the approval
+queue or the public store directory is unhealthy, and uploads `doctor-report.json`. Run
+the same probe manually against any URL with **Run workflow**, or locally with
+`npm run doctor -- --url <url> --live-only`.
 
 Deployment details — Clerk key pairing, `/api/health` verification, and Vercel setup —
 are in [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md).
+
+## Contributing
+
+See [`CONTRIBUTING.md`](CONTRIBUTING.md) for local setup, the checks a change must pass,
+and the conventions the codebase follows. Everyone taking part agrees to the
+[Code of Conduct](CODE_OF_CONDUCT.md).
