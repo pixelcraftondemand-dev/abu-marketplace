@@ -108,10 +108,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     setLiveTrackingError('');
   }, [selectedOrder?.id]);
 
-  // Follow the courier while the parcel is on the road. The last known position stays on
-  // screen once it is delivered, so the buyer can still see where it was handed over.
+  // Follow the courier while the parcel is on the road. Once it is delivered the polling
+  // stops, but the last recorded fix is fetched once so the buyer can still see where it
+  // was handed over.
   useEffect(() => {
-    if (!currentUser || !selectedOrder?.id || selectedOrder.orderStatus !== 'in_transit') return;
+    if (!currentUser || !selectedOrder?.id) return;
+    const status = selectedOrder.orderStatus;
+    const live = status === 'in_transit';
+    if (!live && status !== 'delivered') return;
     let cancelled = false;
     const load = async () => {
       try {
@@ -125,6 +129,11 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
       }
     };
     void load();
+    if (!live) {
+      return () => {
+        cancelled = true;
+      };
+    }
     const timer = window.setInterval(() => void load(), 15_000);
     return () => {
       cancelled = true;
@@ -545,7 +554,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5A6872]">
                       {displayOrder.orderStatus === 'in_transit'
                         ? 'Waiting for the courier to share a location. The map appears as soon as their phone sends the first fix.'
-                        : 'The live map turns on when the courier starts the delivery.'}
+                        : displayOrder.orderStatus === 'delivered'
+                          ? 'The courier did not share a location for this delivery.'
+                          : 'The live map turns on when the courier starts the delivery.'}
                     </p>
                   )
                 ) : (

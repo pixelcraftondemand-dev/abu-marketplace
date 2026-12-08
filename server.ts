@@ -59,6 +59,7 @@ import {
   recordRiderPosition,
   getLatestRiderPosition,
   getRiderPositionHistory,
+  clearRiderPositionHistory,
 } from './server/riderTracking.js';
 import {
   activeMerchantProducts,
@@ -1356,6 +1357,12 @@ app.patch('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: R
     return res.status(500).json({ success: false, error: 'Could not update order status' });
   }
   
+  // A delivery that ended without arriving keeps no courier trail: the fixes were only
+  // collected to follow a parcel that never reached the buyer.
+  if (status === 'cancelled' || status === 'refunded') {
+    await clearRiderPositionHistory(orderId);
+  }
+
   // Log status change
   await supabaseAdmin.from('order_status_history').insert({
     order_id: orderId,
