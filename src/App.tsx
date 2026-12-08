@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, lazy } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { 
   Header 
@@ -16,46 +16,21 @@ import {
   CartDrawer 
 } from './components/CartDrawer';
 import { 
-  CheckoutModal 
-} from './components/CheckoutModal';
-import { 
   OrderConfirmationModal 
 } from './components/OrderConfirmationModal';
 import { 
-  OrderTrackingModal 
-} from './components/OrderTrackingModal';
-import { 
-  RiderRunQueue 
-} from './components/RiderRunQueue';
-import { 
   StoreReviewsFeed 
 } from './components/StoreReviewsFeed';
-import { 
-  MerchantHubModal 
-} from './components/MerchantHubModal';
 import { 
   LocationPickerModal 
 } from './components/LocationPickerModal';
 import { 
   WishlistDrawer 
 } from './components/WishlistDrawer';
-import { 
-  BlueCollarServicesView 
-} from './components/BlueCollarServicesView';
 import { WelcomeGreeting } from './components/WelcomeGreeting';
-import { 
-  ServiceBookingModal 
-} from './components/ServiceBookingModal';
-import { 
-  StoresDirectoryView 
-} from './components/StoresDirectoryView';
 import { StoreSpotlight } from './components/StoreSpotlight';
 import { StorefrontCatalogSkeleton, StorefrontEmptyState } from './components/StorefrontEmptyState';
 import { MarketplaceCatalogSkeleton, MarketplaceEmptyState } from './components/MarketplaceEmptyState';
-import { 
-  PropertyVehiclesView 
-} from './components/PropertyVehiclesView';
-import PhotographyCreditsView from './components/PhotographyCreditsView';
 import { 
   ChatbotWidget 
 } from './components/ChatbotWidget';
@@ -65,15 +40,12 @@ import {
 import { 
   WhatsAppAuthModal 
 } from './components/WhatsAppAuthModal';
-import { LegalModal } from './components/LegalModal';
 import { MobileBottomBar } from './components/MobileBottomBar';
-import { AdminCMSModal } from './components/AdminCMSModal';
-import { AdminDisputes } from './components/AdminDisputes';
-import { AdminStoreApprovals } from './components/AdminStoreApprovals';
 import { AuthHealthBanner } from './components/AuthHealthBanner';
-import { ApplicationInbox } from './components/ApplicationInbox';
 import { NotificationInbox } from './components/NotificationInbox';
+import { OrderMilestoneToast } from './components/OrderMilestoneToast';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
+import { lazyNamed, MountWhenOpened, DeferredView } from './components/Deferred';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
 import { getProductOptions } from './lib/productOptions';
 import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
@@ -81,6 +53,7 @@ import { useCart } from './hooks/useCart';
 import { useStorefront } from './hooks/useStorefront';
 import { useVisibilityRefresh } from './hooks/useVisibilityRefresh';
 import { useNotifications } from './hooks/useNotifications';
+import { useBuyerOrders } from './hooks/useBuyerOrders';
 import { categorizeProduct } from './lib/autoCategory';
 import {
   detectDeliveryLocation,
@@ -93,6 +66,7 @@ import {
   saveInboxReadIds,
 } from './lib/applicationInbox';
 import { buildOrderInbox } from './lib/orderInbox';
+import { isOrderMilestoneNotification } from './lib/orderMilestones';
 import { mergeInboxMessages } from './lib/inbox';
 
 import { 
@@ -111,6 +85,7 @@ import { SIERRA_LEONE_LOCATIONS } from './data/mockData';
 import {
   api,
   setClerkTokenProvider,
+  type AppNotification,
   type MerchantSaleRow,
   type StoreSubmission,
 } from './services/api';
@@ -138,6 +113,22 @@ import {
   BookOpen,
   ShoppingBag
 } from 'lucide-react';
+
+// Panels most shoppers never open load on first use instead of in the main bundle.
+const CheckoutModal = lazyNamed(() => import('./components/CheckoutModal'), 'CheckoutModal');
+const OrderTrackingModal = lazyNamed(() => import('./components/OrderTrackingModal'), 'OrderTrackingModal');
+const RiderRunQueue = lazyNamed(() => import('./components/RiderRunQueue'), 'RiderRunQueue');
+const MerchantHubModal = lazyNamed(() => import('./components/MerchantHubModal'), 'MerchantHubModal');
+const ServiceBookingModal = lazyNamed(() => import('./components/ServiceBookingModal'), 'ServiceBookingModal');
+const BlueCollarServicesView = lazyNamed(() => import('./components/BlueCollarServicesView'), 'BlueCollarServicesView');
+const StoresDirectoryView = lazyNamed(() => import('./components/StoresDirectoryView'), 'StoresDirectoryView');
+const PropertyVehiclesView = lazyNamed(() => import('./components/PropertyVehiclesView'), 'PropertyVehiclesView');
+const LegalModal = lazyNamed(() => import('./components/LegalModal'), 'LegalModal');
+const AdminCMSModal = lazyNamed(() => import('./components/AdminCMSModal'), 'AdminCMSModal');
+const AdminDisputes = lazyNamed(() => import('./components/AdminDisputes'), 'AdminDisputes');
+const AdminStoreApprovals = lazyNamed(() => import('./components/AdminStoreApprovals'), 'AdminStoreApprovals');
+const ApplicationInbox = lazyNamed(() => import('./components/ApplicationInbox'), 'ApplicationInbox');
+const PhotographyCreditsView = lazy(() => import('./components/PhotographyCreditsView'));
 
 /** Addresses that belong to the property track (short stays, estates, land, vehicles). */
 const PROPERTY_PATHS = ['/property', '/properties', '/real-estate', '/vehicles', '/land', '/stays'];
@@ -424,6 +415,32 @@ export default function App() {
   const notifications = useNotifications(Boolean(activeUser));
   const [isNotificationInboxOpen, setIsNotificationInboxOpen] = useState(false);
 
+  // The order milestone popup: one notice at a time, shown for notifications that arrive
+  // while this buyer is on the site. The first read only records a baseline, so signing in
+  // never greets anyone with a pile of old milestones.
+  const [milestoneNotice, setMilestoneNotice] = useState<AppNotification | null>(null);
+  const seenMilestoneIds = useRef<Set<string> | null>(null);
+  const dismissMilestone = useCallback(() => setMilestoneNotice(null), []);
+
+  useEffect(() => {
+    seenMilestoneIds.current = null;
+    setMilestoneNotice(null);
+  }, [activeUser?.id]);
+
+  useEffect(() => {
+    const milestones = notifications.items.filter(isOrderMilestoneNotification);
+    if (milestones.length === 0) return;
+    if (seenMilestoneIds.current === null) {
+      seenMilestoneIds.current = new Set(milestones.map((item) => item.id));
+      return;
+    }
+    const fresh = milestones.find(
+      (item) => !seenMilestoneIds.current!.has(item.id) && !item.read_at,
+    );
+    for (const item of milestones) seenMilestoneIds.current.add(item.id);
+    if (fresh) setMilestoneNotice(fresh);
+  }, [notifications.items]);
+
   /** Persists that this merchant has seen everything currently in the inbox. */
   const markInboxRead = useCallback(() => {
     if (!activeUser) return;
@@ -558,7 +575,14 @@ export default function App() {
   // The visitor's chosen experience. First-time visitors are asked once; afterwards the
   // choice is remembered and can be switched from the experience bar.
   const [intent, setIntent] = useState<VisitorIntent | null>(() => readStoredIntent());
-  const [isIntentChooserOpen, setIsIntentChooserOpen] = useState<boolean>(() => readStoredIntent() === null);
+  // Only the home page asks. A visitor who opened a shared link to a store, the services
+  // directory or another page came for that page, so it is shown straight away.
+  const [isIntentChooserOpen, setIsIntentChooserOpen] = useState<boolean>(() => {
+    if (readStoredIntent() !== null) return false;
+    if (typeof window === 'undefined') return true;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    return path === '' && !window.location.search;
+  });
 
   // Keep the address bar on the current view, so switching views is linkable and a
   // reload lands where the visitor was. Paths this app does not own (auth screens,
@@ -631,6 +655,11 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [selectedServiceToBook, setSelectedServiceToBook] = useState<BlueCollarService | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
+  // A shopper who opens the cart is likely to check out next: fetch that code now so the
+  // checkout opens instantly on a slow connection instead of showing a spinner.
+  useEffect(() => {
+    if (isCartOpen) void import('./components/CheckoutModal');
+  }, [isCartOpen]);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
   const [checkoutInitialMethod, setCheckoutInitialMethod] = useState<MobileMoneyProvider>('orange');
@@ -653,6 +682,22 @@ export default function App() {
   // confirmedOrder so closing the tracker does not reopen the confirmation receipt.
   const [trackingOrder, setTrackingOrder] = useState<Order | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
+
+  // Orders placed in this tab plus the buyer's persisted history. The union feeds both the
+  // inbox cards and the tracker, so an order placed yesterday is still one tap away.
+  const buyerOrders = useBuyerOrders(Boolean(activeUser));
+  const allOrders = useMemo(() => {
+    const merged = new Map<string, Order>();
+    for (const order of [...buyerOrders.orders, ...orders]) merged.set(order.id, order);
+    return [...merged.values()].sort((a, b) => (b.placedAt || '').localeCompare(a.placedAt || ''));
+  }, [buyerOrders.orders, orders]);
+  const milestoneOrder = useMemo(
+    () =>
+      milestoneNotice?.entity_id
+        ? allOrders.find((order) => order.id === milestoneNotice.entity_id) || null
+        : null,
+    [milestoneNotice, allOrders],
+  );
 
   // Toast Notification state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -812,6 +857,17 @@ export default function App() {
    * artisan directory, and selling reveals the store/listing tools. Clearing the store and
    * search state keeps the destination view from inheriting a stale filter.
    */
+  /** Dismissed without choosing: browse as a shopper, and stay on the current page. */
+  const handleSkipIntent = useCallback(() => {
+    setIntent('buyer');
+    setIsIntentChooserOpen(false);
+    try {
+      window.localStorage.setItem(VISITOR_INTENT_KEY, 'buyer');
+    } catch {
+      // Storage can be blocked; browsing still works for this visit.
+    }
+  }, []);
+
   const handleChooseIntent = (next: VisitorIntent) => {
     setIntent(next);
     setIsIntentChooserOpen(false);
@@ -995,6 +1051,10 @@ export default function App() {
     clearCart();
     setIsCheckoutOpen(false);
     setConfirmedOrder(newOrder);
+    // Pull the receipt notification now rather than at the next quiet poll, so the inbox
+    // and the first milestone popup are immediate.
+    void buyerOrders.refresh();
+    void notifications.refresh();
   };
 
   // Creation track handlers
@@ -1150,16 +1210,19 @@ export default function App() {
 
       {/* VIEW: BLUE-COLLAR SERVICES */}
       {activeView === 'services' && (
+        <DeferredView>
         <BlueCollarServicesView
           services={services}
           onBookService={(srv) => setSelectedServiceToBook(srv)}
           onOpenRegisterModal={() => handleOpenMerchantHub('service')}
           showRegisterCta={intent === 'seller'}
         />
+        </DeferredView>
       )}
 
       {/* VIEW: STORES DIRECTORY */}
       {activeView === 'stores' && (
+        <DeferredView>
         <StoresDirectoryView
           stores={stores}
           onSelectStore={handleSelectStore}
@@ -1167,13 +1230,14 @@ export default function App() {
           showCreateStoreCta={intent === 'seller'}
           isLoading={isStoresLoading}
         />
+        </DeferredView>
       )}
 
       {/* VIEW: PROPERTY, LAND & VEHICLES */}
-      {activeView === 'property' && <PropertyVehiclesView onOpenCredits={() => setActiveView('credits')} />}
+      {activeView === 'property' && <DeferredView><PropertyVehiclesView onOpenCredits={() => setActiveView('credits')} /></DeferredView>}
 
       {/* VIEW: PHOTOGRAPHY CREDITS (licences behind the seeded listing photos) */}
-      {activeView === 'credits' && <PhotographyCreditsView onBack={() => setActiveView('property')} />}
+      {activeView === 'credits' && <DeferredView><PhotographyCreditsView onBack={() => setActiveView('property')} /></DeferredView>}
 
       {/* VIEW: MARKETPLACE PRODUCTS (CLEAN, MINIMALIST SHOP-BY-CATEGORY LAYOUT) */}
       {activeView === 'marketplace' && (
@@ -2155,6 +2219,7 @@ export default function App() {
 
       {/* Blue-Collar Service Booking Modal */}
       {selectedServiceToBook && (
+        <MountWhenOpened open>
         <ServiceBookingModal
           service={selectedServiceToBook}
           onClose={() => setSelectedServiceToBook(null)}
@@ -2162,6 +2227,7 @@ export default function App() {
           currentUser={activeUser}
           onOpenAuth={() => handleOpenAuthModal('signin')}
         />
+        </MountWhenOpened>
       )}
 
       {/* Cart Drawer */}
@@ -2185,50 +2251,60 @@ export default function App() {
       />
 
       {/* Multi-Step Checkout Modal */}
-      <CheckoutModal
-        isOpen={isCheckoutOpen}
-        onClose={() => setIsCheckoutOpen(false)}
-        cartItems={cartItems}
-        currentLocation={currentLocation}
-        initialPaymentMethod={checkoutInitialMethod}
-        onOrderSuccess={handleOrderSuccess}
-        currentUser={activeUser}
-        onOpenAuth={() => handleOpenAuthModal('signin')}
-      />
+      <MountWhenOpened open={isCheckoutOpen}>
+        <CheckoutModal
+          isOpen={isCheckoutOpen}
+          onClose={() => setIsCheckoutOpen(false)}
+          cartItems={cartItems}
+          currentLocation={currentLocation}
+          initialPaymentMethod={checkoutInitialMethod}
+          onOrderSuccess={handleOrderSuccess}
+          currentUser={activeUser}
+          onOpenAuth={() => handleOpenAuthModal('signin')}
+        />
+      </MountWhenOpened>
 
       {/* Notification center: order, payment, service and system updates. */}
       <NotificationInbox
         isOpen={isNotificationInboxOpen}
         onClose={() => setIsNotificationInboxOpen(false)}
+        orders={activeUser ? allOrders : undefined}
+        onOpenOrder={(order) => {
+          setIsNotificationInboxOpen(false);
+          setTrackingOrder(order);
+          setIsOrderTrackingOpen(true);
+        }}
         onMarkAllRead={notifications.markAllRead}
         onRead={notifications.markRead}
       />
 
       {/* Merchant application inbox: receipts and review decisions. */}
-      <ApplicationInbox
-        isOpen={isInboxOpen}
-        onClose={() => {
-          markInboxRead();
-          setIsInboxOpen(false);
-        }}
-        messages={inboxMessages}
-        unreadCount={inboxUnreadCount}
-        onMarkAllRead={markInboxRead}
-        onOpenApplications={() => {
-          markInboxRead();
-          setIsInboxOpen(false);
-          handleOpenMerchantHub('applications');
-        }}
-        onOpenOrder={() => {
-          markInboxRead();
-          setIsInboxOpen(false);
-          // A sale notification belongs to the seller workspace even when the owner was
-          // browsing the marketplace as a buyer.
-          if (intent !== 'seller') handleChooseIntent('seller');
-          setMerchantHubTab('dashboard');
-          setIsMerchantHubOpen(true);
-        }}
-      />
+      <MountWhenOpened open={isInboxOpen}>
+        <ApplicationInbox
+          isOpen={isInboxOpen}
+          onClose={() => {
+            markInboxRead();
+            setIsInboxOpen(false);
+          }}
+          messages={inboxMessages}
+          unreadCount={inboxUnreadCount}
+          onMarkAllRead={markInboxRead}
+          onOpenApplications={() => {
+            markInboxRead();
+            setIsInboxOpen(false);
+            handleOpenMerchantHub('applications');
+          }}
+          onOpenOrder={() => {
+            markInboxRead();
+            setIsInboxOpen(false);
+            // A sale notification belongs to the seller workspace even when the owner was
+            // browsing the marketplace as a buyer.
+            if (intent !== 'seller') handleChooseIntent('seller');
+            setMerchantHubTab('dashboard');
+            setIsMerchantHubOpen(true);
+          }}
+        />
+      </MountWhenOpened>
 
       {/* Minimalist Authentication Modal (Google, Facebook, Apple) */}
       <WhatsAppAuthModal
@@ -2256,8 +2332,9 @@ export default function App() {
 
       {/* Live Order Tracker Modal */}
       {isOrderTrackingOpen && (
+        <MountWhenOpened open>
         <OrderTrackingModal
-          orders={orders}
+          orders={allOrders}
           activeOrder={trackingOrder}
           currentUser={activeUser}
           onOpenRiderQueue={() => {
@@ -2269,41 +2346,46 @@ export default function App() {
             setTrackingOrder(null);
           }}
         />
+        </MountWhenOpened>
       )}
 
       {/* A courier's assigned runs, read by the dispatch phone number */}
-      <RiderRunQueue
-        isOpen={isRiderQueueOpen}
-        onClose={() => setIsRiderQueueOpen(false)}
-        onShowToast={showToast}
-      />
+      <MountWhenOpened open={isRiderQueueOpen}>
+        <RiderRunQueue
+          isOpen={isRiderQueueOpen}
+          onClose={() => setIsRiderQueueOpen(false)}
+          onShowToast={showToast}
+        />
+      </MountWhenOpened>
 
 
       {/* 3-Track Merchant Hub: Create Store, Single Item, Blue-Collar Service */}
-      <MerchantHubModal
-        isOpen={isMerchantHubOpen}
-        onClose={() => {
-          setIsMerchantHubOpen(false);
-          // An approval, or a product saved from the dashboard, may have landed while the
-          // hub was open, so pick both the merchant's store and the public catalog up.
-          void refreshMyStore();
-          void refreshCatalog();
-        }}
-        onAddProduct={handleAddNewProduct}
-        onAddStore={handleAddNewStore}
-        onAddService={handleAddNewService}
-        onOpenCMS={isAdmin ? handleOpenCMS : undefined}
-        currentUser={activeUser}
-        products={products}
-        stores={stores}
-        onOpenAuth={() => handleOpenAuth('login')}
-        initialTab={merchantHubTab}
-        onApplicationsUpdated={handleApplicationsUpdated}
-        onViewStorefront={(store) => {
-          setIsMerchantHubOpen(false);
-          handleSelectStore(store);
-        }}
-      />
+      <MountWhenOpened open={isMerchantHubOpen}>
+        <MerchantHubModal
+          isOpen={isMerchantHubOpen}
+          onClose={() => {
+            setIsMerchantHubOpen(false);
+            // An approval, or a product saved from the dashboard, may have landed while the
+            // hub was open, so pick both the merchant's store and the public catalog up.
+            void refreshMyStore();
+            void refreshCatalog();
+          }}
+          onAddProduct={handleAddNewProduct}
+          onAddStore={handleAddNewStore}
+          onAddService={handleAddNewService}
+          onOpenCMS={isAdmin ? handleOpenCMS : undefined}
+          currentUser={activeUser}
+          products={products}
+          stores={stores}
+          onOpenAuth={() => handleOpenAuth('login')}
+          initialTab={merchantHubTab}
+          onApplicationsUpdated={handleApplicationsUpdated}
+          onViewStorefront={(store) => {
+            setIsMerchantHubOpen(false);
+            handleSelectStore(store);
+          }}
+        />
+      </MountWhenOpened>
 
       {/* Location Picker Modal */}
       {isLocationPickerOpen && (
@@ -2319,11 +2401,13 @@ export default function App() {
       )}
 
       {/* Legal & Trust Center Modal */}
-      <LegalModal
-        isOpen={isLegalModalOpen}
-        initialDocId={activeLegalDocId}
-        onClose={() => setIsLegalModalOpen(false)}
-      />
+      <MountWhenOpened open={isLegalModalOpen}>
+        <LegalModal
+          isOpen={isLegalModalOpen}
+          initialDocId={activeLegalDocId}
+          onClose={() => setIsLegalModalOpen(false)}
+        />
+      </MountWhenOpened>
 
       {/* Functional & Responsive Q&A Chatbot */}
       <ChatbotWidget
@@ -2339,46 +2423,68 @@ export default function App() {
       />
 
       {/* Administrative Content Management System (CMS) */}
-      <AdminCMSModal
-        isOpen={isCMSOpen && isAdmin}
-        onClose={handleCloseCMS}
-        products={products}
-        stores={stores}
-        services={services}
-        onUpdateProduct={handleUpdateProductCMS}
-        onCreateProduct={handleCreateProductCMS}
-        onDeleteProduct={handleDeleteProductCMS}
-        onResetCatalog={handleResetCatalogCMS}
-        onShowToast={showToast}
-        onOpenStoreApprovals={handleOpenApprovalsFromCMS}
-        onOpenDisputes={handleOpenDisputesFromCMS}
-      />
+      <MountWhenOpened open={isCMSOpen && isAdmin}>
+        <AdminCMSModal
+          isOpen={isCMSOpen && isAdmin}
+          onClose={handleCloseCMS}
+          products={products}
+          stores={stores}
+          services={services}
+          onUpdateProduct={handleUpdateProductCMS}
+          onCreateProduct={handleCreateProductCMS}
+          onDeleteProduct={handleDeleteProductCMS}
+          onResetCatalog={handleResetCatalogCMS}
+          onShowToast={showToast}
+          onOpenStoreApprovals={handleOpenApprovalsFromCMS}
+          onOpenDisputes={handleOpenDisputesFromCMS}
+        />
+      </MountWhenOpened>
 
       {/* First-visit experience chooser (also the gate for seller-only tools). */}
       <IntentChooser
         isOpen={isIntentChooserOpen}
         intent={intent}
         onChoose={handleChooseIntent}
+        onSkip={handleSkipIntent}
       />
 
       {/* Buyer dispute queue */}
-      <AdminDisputes
-        isOpen={isDisputesOpen && isAdmin}
-        onClose={handleCloseDisputes}
-        onShowToast={showToast}
-      />
+      <MountWhenOpened open={isDisputesOpen && isAdmin}>
+        <AdminDisputes
+          isOpen={isDisputesOpen && isAdmin}
+          onClose={handleCloseDisputes}
+          onShowToast={showToast}
+        />
+      </MountWhenOpened>
 
       {/* Store application review queue */}
-      <AdminStoreApprovals
-        isOpen={isApprovalsOpen}
-        onClose={handleCloseApprovals}
-        onShowToast={showToast}
-        onReviewed={() => {
-          void refreshCatalog();
-        }}
-      />
+      <MountWhenOpened open={isApprovalsOpen}>
+        <AdminStoreApprovals
+          isOpen={isApprovalsOpen}
+          onClose={handleCloseApprovals}
+          onShowToast={showToast}
+          onReviewed={() => {
+            void refreshCatalog();
+          }}
+        />
+      </MountWhenOpened>
 
       {/* Toast Notification */}
+      {milestoneNotice && (
+        <OrderMilestoneToast
+          notification={milestoneNotice}
+          order={milestoneOrder}
+          onTrack={() => {
+            if (milestoneOrder) {
+              setTrackingOrder(milestoneOrder);
+              setIsOrderTrackingOpen(true);
+            }
+            dismissMilestone();
+          }}
+          onDismiss={dismissMilestone}
+        />
+      )}
+
       {toastMessage && (
         <div
           role="status"

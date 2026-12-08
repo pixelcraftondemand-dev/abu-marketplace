@@ -85,11 +85,26 @@ export const IntentChooser: React.FC<{
   isOpen: boolean;
   intent: VisitorIntent | null;
   onChoose: (intent: VisitorIntent) => void;
-}> = ({ isOpen, intent, onChoose }) => {
+  /** Close without a decision: the visitor keeps browsing what they opened, as a shopper. */
+  onSkip?: () => void;
+}> = ({ isOpen, intent, onChoose, onSkip }) => {
+  // Escape is the expected way out of any dialog; it means "just let me browse".
+  React.useEffect(() => {
+    if (!isOpen || !onSkip) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onSkip();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, onSkip]);
+
   if (!isOpen) return null;
   return (
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#002541]/60 p-3 backdrop-blur-sm"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onSkip?.();
+      }}
       role="dialog"
       aria-modal="true"
       aria-labelledby="intent-chooser-title"
@@ -145,7 +160,16 @@ export const IntentChooser: React.FC<{
           })}
         </div>
 
-        <p className="mt-3 text-center text-[10px] text-[#8A98A5] dark:text-slate-500">
+        {onSkip && (
+          <button
+            type="button"
+            onClick={onSkip}
+            className="mx-auto mt-3 block rounded-full px-4 py-2 text-xs font-bold text-[#0B3B60] underline-offset-4 transition-colors hover:underline dark:text-[#8df7c1] cursor-pointer"
+          >
+            Just browsing? Take me to the shop
+          </button>
+        )}
+        <p className="mt-1 text-center text-[10px] text-[#8A98A5] dark:text-slate-500">
           Selling tools appear only in the Selling experience.
         </p>
       </div>

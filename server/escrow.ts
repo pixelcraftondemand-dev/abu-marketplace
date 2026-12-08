@@ -129,7 +129,42 @@ export class MockEscrowProvider implements EscrowProvider {
 }
 
 // Singleton instance
-export const escrowProvider: EscrowProvider = new MockEscrowProvider();
+/**
+ * Holds created by an Anbarr Pay payment are named `anbarr:<checkout id>` and move real
+ * money through Anbarr Pay (DealGuard, server/dealGuard.ts). Every other hold, such as the
+ * placeholder for a cash order, stays with the mock.
+ */
+export class RoutingEscrowProvider implements EscrowProvider {
+  private anbarr: EscrowProvider | null = null;
+
+  constructor(private readonly fallback: EscrowProvider) {}
+
+  useAnbarr(provider: EscrowProvider | null): void {
+    this.anbarr = provider;
+  }
+
+  private pick(holdId: string): EscrowProvider {
+    if (String(holdId).startsWith('anbarr:')) {
+      if (!this.anbarr) throw new Error('Anbarr Pay is not configured, so this payment cannot be moved yet');
+      return this.anbarr;
+    }
+    return this.fallback;
+  }
+
+  async hold(orderId: string, amount: number, buyerId: string) {
+    return this.fallback.hold(orderId, amount, buyerId);
+  }
+
+  async release(holdId: string, vendorId: string) {
+    return this.pick(holdId).release(holdId, vendorId);
+  }
+
+  async refund(holdId: string, reason: string, amount?: number) {
+    return this.pick(holdId).refund(holdId, reason, amount);
+  }
+}
+
+export const escrowProvider = new RoutingEscrowProvider(new MockEscrowProvider());
 
 /**
  * Generate a 5-character alphanumeric delivery key using a cryptographically secure random generator.

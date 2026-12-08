@@ -11,7 +11,7 @@
  * catalog before the order is written.
  */
 
-import { createHash } from 'node:crypto';
+import { createHash, randomInt } from 'node:crypto';
 import type { LocationNode, Order, Product } from '../src/types.js';
 import { hasDeliveryErrors, validateDeliveryDetails } from '../src/lib/checkoutValidation.js';
 import { sanitizeLongText, sanitizeNumber, sanitizePhone, sanitizeText } from './security.js';
@@ -150,8 +150,19 @@ function round(value: number): number {
   return Math.round(value * 100) / 100;
 }
 
-function trackingNumber(): string {
-  return `ABU-SL-${Math.floor(10000 + Math.random() * 90000)}`;
+// No 0/O, 1/I/L: a buyer reads this code to a rider or support over the phone.
+const TRACKING_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+
+/**
+ * The tracking number is the only secret guarding the public order lookup, so it comes
+ * from a cryptographic source and is long enough not to be guessed: 31^8 (about 850
+ * billion) codes, against 90,000 for the old five digits, which were enumerable and would
+ * also start colliding as order volume grew. Older ABU-SL-##### codes still look up.
+ */
+export function trackingNumber(): string {
+  let code = '';
+  for (let i = 0; i < 8; i += 1) code += TRACKING_ALPHABET[randomInt(TRACKING_ALPHABET.length)];
+  return `ABU-SL-${code.slice(0, 4)}-${code.slice(4)}`;
 }
 
 /**
@@ -218,6 +229,7 @@ export function toApiOrder(
     orderStatus: (['placed', 'packed', 'in_transit', 'delivered'].includes(row.order_status)
       ? row.order_status
       : 'placed') as Order['orderStatus'],
+    shipmentStatus: row.order_status,
     riderName: row.rider_name || undefined,
     riderPhone: row.rider_phone || undefined,
     dispatchedAt: row.dispatched_at || undefined,
@@ -338,8 +350,9 @@ export async function placeOrder(
     streetAddress,
     landmark,
     paymentMethod,
-    // Pay on Delivery is unpaid until the shopper inspects and pays on arrival.
-    paymentStatus: paymentMethod === 'cash' ? 'pending_delivery_inspection' : 'authorized',
+    // Pay on Delivery is unpaid until the shopper inspects and pays on arrival. Mobile money is
+    // unpaid until Anbarr Pay confirms the collection (server/payments.ts).
+    paymentStatus: paymentMethod === 'cash' ? 'pending_delivery_inspection' : 'awaiting_payment',
     orderStatus: 'placed',
     subtotalSLE: subtotal,
     deliveryFeeSLE: deliveryFee,

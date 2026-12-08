@@ -137,6 +137,21 @@ export async function getRiderPositionHistory(
   return (data || []) as RiderLocation[];
 }
 
+/** Statuses that end an order without the parcel arriving at the buyer. */
+export const CLOSED_WITHOUT_DELIVERY_STATUSES = ['cancelled', 'refunded'];
+
+/**
+ * Drops the courier trail when a status change ends the order before it arrived. A
+ * delivered order keeps its trail: the buyer just followed it, and a dispute may need it.
+ */
+export async function clearRiderPositionsForStatus(
+  orderId: string,
+  orderStatus: string
+): Promise<boolean> {
+  if (!CLOSED_WITHOUT_DELIVERY_STATUSES.includes(orderStatus)) return false;
+  return clearRiderPositionHistory(orderId);
+}
+
 /** Delete rider position history after delivery is completed. */
 export async function clearRiderPositionHistory(orderId: string): Promise<boolean> {
   if (!isSupabaseConfigured()) return false;

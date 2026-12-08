@@ -106,7 +106,8 @@ in reporting.
    to be removed in the database.
 5. **No delivery evidence.** A handover photo or a one-time code from the buyer would make
    confirmation harder to dispute than a single press.
-6. **Tracking lookup is unauthenticated.** The tracking number is the only secret. Codes
-   are random 5-digit values (`ABU-SL-#####`), so they are enumerable in principle; treat
-   order detail as public-to-anyone-with-the-code until lookup is tied to an account or
-   rate-limited harder.
+6. **Tracking lookup is unauthenticated.** The tracking number is still the only secret,
+   but new codes are 8 characters from a 31-symbol alphabet drawn with `crypto.randomInt`
+   (`ABU-SL-XXXX-XXXX`, about 850 billion codes), and lookups are capped at 60 per client
+   per 10 minutes across all codes. Codes issued before this change are the old 5-digit
+   `ABU-SL-#####` form and remain enumerable in principle until those orders close.

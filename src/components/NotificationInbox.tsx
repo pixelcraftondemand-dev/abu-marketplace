@@ -1,7 +1,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Bell, Loader2, MailOpen, X } from 'lucide-react';
+import { Bell, Loader2, MailOpen, Package, X } from 'lucide-react';
 import { api, type AppNotification, type NotificationCategory } from '../services/api';
+import type { Order } from '../types';
 import { formatNotificationTime, NOTIFICATION_FILTERS } from '../lib/notifications';
+import { isFinishedOrder, orderStatusLabel } from '../lib/orderMilestones';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { NotificationIcon } from './NotificationIcon';
 
@@ -14,6 +16,9 @@ interface NotificationInboxProps {
   onClose: () => void;
   onMarkAllRead: () => Promise<void>;
   onRead: (id: string) => Promise<void>;
+  /** The signed-in buyer's orders, shown with their live status above the notifications. */
+  orders?: Order[];
+  onOpenOrder?: (order: Order) => void;
 }
 
 /**
@@ -25,6 +30,8 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
   onClose,
   onMarkAllRead,
   onRead,
+  orders = [],
+  onOpenOrder,
 }) => {
   const [filter, setFilter] = useState<NotificationCategory>('all');
   const [rows, setRows] = useState<AppNotification[]>([]);
@@ -256,6 +263,65 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
             <div className="mb-3 rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] font-semibold text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/10 dark:text-rose-300">
               {error}
             </div>
+          )}
+
+          {/* Every order the buyer has, with the status a merchant or rider just moved it to. */}
+          {orders.length > 0 && (filter === 'all' || filter === 'orders') && (
+            <section aria-labelledby="inbox-orders-title" className="mb-4">
+              <div className="mb-1.5 flex items-baseline justify-between px-1">
+                <h2
+                  id="inbox-orders-title"
+                  className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400"
+                >
+                  Your orders
+                </h2>
+                <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
+                  {orders.filter((order) => !isFinishedOrder(order)).length} in progress
+                </span>
+              </div>
+              <ul className="space-y-2">
+                {orders.map((order) => {
+                  const finished = isFinishedOrder(order);
+                  const itemCount = order.items.reduce((sum, line) => sum + line.quantity, 0);
+                  return (
+                    <li key={order.id}>
+                      <button
+                        type="button"
+                        onClick={() => onOpenOrder?.(order)}
+                        className="flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition-colors hover:bg-slate-50 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:hover:bg-[#122334]"
+                      >
+                        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#0B3B60]/10 text-[#0B3B60] dark:bg-[#8df7c1]/10 dark:text-[#8df7c1]">
+                          <Package className="h-4 w-4" aria-hidden="true" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="flex items-start justify-between gap-2">
+                            <span className="text-xs font-extrabold text-slate-900 dark:text-white">
+                              {order.trackingNumber}
+                            </span>
+                            <span
+                              className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                                finished
+                                  ? 'bg-slate-100 text-slate-600 dark:bg-slate-700/40 dark:text-slate-300'
+                                  : 'bg-[#00875A]/10 text-[#00875A] dark:bg-[#8df7c1]/15 dark:text-[#8df7c1]'
+                              }`}
+                            >
+                              {orderStatusLabel(order)}
+                            </span>
+                          </span>
+                          <span className="mt-0.5 block text-[11px] text-slate-700 dark:text-slate-300">
+                            {itemCount} item{itemCount === 1 ? '' : 's'} to {order.destination.name} · SLE{' '}
+                            {order.totalSLE.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                          </span>
+                          <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
+                            Placed {formatNotificationTime(order.placedAt)}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
           )}
 
           {isLoading && rows.length === 0 ? (

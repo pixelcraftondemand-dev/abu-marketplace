@@ -749,6 +749,19 @@ async function recordTrackingEvent(input: {
  * Moves one store's lines of an order to a new fulfilment stage and rolls the overall
  * order status up from every store's lines. Other stores in the order are untouched.
  */
+/**
+ * Why a merchant may not work on an order yet, or null when they may. Cash orders are paid
+ * at the door, so only mobile-money orders wait for the payment.
+ */
+export function paymentGate(order: { payment_method?: string | null; payment_status?: string | null } | null): string | null {
+  if (!order) return null;
+  const method = order.payment_method || 'cash';
+  if (method === 'cash') return null;
+  // Rows written before Anbarr Pay used 'authorized' / 'completed' for the simulated flow.
+  if (['paid', 'authorized', 'completed'].includes(String(order.payment_status))) return null;
+  return 'This order is waiting for its mobile-money payment. Do not pack it until it shows as paid.';
+}
+
 export async function updateOrderFulfillment(
   storeId: string,
   orderId: string,
@@ -770,6 +783,16 @@ export async function updateOrderFulfillment(
     .eq('store_id', storeId);
   if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
   if (!mine?.length) throw new Error('That order does not contain anything from your store');
+
+  // A mobile-money order is not a sale until Anbarr Pay confirms the money arrived.
+  const { data: paymentRow, error: paymentError } = await supabaseAdmin
+    .from('orders')
+    .select('payment_method, payment_status')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (paymentError) throw new Error(`Could not load the order: ${paymentError.message}`);
+  const gate = paymentGate(paymentRow as { payment_method?: string; payment_status?: string } | null);
+  if (gate) throw new Error(gate);
 
   // The parcel may only move forward, one stage at a time. Repeating the current stage is
   // an idempotent no-op, so a double tap records no duplicate event in the buyer's tracker.

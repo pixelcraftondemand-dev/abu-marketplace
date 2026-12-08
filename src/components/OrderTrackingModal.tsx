@@ -17,6 +17,14 @@ import { Order, UserProfile } from '../types';
 import { api, type RiderLocationSnapshot } from '../services/api';
 import { SITE_CONTACT } from '../lib/contact';
 import { LiveTrackingMap } from './LiveTrackingMap';
+import {
+  courierEta,
+  formatAge,
+  formatDeliveryWindow,
+  formatMinutes,
+  isStaleFix,
+  scheduleState,
+} from '../lib/liveEta';
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -47,7 +55,7 @@ function formatFixTime(iso: string): string {
 const STATUS_LABELS: Record<Order['orderStatus'], string> = {
   placed: 'Order placed',
   packed: 'Packed',
-  in_transit: 'In Transit · On Schedule',
+  in_transit: 'In Transit',
   delivered: 'Delivered',
 };
 
@@ -76,7 +84,16 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   const [ratingMessage, setRatingMessage] = useState('');
   const [riderTrack, setRiderTrack] = useState<RiderLocationSnapshot | null>(null);
   const [liveTrackingError, setLiveTrackingError] = useState('');
+  // Ticks every 30 s so "updated 2 min ago" and the on-schedule badge stay true while open.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const [isReportOpen, setIsReportOpen] = useState(false);
+  const [isCancelling, setIsCancelling] = useState(false);
+  const [cancelMessage, setCancelMessage] = useState('');
+  const [cancelError, setCancelError] = useState('');
   const [reportReason, setReportReason] = useState('');
   const [isReporting, setIsReporting] = useState(false);
   const [reportError, setReportError] = useState('');
@@ -198,6 +215,23 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   };
 
   /** Opens a dispute when the parcel never arrived or arrived wrong. */
+  /** DealGuard decides on the server; a refusal comes back with the reason to show. */
+  const handleCancelOrder = async () => {
+    if (!displayOrder || isCancelling) return;
+    if (!window.confirm('Cancel this order? Any payment held by DealGuard is refunded to you.')) return;
+    setIsCancelling(true);
+    setCancelError('');
+    try {
+      const result = await api.cancelOrder(displayOrder.id);
+      setCancelMessage(result.message);
+      setSelectedOrder({ ...displayOrder, orderStatus: 'cancelled' as Order['orderStatus'] });
+    } catch (err) {
+      setCancelError(err instanceof Error ? err.message : 'Could not cancel the order.');
+    } finally {
+      setIsCancelling(false);
+    }
+  };
+
   const handleReportProblem = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!selectedOrder) return;
@@ -353,7 +387,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 type="text"
                 value={searchCode}
                 onChange={(e) => setSearchCode(e.target.value)}
-                placeholder="Enter tracking number (e.g. ABU-SL-78214)..."
+                placeholder="Enter tracking number (e.g. ABU-SL-7KQ4-M9TX)"
                 className="w-full h-10 px-3 bg-white border border-[#DCE1E5] rounded text-xs font-mono font-medium focus:outline-none focus:border-[#0B3B60]"
               />
             </div>
@@ -433,6 +467,24 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   >
                     {STATUS_LABELS[displayOrder.orderStatus]}
                   </span>
+                  {(() => {
+                    if (displayOrder.orderStatus === 'delivered') return null;
+                    const state = scheduleState(displayOrder.eta, now);
+                    if (!state) return null;
+                    const tone =
+                      state === 'late'
+                        ? 'bg-amber-100 text-amber-800'
+                        : state === 'due_soon'
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-[#E8F0F6] text-[#0B3B60]';
+                    const label =
+                      state === 'late' ? 'Running late' : state === 'due_soon' ? 'Due now' : 'On schedule';
+                    return (
+                      <span className={`ml-1.5 inline-block text-[11px] font-bold px-2 py-0.5 rounded ${tone}`}>
+                        {label}
+                      </span>
+                    );
+                  })()}
                   <div className="text-[11px] text-[#5A6872] mt-1">
                     {displayOrder.orderStatus === 'delivered' ? 'Delivered on' : 'Estimated arrival:'}{' '}
                     <strong className="text-[#1A242D]">{displayOrder.estimatedDelivery}</strong>
@@ -481,8 +533,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               {displayOrder?.eta && displayOrder.orderStatus !== 'delivered' && (
                 <p className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-[#0B3B60]">
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                  Estimated delivery {new Date(displayOrder.eta.from).toLocaleDateString()} –{' '}
-                  {new Date(displayOrder.eta.to).toLocaleDateString()}
+                  Expected {formatDeliveryWindow(displayOrder.eta, now)}
+                  {scheduleState(displayOrder.eta, now) === 'late' && (
+                    <span className="font-normal text-[#5A6872]">
+                      {' '}· later than promised. Call the rider or support below if you need an update.
+                    </span>
+                  )}
                 </p>
               )}
 
@@ -543,12 +599,35 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         }
                         riderName={riderTrack.riderName || displayOrder.riderName}
                       />
-                      <p className="px-3 py-1.5 text-[10px] text-[#5A6872]">
-                        Updated {formatFixTime(riderTrack.latest.timestamp)}
-                        {riderTrack.latest.accuracy
-                          ? ` · within about ${Math.round(riderTrack.latest.accuracy)} m`
-                          : ''}
-                      </p>
+                      {(() => {
+                        const latest = riderTrack.latest;
+                        const stale = isStaleFix(latest.timestamp, now);
+                        const eta =
+                          displayOrder.orderStatus === 'in_transit'
+                            ? courierEta(latest, displayOrder.destination?.id)
+                            : null;
+                        return (
+                          <>
+                            {eta && !stale && (
+                              <p className="px-3 pt-2 text-xs font-bold text-[#0B3B60]">
+                                {eta.arriving
+                                  ? 'Your courier is in your area now. Keep your phone close.'
+                                  : `About ${eta.roadKm} km from ${displayOrder.destination.name} · arriving in roughly ${formatMinutes(eta.minutes!.min)}–${formatMinutes(eta.minutes!.max)}`}
+                              </p>
+                            )}
+                            {stale && displayOrder.orderStatus === 'in_transit' && (
+                              <p className="px-3 pt-2 text-[11px] font-semibold text-amber-700">
+                                The courier's phone has not reported for a while (weak signal or data is common
+                                on the road). The pin shows where they were last seen.
+                              </p>
+                            )}
+                            <p className="px-3 py-1.5 text-[10px] text-[#5A6872]">
+                              Last seen {formatAge(latest.timestamp, now)} ({formatFixTime(latest.timestamp)})
+                              {latest.accuracy ? ` · within about ${Math.round(latest.accuracy)} m` : ''}
+                            </p>
+                          </>
+                        );
+                      })()}
                     </div>
                   ) : (
                     <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5A6872]">
@@ -780,6 +859,35 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 <div className="rounded border border-amber-300 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
                   This order is under dispute. ABU support will review the report and contact
                   the buyer and vendor.
+                </div>
+              )}
+              {cancelMessage && (
+                <div className="rounded border border-emerald-300 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
+                  {cancelMessage}
+                </div>
+              )}
+              {currentUser && (displayOrder.orderStatus as string) === 'placed' && !cancelMessage && (
+                <div className="rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26] space-y-2">
+                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
+                    Changed your mind?
+                  </h4>
+                  <p className="text-[11px] text-[#42474e] dark:text-slate-300">
+                    You can cancel until the seller starts preparing your order. DealGuard refunds any
+                    payment it is holding. After that, report a problem instead.
+                  </p>
+                  {cancelError && (
+                    <p role="alert" className="text-[11px] font-semibold text-[#ba1a1a] dark:text-red-300">
+                      {cancelError}
+                    </p>
+                  )}
+                  <button
+                    type="button"
+                    onClick={handleCancelOrder}
+                    disabled={isCancelling}
+                    className="h-8 rounded border border-[#ba1a1a] px-3 text-[11px] font-bold text-[#ba1a1a] transition-colors hover:bg-[#ba1a1a] hover:text-white disabled:opacity-50 dark:text-red-300"
+                  >
+                    {isCancelling ? 'Cancelling…' : 'Cancel order'}
+                  </button>
                 </div>
               )}
               {currentUser &&

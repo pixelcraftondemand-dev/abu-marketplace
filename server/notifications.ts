@@ -98,6 +98,79 @@ export async function createNotification(
   return data as NotificationRow;
 }
 
+export type OrderMilestone = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
+
+/**
+ * The one line a buyer sees as their parcel moves. The popup in the storefront and the
+ * inbox row come from the same copy, so they can never disagree.
+ */
+export const ORDER_MILESTONE_COPY: Record<
+  OrderMilestone,
+  { type: NotificationType; title: string; body: string }
+> = {
+  placed: {
+    type: 'order_new',
+    title: 'Order received',
+    body: 'We have your order. You will hear from us at every step until it reaches you.',
+  },
+  packed: {
+    type: 'order_packed',
+    title: 'Order packed',
+    body: 'Your order is packed and waiting for the courier to collect it.',
+  },
+  dispatched: {
+    type: 'order_in_transit',
+    title: 'Rider on the way',
+    body: 'Your parcel has left the store and is on its way to you.',
+  },
+  delivered: {
+    type: 'order_delivered',
+    title: 'Delivered',
+    body: 'Your order has been delivered. We hope you enjoy it.',
+  },
+  cancelled: {
+    type: 'order_cancelled',
+    title: 'Order cancelled',
+    body: 'This order was cancelled. Any payment held in escrow is being returned.',
+  },
+};
+
+/**
+ * Records one delivery milestone for the order's buyer. Called from every path that moves
+ * an order (checkout, merchant dashboard, rider pickup, handover), so a shopper following
+ * an order gets the same update whichever screen moved it.
+ */
+export async function notifyBuyerOfMilestone(
+  orderId: string,
+  milestone: OrderMilestone,
+  options: { buyerId?: string | null } = {},
+): Promise<NotificationRow | null> {
+  if (!isSupabaseConfigured()) return null;
+
+  let buyerId = options.buyerId || null;
+  if (!buyerId) {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .select('buyer_id')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (error) {
+      console.error('[notifications] could not load the order buyer:', error.message);
+      return null;
+    }
+    buyerId = data?.buyer_id || null;
+  }
+  // A guest order has no account to notify; the receipt email is its only update.
+  if (!buyerId) return null;
+
+  const copy = ORDER_MILESTONE_COPY[milestone];
+  return createNotification(buyerId, copy.type, copy.title, copy.body, {
+    link: `/order/${orderId}`,
+    entityType: 'order',
+    entityId: orderId,
+  });
+}
+
 /** List notifications for a user, newest first. */
 export async function listNotifications(
   userId: string,

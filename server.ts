@@ -42,6 +42,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   getUnreadNotificationCount,
+  notifyBuyerOfMilestone,
   parseNotificationCategory,
 } from './server/notifications.js';
 import {
@@ -59,7 +60,7 @@ import {
   recordRiderPosition,
   getLatestRiderPosition,
   getRiderPositionHistory,
-  clearRiderPositionHistory,
+  clearRiderPositionsForStatus,
 } from './server/riderTracking.js';
 import {
   activeMerchantProducts,
@@ -94,6 +95,23 @@ import {
   type FulfillmentStatus,
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
+import {
+  AnbarrPayError,
+  anbarrConfigFromEnv,
+  createAnbarrClient,
+  verifyAnbarrSignature,
+} from './server/anbarrPay.js';
+import {
+  PaymentRequestError,
+  defaultPaymentStore,
+  handlePaymentWebhook,
+  paymentView,
+  refreshPayment,
+  startPayment,
+  switchToCash,
+  type PaymentRecord,
+} from './server/payments.js';
+import { AnbarrEscrowProvider, anbarrHoldId, cancellationDecision } from './server/dealGuard.js';
 import { buildTrackingTimeline } from './server/fulfillment.js';
 import {
   assertOrderSchemaComplete,
@@ -187,10 +205,30 @@ applySecurity(app);
 
 // In-Memory Rate Limiter for Authentication & OTP Endpoints
 // Bodies are small JSON documents; huge uploads are rejected early.
-app.use(express.json({ limit: '100kb' }));
+app.use(
+  express.json({
+    limit: '100kb',
+    // Webhook signatures are computed over the exact bytes received.
+    verify: (req, _res, buf) => {
+      (req as Request & { rawBody?: Buffer }).rawBody = buf;
+    },
+  }),
+);
 
 // Serve public static assets with high-performance browser caching
 const STATIC_CACHE_OPTIONS = { maxAge: '7d', etag: true };
+
+/**
+ * Lets the CDN answer public catalog reads for everyone. Each uncached API call on Vercel
+ * costs seconds, while the same reply from the edge costs milliseconds. Browsers always
+ * revalidate (Vercel strips s-maxage before the response leaves the edge), so a shopper
+ * never holds old data in their own cache; the edge serves a reply up to `seconds` old
+ * and refreshes it in the background. Only call this on success: an error or a fallback
+ * reply must never be cached.
+ */
+function cachePublicly(res: Response, seconds = 30): void {
+  res.setHeader('Cache-Control', `public, max-age=0, s-maxage=${seconds}, stale-while-revalidate=600`);
+}
 app.use('/products', express.static(path.resolve(__dirname, 'public', 'products'), STATIC_CACHE_OPTIONS));
 // Doodle background tiles used by the sign-in artwork.
 app.use('/images', express.static(path.resolve(__dirname, 'public', 'images'), STATIC_CACHE_OPTIONS));
@@ -270,6 +308,160 @@ let products: Product[] = [];
 
 // In-memory orders store (orders placed through this server process)
 let orders: any[] = [];
+
+// ---- Anbarr Pay (Orange Money / Afrimoney) -------------------------------------------
+const anbarrSetup = anbarrConfigFromEnv();
+const anbarrGateway = anbarrSetup.config ? createAnbarrClient(anbarrSetup.config) : null;
+if (!anbarrGateway) {
+  console.warn(`[payments] ${anbarrSetup.problem} Mobile money is off; checkout offers Pay on Delivery only.`);
+}
+// DealGuard: holds named `anbarr:<checkout>` move real money through Anbarr Pay.
+escrowProvider.useAnbarr(anbarrGateway ? new AnbarrEscrowProvider(anbarrGateway) : null);
+
+const paymentStore = defaultPaymentStore((orderId, status, method) => {
+  const local = orders.find((order) => order.id === orderId);
+  if (local) {
+    local.paymentStatus = status;
+    if (method) local.paymentMethod = method;
+  }
+});
+
+const MOBILE_MONEY_METHODS = ['orange', 'afrimoney'];
+
+/** The order as the payment routes need it, only for its own buyer. */
+async function loadOrderForBuyer(orderId: string, buyerId: string) {
+  if (isSupabaseConfigured()) {
+    const { data, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, buyer_id, buyer_email, phone, tracking_number, total_sle, payment_method, payment_status, order_status')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (error) throw new Error(`Could not load the order: ${error.message}`);
+    if (!data || data.buyer_id !== buyerId) return null;
+    return {
+      id: data.id as string,
+      buyerEmail: (data.buyer_email as string | null) || '',
+      phone: (data.phone as string) || '',
+      trackingNumber: data.tracking_number as string,
+      totalSLE: Number(data.total_sle),
+      paymentMethod: (data.payment_method as string) || 'cash',
+      orderStatus: data.order_status as string,
+    };
+  }
+  const local = orders.find((order) => order.id === orderId && order.buyerId === buyerId);
+  if (!local) return null;
+  return {
+    id: local.id as string,
+    buyerEmail: (local.buyerEmail as string) || '',
+    phone: local.phone as string,
+    trackingNumber: local.trackingNumber as string,
+    totalSLE: Number(local.totalSLE),
+    paymentMethod: (local.paymentMethod as string) || 'cash',
+    orderStatus: local.orderStatus as string,
+  };
+}
+
+/** Anbarr Pay needs a buyer email; an account without one gets an order-scoped address. */
+function payerEmail(orderId: string, ...candidates: Array<string | null | undefined>): string {
+  for (const candidate of candidates) {
+    const value = String(candidate || '').trim().toLowerCase();
+    if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(value) && value.length <= 254) return value;
+  }
+  return `orders+${orderId.replace(/[^a-z0-9-]/gi, '').slice(0, 60)}@abumarketplace.shop`;
+}
+
+/**
+ * DealGuard: the payment is in, held at Anbarr Pay. Record the hold on the order, issue
+ * the buyer's delivery key (the rider needs it at the door to complete the handover, and
+ * that is what releases the money), and tell the buyer. Runs once per order.
+ */
+async function secureOrderWithDealGuard(record: PaymentRecord) {
+  if (!isSupabaseConfigured()) return;
+  const key = generateDeliveryKey();
+  const salt = generateSalt();
+  const holdId = anbarrHoldId(record.checkoutId);
+  const { data, error } = await supabaseAdmin
+    .from('orders')
+    .update({
+      escrow_hold_id: holdId,
+      escrow_status: 'held',
+      delivery_key_hash: hashDeliveryKey(key, salt),
+      delivery_key_salt: salt,
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', record.orderId)
+    .is('escrow_hold_id', null)
+    .select('buyer_id, tracking_number');
+  if (error) {
+    console.error('[dealguard] could not record the hold:', error.message);
+    return;
+  }
+  const order = data?.[0];
+  if (!order) return; // already secured by an earlier delivery of the same news
+  await supabaseAdmin.from('escrow_audit_log').insert({
+    event_type: 'hold',
+    order_id: record.orderId,
+    hold_id: holdId,
+    actor_id: null,
+    actor_role: 'system',
+    metadata: { status: 'held', provider: 'anbarr_pay', amount_minor: record.amountMinor },
+  });
+  if (!order.buyer_id) return;
+  const amount = new Intl.NumberFormat('en-US').format(record.amountMinor / 100);
+  await createNotification(
+    order.buyer_id,
+    'payment_secured',
+    'Payment secured in escrow',
+    `We received SLE ${amount} for order ${order.tracking_number} and DealGuard is holding it until your order arrives. ` +
+      `Your delivery key is: ${key}. Keep this safe and share it only with the delivery person.`,
+    { link: `/order/${record.orderId}`, entityType: 'order', entityId: record.orderId },
+  ).catch((err) => console.error('[dealguard] could not notify the buyer:', err?.message || err));
+}
+
+/** DealGuard: delivery is confirmed, so the seller gets the held money. Safe to repeat. */
+async function releaseDealGuard(orderId: string, actor: { id?: string | null; role?: string | null }) {
+  if (!isSupabaseConfigured()) return 'none';
+  const { data: order } = await supabaseAdmin
+    .from('orders')
+    .select('escrow_hold_id, escrow_status')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (!order?.escrow_hold_id || order.escrow_status !== 'held') return 'none';
+  if (!String(order.escrow_hold_id).startsWith('anbarr:')) return 'none';
+  try {
+    const { transactionId } = await escrowProvider.release(order.escrow_hold_id, 'vendor');
+    await supabaseAdmin.from('orders').update({ escrow_status: 'released' }).eq('id', orderId);
+    await supabaseAdmin.from('escrow_audit_log').insert({
+      event_type: 'release',
+      order_id: orderId,
+      hold_id: order.escrow_hold_id,
+      actor_id: actor.id || null,
+      actor_role: actor.role || 'system',
+      metadata: { transactionId, provider: 'anbarr_pay' },
+    });
+    return 'released';
+  } catch (err) {
+    // The delivery stands; the release is retried by support (or the next confirmation).
+    console.error('[dealguard] release failed; still held:', err instanceof Error ? err.message : err);
+    return 'release_pending';
+  }
+}
+
+function paymentErrorResponse(res: Response, error: unknown) {
+  if (error instanceof PaymentRequestError) {
+    return res.status(error.status).json({ success: false, error: error.message, code: error.code });
+  }
+  if (error instanceof AnbarrPayError) {
+    console.error('[payments]', error.message);
+    return res.status(error.status === 403 ? 403 : 503).json({
+      success: false,
+      error: error.shopperMessage,
+      code: 'PAYMENT_GATEWAY',
+    });
+  }
+  console.error('[payments] unexpected failure:', error);
+  return res.status(500).json({ success: false, error: 'The payment could not be started. Please try again.' });
+}
 
 // No seeded demo storefronts: the public directory is approved merchants only. This array
 // still holds stores created through the legacy in-memory endpoint below.
@@ -437,6 +629,7 @@ app.get('/api/products', async (req: Request, res: Response) => {
       .sort((a, b) => productSearchScore(b, search) - productSearchScore(a, search));
   }
 
+  cachePublicly(res);
   res.json({ success: true, count: result.length, data: result });
 });
 
@@ -449,6 +642,7 @@ app.get('/api/products/:id', async (req: Request, res: Response) => {
   if (!product) {
     return res.status(404).json({ success: false, error: 'Product not found' });
   }
+  cachePublicly(res);
   res.json({ success: true, data: product });
 });
 
@@ -633,6 +827,8 @@ app.get('/api/cms/media', requireSupabaseForBearer, async (req: Request, res: Re
 
 // 3. Locations API
 app.get('/api/locations', (req: Request, res: Response) => {
+  // Fixed list compiled into the server: safe to keep at the edge for a day.
+  cachePublicly(res, 86400);
   res.json({ success: true, data: LOCATIONS });
 });
 
@@ -748,12 +944,16 @@ async function trackingViewFor(
 }
 
 app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
+  // The code is the only credential here, so cap how fast one client can try codes.
+  // Counted per client across all codes; generous because carrier NAT puts many phones
+  // behind one address.
+  if (!rateLimit(req, res, 'order-lookup', 60, 10 * 60 * 1000, 'route')) return;
   const trackingNumber = req.params.trackingNumber.trim().toUpperCase();
   if (!/^ABU-[A-Z0-9-]{4,24}$/.test(trackingNumber)) {
     return res.status(400).json({
       success: false,
       code: 'INVALID_TRACKING_NUMBER',
-      error: 'Enter the tracking number printed on your receipt, for example ABU-SL-12345.',
+      error: 'Enter the tracking number printed on your receipt, for example ABU-SL-7KQ4-M9TX.',
     });
   }
 
@@ -917,8 +1117,16 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
   }
   const body = pickAllowed(req.body, [
     'items', 'recipientName', 'phone', 'destinationId',
-    'streetAddress', 'landmark', 'paymentMethod', 'idempotencyKey', 'email',
+    'streetAddress', 'landmark', 'paymentMethod', 'idempotencyKey', 'email', 'paymentPhone',
   ]);
+  const wantsMobileMoney = MOBILE_MONEY_METHODS.includes(String(body.paymentMethod || ''));
+  if (wantsMobileMoney && !anbarrGateway) {
+    return res.status(503).json({
+      success: false,
+      error: 'Mobile money is not available right now. Choose Pay on Delivery.',
+      code: 'MOBILE_MONEY_UNAVAILABLE',
+    });
+  }
 
   try {
     const result = await placeOrder(
@@ -984,16 +1192,50 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
       }
     }
 
+    // Mobile money: ask the buyer's network to collect the total now. The order is saved
+    // either way; a payment that cannot start is retried from the checkout screen.
+    let payment: ReturnType<typeof paymentView> | { status: 'failed'; message: string; canRetry: true } | null = null;
+    let paymentError: string | undefined;
+    if (MOBILE_MONEY_METHODS.includes(result.order.paymentMethod) && anbarrGateway) {
+      try {
+        const record = await startPayment(
+          {
+            orderId: result.order.id,
+            trackingNumber: result.order.trackingNumber,
+            method: result.order.paymentMethod,
+            phone: String(body.paymentPhone || result.order.phone || ''),
+            totalSLE: result.order.totalSLE,
+            buyerEmail: payerEmail(result.order.id, body.email, buyer.email),
+          },
+          { store: paymentStore, gateway: anbarrGateway },
+        );
+        payment = paymentView(record);
+      } catch (error) {
+        paymentError =
+          error instanceof PaymentRequestError
+            ? error.message
+            : error instanceof AnbarrPayError
+              ? error.shopperMessage
+              : 'The payment could not be started. Please try again.';
+        if (!(error instanceof PaymentRequestError)) console.error('[payments] could not start payment:', error);
+        payment = { status: 'failed', message: paymentError, canRetry: true };
+      }
+    }
+
     res.status(result.duplicate ? 200 : 201).json({
       success: true,
-      data: result.order,
+      data: payment && 'status' in payment ? { ...result.order, paymentStatus: payment.status } : result.order,
       duplicate: result.duplicate,
+      ...(payment ? { payment } : {}),
     });
 
     // The receipt is best-effort and deliberately outside the response path: the order is
     // already committed, so a missing Resend key, provider outage or bad address can
     // only lose the email, never the sale or the confirmation screen.
     if (!result.duplicate) {
+      // The inbox copy is what the buyer sees first, and what the storefront pops up when
+      // the parcel reaches its next milestone.
+      void notifyBuyerOfMilestone(result.order.id, 'placed', { buyerId: buyer.id });
       void notifyMerchantsOfNewOrder(result.order).catch((err) => {
         console.error('[mail] merchant order notices could not be sent:', err?.message || err);
       });
@@ -1359,9 +1601,7 @@ app.patch('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: R
   
   // A delivery that ended without arriving keeps no courier trail: the fixes were only
   // collected to follow a parcel that never reached the buyer.
-  if (status === 'cancelled' || status === 'refunded') {
-    await clearRiderPositionHistory(orderId);
-  }
+  await clearRiderPositionsForStatus(orderId, status);
 
   // Log status change
   await supabaseAdmin.from('order_status_history').insert({
@@ -1605,6 +1845,8 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
     actor_role: actorRole,
   });
   
+  void notifyBuyerOfMilestone(orderId, 'delivered', { buyerId: order.buyer_id });
+
   // Idempotent release: check if already released
   if (order.escrow_hold_id && order.escrow_status !== 'released') {
     const { transactionId } = await escrowProvider.release(order.escrow_hold_id, 'vendor');
@@ -1926,32 +2168,193 @@ app.patch('/api/admin/disputes/:id', requireSupabaseForBearer, async (req: Reque
   }
 });
 
-// 6. Mobile Money USSD Gateway Simulation
-app.post('/api/payments/ussd-push', async (req: Request, res: Response) => {
-  if (!rateLimit(req, res, 'ussd', 5, 10 * 60 * 1000)) return;
-  const phone = sanitizePhone(req.body?.phone);
-  const amountSLE = sanitizeNumber(req.body?.amountSLE, 0);
-  const provider = ['afrimoney', 'orange'].includes(req.body?.provider)
-    ? req.body.provider
-    : 'orange';
+// 6. Payments through Anbarr Pay
 
-  if (!phone || !amountSLE) {
-    return res.status(400).json({ success: false, error: 'A valid phone number and amount are required' });
+/** Tells the checkout which payment methods it may offer. */
+app.get('/api/payments/options', (_req: Request, res: Response) => {
+  res.json({ success: true, data: { mobileMoney: Boolean(anbarrGateway), methods: anbarrGateway ? ['cash', 'orange', 'afrimoney'] : ['cash'] } });
+});
+
+/** The buyer's checkout polls this while the phone prompt is open. */
+app.get('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'payment-read', 90, 60 * 1000)) return;
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  try {
+    const order = await loadOrderForBuyer(req.params.orderId, buyer.id);
+    if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
+    const { record, changed } = await refreshPayment(order.id, { store: paymentStore, gateway: anbarrGateway });
+    if (changed && record?.status === 'paid') void secureOrderWithDealGuard(record);
+    res.json({ success: true, data: { paymentMethod: order.paymentMethod, payment: paymentView(record) } });
+  } catch (error) {
+    paymentErrorResponse(res, error);
   }
+});
 
-    const ussdCode = provider === 'afrimoney' ? '*161#' : '*144#';
-  const providerName = provider === 'afrimoney' ? 'Afrimoney (Africell)' : 'Orange Money';
+/**
+ * Retry a failed or expired mobile-money payment (optionally on another number or
+ * network), or switch the order to Pay on Delivery with `{ method: 'cash' }`.
+ */
+app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'payment-start', 10, 10 * 60 * 1000)) return;
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  const method = String(req.body?.method || '');
+  try {
+    const order = await loadOrderForBuyer(req.params.orderId, buyer.id);
+    if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
+    if (['cancelled', 'canceled', 'delivered', 'completed'].includes(String(order.orderStatus))) {
+      return res.status(409).json({ success: false, error: 'This order can no longer be paid.', code: 'ORDER_CLOSED' });
+    }
+    if (method === 'cash') {
+      await switchToCash(order.id, { store: paymentStore, gateway: anbarrGateway });
+      return res.json({ success: true, data: { paymentMethod: 'cash', payment: null } });
+    }
+    if (!MOBILE_MONEY_METHODS.includes(method)) {
+      return res.status(400).json({ success: false, error: 'Choose Orange Money, Afrimoney or Pay on Delivery.' });
+    }
+    if (!anbarrGateway) {
+      return res.status(503).json({
+        success: false,
+        error: 'Mobile money is not available right now. Choose Pay on Delivery.',
+        code: 'MOBILE_MONEY_UNAVAILABLE',
+      });
+    }
+    const record = await startPayment(
+      {
+        orderId: order.id,
+        trackingNumber: order.trackingNumber,
+        method,
+        phone: sanitizePhone(req.body?.phone) || order.phone,
+        totalSLE: order.totalSLE,
+        buyerEmail: payerEmail(order.id, order.buyerEmail, buyer.email),
+      },
+      { store: paymentStore, gateway: anbarrGateway },
+    );
+    res.json({ success: true, data: { paymentMethod: method, payment: paymentView(record) } });
+  } catch (error) {
+    paymentErrorResponse(res, error);
+  }
+});
 
-  res.json({
-    success: true,
-    transactionId: `TXN-SL-${Date.now().toString().slice(-6)}`,
-    ussdCode,
-    provider: providerName,
-    amountSLE,
-    message: `USSD push prompt sent to +232 ${phone}. Dial ${ussdCode} or authorize popup on device.`,
-    status: 'prompt_dispatched',
-    expiresInSeconds: 60,
+/**
+ * The buyer cancels their order. DealGuard allows it, with a full refund of anything held,
+ * only until a seller starts preparing the order (server/dealGuard.ts).
+ */
+app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'order-cancel', 10, 10 * 60 * 1000)) return;
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  if (!isSupabaseConfigured()) return supabaseUnavailable(res);
+  const orderId = req.params.orderId;
+  try {
+    const { data: order, error } = await supabaseAdmin
+      .from('orders')
+      .select('id, buyer_id, order_status, payment_method, payment_status, escrow_status, escrow_hold_id')
+      .eq('id', orderId)
+      .maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!order || order.buyer_id !== buyer.id) return res.status(404).json({ success: false, error: 'Order not found' });
+    const { data: items, error: itemsError } = await supabaseAdmin
+      .from('order_items')
+      .select('product_id, store_id, quantity, fulfillment_status')
+      .eq('order_id', orderId);
+    if (itemsError) throw new Error(itemsError.message);
+
+    const decision = cancellationDecision({
+      orderStatus: order.order_status,
+      itemStatuses: (items || []).map((item: any) => item.fulfillment_status || 'placed'),
+      paymentMethod: order.payment_method || 'cash',
+      paymentStatus: order.payment_status || '',
+      escrowStatus: order.escrow_status,
+      escrowHoldId: order.escrow_hold_id,
+    });
+    if (!decision.allowed) {
+      return res.status(409).json({ success: false, error: decision.reason, code: decision.code });
+    }
+
+    // Money first: if the refund fails the order stays open and the buyer can try again.
+    let refunded = false;
+    if (decision.refund && order.escrow_hold_id) {
+      const { transactionId } = await escrowProvider.refund(order.escrow_hold_id, 'Cancelled by the buyer before processing');
+      refunded = true;
+      await supabaseAdmin.from('escrow_audit_log').insert({
+        event_type: 'refund',
+        order_id: orderId,
+        hold_id: order.escrow_hold_id,
+        actor_id: buyer.id,
+        actor_role: 'buyer',
+        metadata: { transactionId, provider: 'anbarr_pay', reason: 'buyer_cancelled' },
+      });
+    }
+    if (decision.closePayment) {
+      const latest = await paymentStore.latest(orderId);
+      if (latest && anbarrGateway) {
+        await anbarrGateway.cancelCheckout(latest.checkoutId).catch(() => undefined);
+        await paymentStore.update(latest.checkoutId, { status: 'cancelled', updatedAt: new Date().toISOString() });
+      }
+    }
+
+    const now = new Date().toISOString();
+    const { error: updateError } = await supabaseAdmin
+      .from('orders')
+      .update({
+        order_status: 'cancelled',
+        updated_at: now,
+        ...(refunded ? { escrow_status: 'refunded', payment_status: 'refunded' } : {}),
+        ...(decision.closePayment ? { payment_status: 'cancelled' } : {}),
+      })
+      .eq('id', orderId);
+    if (updateError) throw new Error(updateError.message);
+    await supabaseAdmin.from('order_items').update({ fulfillment_status: 'cancelled' }).eq('order_id', orderId);
+    await supabaseAdmin.from('order_status_history').insert({
+      order_id: orderId,
+      from_status: order.order_status,
+      to_status: 'cancelled',
+      actor_id: buyer.id,
+      actor_role: 'buyer',
+      message: refunded ? 'Cancelled by the buyer; DealGuard refunded the payment.' : 'Cancelled by the buyer.',
+    });
+    // Put the units back on sale.
+    for (const item of (items || []) as Array<{ product_id: string; store_id: string | null; quantity: number }>) {
+      if (!item.store_id) continue;
+      const { data: product } = await supabaseAdmin.from('products').select('stock_count').eq('id', item.product_id).maybeSingle();
+      if (product) {
+        await supabaseAdmin
+          .from('products')
+          .update({ stock_count: Number(product.stock_count || 0) + Number(item.quantity || 0), updated_at: now })
+          .eq('id', item.product_id);
+      }
+    }
+    const local = orders.find((o) => o.id === orderId);
+    if (local) local.orderStatus = 'cancelled';
+    void notifyBuyerOfMilestone(orderId, 'cancelled', { buyerId: buyer.id });
+    res.json({
+      success: true,
+      message: refunded
+        ? 'Order cancelled and your payment refunded. ABU support sends it back to your mobile-money number.'
+        : 'Order cancelled.',
+      data: { orderStatus: 'cancelled', refunded },
+    });
+  } catch (err) {
+    paymentErrorResponse(res, err);
+  }
+});
+
+/** Anbarr Pay calls this when a checkout succeeds, fails, expires or is refunded. */
+app.post('/api/payments/anbarr/webhook', async (req: Request, res: Response) => {
+  if (!anbarrSetup.config) return res.status(404).json({ success: false });
+  const raw = (req as Request & { rawBody?: Buffer }).rawBody;
+  if (!raw || !verifyAnbarrSignature(raw, req.headers['x-anbarr-signature'], anbarrSetup.config.webhookSecret)) {
+    console.warn('[payments] rejected an unsigned or wrongly signed Anbarr Pay webhook');
+    return res.status(401).json({ success: false, error: 'Bad signature' });
+  }
+  const outcome = await handlePaymentWebhook(req.body, {
+    store: paymentStore,
+    log: (message, details) => console.warn(message, details ?? ''),
+    onPaid: (record) => secureOrderWithDealGuard(record),
   });
+  res.status(outcome.http).json({ success: outcome.http === 200, result: outcome.result });
 });
 
 // 6. Vendor Stores API
@@ -1995,6 +2398,7 @@ async function allStores(): Promise<VendorStore[]> {
 app.get('/api/stores', async (req: Request, res: Response) => {
   try {
     const list = await allStores();
+    cachePublicly(res);
     res.json({ success: true, count: list.length, data: list });
   } catch (err) {
     console.error('[stores] list failed:', err);
@@ -2026,6 +2430,7 @@ app.get('/api/stores/:idOrSlug', async (req: Request, res: Response) => {
   const catalog = byStoreId.length > 0
     ? byStoreId
     : all.filter((p) => p.sellerName.trim().toLowerCase() === storeName);
+  cachePublicly(res);
   res.json({ success: true, data: { store, products: catalog } });
 });
 
@@ -2454,6 +2859,12 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
         console.error('[mail] buyer status notice could not be sent:', err?.message || err);
       });
     }
+    if (result.changed && (status === 'packed' || status === 'dispatched' || status === 'delivered')) {
+      void notifyBuyerOfMilestone(
+        req.params.orderId,
+        status === 'packed' ? 'packed' : status === 'delivered' ? 'delivered' : 'dispatched',
+      );
+    }
     res.json({
       success: true,
       message: !result.changed
@@ -2517,7 +2928,10 @@ app.post('/api/orders/:orderId/confirm-delivery', async (req: Request, res: Resp
       by: 'customer',
       buyerId: actor.id,
     });
-    res.json({ success: true, message: 'Delivery confirmed. Thank you!', data: result });
+    void notifyBuyerOfMilestone(req.params.orderId, 'delivered', { buyerId: actor.id });
+    // The buyer has the goods: DealGuard pays the seller.
+    const escrow = await releaseDealGuard(req.params.orderId, { id: actor.id, role: 'buyer' });
+    res.json({ success: true, message: 'Delivery confirmed. Thank you!', data: { ...result, escrow } });
   } catch (err) {
     res.status(400).json({
       success: false,
@@ -2590,6 +3004,7 @@ app.post('/api/rider/orders/:orderId/pickup', async (req: Request, res: Response
   try {
     const result = await markRiderPickedUp(req.params.orderId, riderPhone);
     if (result.changed) {
+      void notifyBuyerOfMilestone(req.params.orderId, 'dispatched');
       void notifyBuyerOfOrderStatus(req.params.orderId, 'dispatched').catch((err) => {
         console.error('[mail] buyer dispatch notice could not be sent:', err?.message || err);
       });
@@ -2616,6 +3031,7 @@ app.post('/api/rider/orders/:orderId/confirm', async (req: Request, res: Respons
   }
   try {
     const result = await confirmOrderDelivery(req.params.orderId, { by: 'rider', riderPhone });
+    void notifyBuyerOfMilestone(req.params.orderId, 'delivered');
     void notifyBuyerOfOrderStatus(req.params.orderId, 'delivered').catch((err) => {
       console.error('[mail] buyer delivery notice could not be sent:', err?.message || err);
     });
@@ -2830,6 +3246,7 @@ app.get('/api/services', async (req: Request, res: Response) => {
     );
   }
 
+  cachePublicly(res);
   res.json({ success: true, count: result.length, data: result });
 });
 
@@ -3112,7 +3529,7 @@ CORE INSTRUCTIONS & BEHAVIOR:
     reply = "Opening your store on Abu Marketplace is simple! Click 'Sell & Provide Services' or open the Merchant Hub. You can set up a verified storefront, list products, or register as a certified trade artisan to receive customer bookings.";
     action = { type: 'open_merchant', label: 'Open Merchant Hub' };
   } else if (normalizedQuery.includes('track') || normalizedQuery.includes('order') || normalizedQuery.includes('status')) {
-    reply = "You can track any order live! Enter your tracking number (e.g., ABU-SL-84920) in the Order Tracker to follow real-time progress from merchant packaging to courier dispatch and delivery.";
+    reply = "You can track any order live! Enter your tracking number (e.g., ABU-SL-7KQ4-M9TX) in the Order Tracker to follow real-time progress from merchant packaging to courier dispatch and delivery.";
     action = { type: 'open_tracking', label: 'Track Order Now' };
   } else if (normalizedQuery.includes('solar') || normalizedQuery.includes('generator') || normalizedQuery.includes('power') || normalizedQuery.includes('inverter')) {
     reply = "We stock verified high-efficiency portable power stations, pure sine wave inverters, and monocrystalline solar PV panels with local warranties from verified Sierra Leone importers.";

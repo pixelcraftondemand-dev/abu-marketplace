@@ -92,10 +92,23 @@ export function clientIp(req: Request): string {
  * Applies a fixed-window limit for `identity` (typically ip:route or user:route).
  * Returns false and sends a 429 response when the caller is over their budget.
  */
-export function rateLimit(req: Request, res: Response, routeKey: string, max: number, windowMs: number): boolean {
+/**
+ * `scope: 'route'` counts every call to the route together, whatever its path parameter.
+ * Use it where the parameter is the thing being guessed (a tracking code), since a
+ * per-path count would hand every guess a fresh allowance.
+ */
+export function rateLimit(
+  req: Request,
+  res: Response,
+  routeKey: string,
+  max: number,
+  windowMs: number,
+  scope: 'path' | 'route' = 'path',
+): boolean {
   const now = Date.now();
   pruneExpired(now);
-  const key = `${req.originalUrl.split('?')[0]}|${routeKey}|${clientIp(req)}`;
+  const where = scope === 'route' ? '*' : req.originalUrl.split('?')[0];
+  const key = `${where}|${routeKey}|${clientIp(req)}`;
   const entry = rateLimitMap.get(key);
   if (!entry || now > entry.resetAt) {
     if (rateLimitMap.size >= MAX_RATE_LIMIT_ENTRIES) {

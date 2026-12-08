@@ -12,7 +12,8 @@ import {
   Zap,
   Info
 } from 'lucide-react';
-import { CartItem, LocationNode, MobileMoneyProvider, Order, UserProfile } from '../types';
+import { CartItem, LocationNode, MobileMoneyProvider, Order, OrderPaymentView, UserProfile } from '../types';
+import { MobileMoneyPayment } from './MobileMoneyPayment';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
 import { ApiError, api } from '../services/api';
 import {
@@ -51,7 +52,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   currentUser,
   onOpenAuth,
 }) => {
-  const [step, setStep] = useState<'details' | 'payment' | 'ussd_push'>('details');
+  const [step, setStep] = useState<'details' | 'payment' | 'awaiting_payment'>('details');
   const [recipientName, setRecipientName] = useState(currentUser?.name || '');
   const [rawPhone, setRawPhone] = useState(currentUser?.whatsappNumber || '');
   const [selectedLocation, setSelectedLocation] = useState<LocationNode>(currentLocation);
@@ -69,7 +70,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [idempotencyKey, setIdempotencyKey] = useState(newOrderKey);
   const inFlightRef = React.useRef(false);
   const [fieldErrors, setFieldErrors] = useState<DeliveryErrors>({});
-  const [ussdTimer, setUssdTimer] = useState(45);
+  // Mobile money is offered only where Anbarr Pay is configured on the server.
+  const [mobileMoney, setMobileMoney] = useState(false);
+  const [payerPhone, setPayerPhone] = useState('');
+  const [pendingOrder, setPendingOrder] = useState<Order | null>(null);
+  const [pendingPayment, setPendingPayment] = useState<OrderPaymentView | null>(null);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    api.getPaymentOptions().then((options) => {
+      if (live) setMobileMoney(options.mobileMoney);
+    });
+    return () => {
+      live = false;
+    };
+  }, [isOpen]);
 
   React.useEffect(() => {
     if (currentUser) {
@@ -176,20 +192,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   };
 
   const handleInitiatePayment = async () => {
-    if (paymentMethod === 'cash') {
-      await completeOrder();
-      return;
-    }
+    await completeOrder();
+  };
 
-    // Call backend API for USSD push
-    try {
-      await api.initiateUSSDPush(rawPhone, totalAmount, paymentMethod);
-    } catch (e) {
-      console.warn('Backend USSD trigger:', e);
-    }
-
-    setStep('ussd_push');
-    setUssdTimer(45);
+  /** Choosing a network pre-fills the paying number with the delivery phone. */
+  const chooseMethod = (method: MobileMoneyProvider) => {
+    setPaymentMethod(method);
+    if (method !== 'cash' && !payerPhone) setPayerPhone(rawPhone);
   };
 
   const completeOrder = async () => {
@@ -210,9 +219,18 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         email: email.trim() || undefined,
         paymentMethod,
         idempotencyKey: idempotencyKey || undefined,
+        paymentPhone: paymentMethod === 'cash' ? undefined : (payerPhone || rawPhone),
       });
       setIdempotencyKey(newOrderKey());
-      onOrderSuccess(backendOrder);
+      const { payment, ...placed } = backendOrder;
+      if (paymentMethod !== 'cash' && payment && payment.status !== 'paid') {
+        // The order is saved; the buyer now approves the payment on their phone.
+        setPendingOrder(placed as Order);
+        setPendingPayment(payment);
+        setStep('awaiting_payment');
+        return;
+      }
+      onOrderSuccess(placed as Order);
     } catch (err) {
       // The server already writes shopper-safe messages; only fall back for unknowns.
       setOrderError(
@@ -241,7 +259,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 ABU Marketplace Secure Checkout
               </h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                Sierra Leone Leones (SLE) · Pay on Delivery
+                Sierra Leone Leones (SLE) · {mobileMoney ? 'Orange Money · Afrimoney · Pay on Delivery' : 'Pay on Delivery'}
               </p>
             </div>
           </div>
@@ -278,7 +296,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
                 step === 'payment'
                   ? 'bg-[#0B3B60] text-white'
-                  : step === 'ussd_push'
+                  : step === 'awaiting_payment'
                   ? 'bg-[#00875A] text-white'
                   : 'bg-white dark:bg-slate-800 text-[#73777f] border border-[#c2c7cf] dark:border-slate-600'
               }`}
@@ -295,14 +313,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span
               className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
-                step === 'ussd_push'
+                step === 'awaiting_payment'
                   ? 'bg-[#0B3B60] text-white'
                   : 'bg-white dark:bg-slate-800 text-[#73777f] border border-[#c2c7cf] dark:border-slate-600'
               }`}
             >
               3
             </span>
-            <span className={`text-[11px] sm:text-xs ${step === 'ussd_push' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5A6872] dark:text-slate-400'}`}>
+            <span className={`text-[11px] sm:text-xs ${step === 'awaiting_payment' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5A6872] dark:text-slate-400'}`}>
               Confirm
             </span>
           </div>
@@ -534,7 +552,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     Select Payment Method
                   </h3>
                   <p className="text-xs text-[#5A6872]">
-                    Initial Launch Policy: All orders are fulfilled via Pay on Delivery. No mobile money is used initially.
+                    {mobileMoney
+                      ? 'Pay now with mobile money, or pay the rider in cash when your order arrives.'
+                      : 'Pay the rider in cash when your order arrives.'}
                   </p>
                 </div>
                 <button
@@ -550,7 +570,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="space-y-2.5">
                 {/* 1. Cash on Delivery (Active) */}
                 <label
-                  onClick={() => setPaymentMethod('cash')}
+                  onClick={() => chooseMethod('cash')}
                   className={`p-3 rounded border flex items-center justify-between cursor-pointer transition-colors ${
                     paymentMethod === 'cash'
                       ? 'border-[#00875A] bg-[#f0faf5] dark:bg-emerald-950/30 shadow-xs'
@@ -582,11 +602,74 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 </label>
 
-                {/* Notice on Mobile Money */}
-                <div className="p-2.5 rounded bg-[#FFFBEB] dark:bg-amber-950/40 border border-[#FDE68A] dark:border-amber-900/50 text-xs text-[#92400E] dark:text-amber-300 flex items-center gap-2">
-                  <span className="font-bold text-sm">ℹ️</span>
-                  <span>Notice: No mobile money (Orange Money or Afrimoney) will be used initially. Payments are accepted strictly via Cash on Delivery upon physical inspection.</span>
-                </div>
+                {/* 2. Mobile money through Anbarr Pay */}
+                {(['orange', 'afrimoney'] as const).map((method) => {
+                  const brand = method === 'orange'
+                    ? { name: 'Orange Money', short: 'OM', color: '#FF6600' }
+                    : { name: 'Afrimoney', short: 'AM', color: '#7A1CAC' };
+                  const selected = paymentMethod === method;
+                  return (
+                    <button
+                      type="button"
+                      key={method}
+                      disabled={!mobileMoney}
+                      onClick={() => chooseMethod(method)}
+                      aria-pressed={selected}
+                      className={`w-full text-left p-3 rounded border flex items-center justify-between transition-colors ${
+                        !mobileMoney
+                          ? 'opacity-60 cursor-not-allowed border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720]'
+                          : selected
+                            ? 'cursor-pointer shadow-xs bg-white dark:bg-[#0E1720]'
+                            : 'cursor-pointer border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400 bg-white dark:bg-[#0E1720]'
+                      }`}
+                      style={selected ? { borderColor: brand.color } : undefined}
+                    >
+                      <div className="flex items-center gap-3">
+                        <div
+                          className="w-10 h-10 rounded text-white flex items-center justify-center font-extrabold text-xs shrink-0 shadow-xs"
+                          style={{ backgroundColor: brand.color }}
+                        >
+                          {brand.short}
+                        </div>
+                        <div>
+                          <div className="font-bold text-xs sm:text-sm text-[#1A242D] dark:text-slate-100">{brand.name}</div>
+                          <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                            {mobileMoney
+                              ? 'Approve the payment on your phone with your PIN'
+                              : 'Not available right now'}
+                          </div>
+                        </div>
+                      </div>
+                      <div
+                        className={`w-5 h-5 rounded-full border flex items-center justify-center ${selected ? 'text-white' : 'border-[#c2c7cf] dark:border-slate-600'}`}
+                        style={selected ? { backgroundColor: brand.color, borderColor: brand.color } : undefined}
+                      >
+                        {selected && <Check className="w-3.5 h-3.5" />}
+                      </div>
+                    </button>
+                  );
+                })}
+
+                {paymentMethod !== 'cash' && (
+                  <div className="space-y-1">
+                    <label htmlFor="payer-phone" className="block text-xs font-bold text-[#1A242D] dark:text-slate-200">
+                      {paymentMethod === 'orange' ? 'Orange Money' : 'Afrimoney'} number that will pay
+                    </label>
+                    <input
+                      id="payer-phone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      value={payerPhone}
+                      onChange={(e) => setPayerPhone(e.target.value)}
+                      placeholder="076 123 456"
+                      className="w-full h-10 px-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-sm"
+                    />
+                    <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                      You will approve the payment on this phone. The seller starts preparing your order once it is paid.
+                    </p>
+                  </div>
+                )}
               </div>
 
               {/* Order Financial Breakdown */}
@@ -623,7 +706,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     ? 'Placing Order...'
                     : paymentMethod === 'cash'
                     ? 'Confirm Order with Pay on Delivery'
-                    : `Authorize SLE ${new Intl.NumberFormat('en-US').format(totalAmount)} via ${
+                    : `Pay SLE ${new Intl.NumberFormat('en-US').format(totalAmount)} with ${
                         paymentMethod === 'orange' ? 'Orange Money' : 'Afrimoney'
                       }`}
                 </span>
@@ -631,68 +714,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </div>
           )}
 
-          {step === 'ussd_push' && (
-            <div className="text-center py-4 px-2 space-y-4">
-              <div className="w-16 h-16 rounded-full mx-auto flex items-center justify-center animate-pulse"
-                style={{
-                  backgroundColor: paymentMethod === 'orange' ? '#FF6600' : '#7A1CAC',
-                  color: '#ffffff',
-                }}
-              >
-                <Smartphone className="w-8 h-8" />
-              </div>
-
-              <div>
-                <h3 className="font-extrabold text-base sm:text-lg text-[#1A242D]">
-                  USSD Push Request Sent!
-                </h3>
-                <p className="text-xs text-[#5A6872] mt-1 max-w-md mx-auto">
-                  A payment authorization prompt has been dispatched to{' '}
-                  <strong className="text-[#0B3B60]">+232 {rawPhone}</strong>.
-                </p>
-              </div>
-
-              {/* Simulated Handset Screen */}
-              <div className="max-w-xs mx-auto bg-[#001d35] text-white p-4 rounded-lg shadow-inner text-left font-mono text-xs border-2 border-[#1f496f]">
-                <div className="flex justify-between text-[10px] text-[#7fa6d0] border-b border-[#1f496f] pb-1 mb-2">
-                  <span>{paymentMethod === 'orange' ? 'ORANGE MONEY' : 'AFRIMONEY'}</span>
-                  <span>{paymentMethod === 'orange' ? '*144#' : '*161#'}</span>
-                </div>
-                <div className="text-[#8df7c1] font-bold mb-1">
-                  ABU Marketplace Payment
-                </div>
-                <div className="text-white text-[11px] mb-2">
-                  Pay SLE {new Intl.NumberFormat('en-US').format(totalAmount)} to ABU Logistics SL?
-                </div>
-                <div className="bg-[#002541] p-1.5 rounded text-[10px] text-[#d0e4ff] flex items-center justify-between">
-                  <span>Enter 4-digit PIN:</span>
-                  <span className="tracking-widest">••••</span>
-                </div>
-              </div>
-
-              <div className="text-xs text-[#5A6872]">
-                Please check your handset screen within{' '}
-                <strong className="text-[#D84315] tabular-nums">{ussdTimer}s</strong> to authorize.
-              </div>
-
-              {/* Simulation One-Click Action */}
-              <div className="pt-2">
-                <button
-                  disabled={isProcessing}
-                    onClick={completeOrder}
-                  className="w-full sm:w-auto px-6 h-11 bg-[#00875A] hover:bg-[#00704a] text-white font-bold text-xs sm:text-sm rounded shadow flex items-center justify-center gap-2 mx-auto cursor-pointer"
-                >
-                  {isProcessing ? (
-                    <span>Verifying with Telecom Gateway...</span>
-                  ) : (
-                    <>
-                      <Check className="w-4 h-4" />
-                      <span>Approve Payment & Confirm Order (Demo Simulation)</span>
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
+          {step === 'awaiting_payment' && pendingOrder && (
+            <MobileMoneyPayment
+              order={pendingOrder}
+              initialPayment={pendingPayment}
+              payerPhone={payerPhone || rawPhone}
+              onDone={(settled) => {
+                setPendingOrder(null);
+                setPendingPayment(null);
+                onOrderSuccess(settled);
+              }}
+            />
           )}
         </div>
       </div>

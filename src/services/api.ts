@@ -1,4 +1,4 @@
-import { Product, LocationNode, Order, MobileMoneyProvider, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
+import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
 
 type ClerkTokenOptions = { skipCache?: boolean };
@@ -463,7 +463,9 @@ export const api = {
     buyerId?: string;
     /** Stable per checkout attempt, so a retried submission cannot duplicate the order. */
     idempotencyKey?: string;
-  }): Promise<Order> {
+    /** The mobile-money number that pays, when it differs from the delivery phone. */
+    paymentPhone?: string;
+  }): Promise<Order & { payment?: OrderPaymentView | null }> {
     const headers: Record<string, string> = {
       'Content-Type': 'application/json',
       ...await optionalAuthHeaders(),
@@ -502,7 +504,8 @@ export const api = {
     if (!data?.data?.id) {
       throw new ApiError('The server did not confirm an order. Please try again.', 500, 'BAD_RESPONSE');
     }
-    return data.data;
+    // Mobile-money orders carry the payment that was started for them.
+    return data.payment ? { ...data.data, payment: data.payment } : data.data;
   },
 
   // 4b. Fetch Orders with Better Auth Row-Level Security
@@ -588,6 +591,17 @@ export const api = {
       body: JSON.stringify({ reason }),
     });
     if (!res.ok) await throwApiError(res, 'Could not report the problem');
+  },
+
+  /**
+   * The buyer cancels an order. DealGuard allows it only before a seller starts preparing
+   * it; the server's refusal explains why, and a held payment is refunded automatically.
+   */
+  async cancelOrder(orderId: string): Promise<{ message: string; refunded: boolean }> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
+    if (!res.ok) await throwApiError(res, 'Could not cancel the order');
+    const data = await res.json();
+    return { message: data.message || 'Order cancelled.', refunded: Boolean(data?.data?.refunded) };
   },
 
   /** Admin: close a dispute, refunding the buyer or releasing funds to the vendor. */
@@ -676,24 +690,42 @@ export const api = {
     }
   },
 
-  // 6. Initiate Mobile Money Push
-  async initiateUSSDPush(phone: string, amountSLE: number, provider: MobileMoneyProvider) {
+  // 6. Payments through Anbarr Pay
+  /** Which payment methods this deployment can take. Falls back to cash only. */
+  async getPaymentOptions(): Promise<{ mobileMoney: boolean }> {
     try {
-      const res = await fetch('/api/payments/ussd-push', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ phone, amountSLE, provider }),
-      });
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to initiate USSD push');
-      }
-      return await res.json();
-    } catch (err) {
-      console.warn('API error initiating USSD push:', err);
-      return null;
+      const res = await fetch('/api/payments/options');
+      if (!res.ok) return { mobileMoney: false };
+      const data = await res.json();
+      return { mobileMoney: Boolean(data?.data?.mobileMoney) };
+    } catch {
+      return { mobileMoney: false };
     }
+  },
+
+  async getOrderPayment(orderId: string): Promise<{ paymentMethod: string; payment: OrderPaymentView | null }> {
+    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment`, {
+      headers: await authHeaders(true),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not check the payment.');
+    const data = await res.json();
+    return data.data;
+  },
+
+  /** Retry on mobile money (optionally another number or network), or switch to cash. */
+  async retryOrderPayment(
+    orderId: string,
+    method: MobileMoneyProvider,
+    phone?: string,
+  ): Promise<{ paymentMethod: string; payment: OrderPaymentView | null }> {
+    const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/payment`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await authHeaders(true)) },
+      body: JSON.stringify({ method, phone }),
+    });
+    if (!res.ok) return throwApiError(res, 'The payment could not be started. Please try again.');
+    const data = await res.json();
+    return data.data;
   },
 
   // 7. Vendor Stores API

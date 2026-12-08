@@ -69,6 +69,35 @@ export interface CartItem {
 
 export type MobileMoneyProvider = 'orange' | 'afrimoney' | 'cash';
 
+/**
+ * Cash orders stay `pending_delivery_inspection` until the rider is paid. Mobile-money
+ * orders move through Anbarr Pay: awaiting_payment → processing → paid (or failed,
+ * expired, cancelled). Older rows may still carry the legacy values.
+ */
+export type PaymentStatus =
+  | 'pending_delivery_inspection'
+  | 'awaiting_payment'
+  | 'processing'
+  | 'paid'
+  | 'failed'
+  | 'expired'
+  | 'cancelled'
+  | 'refunded'
+  | 'pending'
+  | 'authorized'
+  | 'completed';
+
+/** What the checkout shows while a mobile-money payment is in progress. */
+export interface OrderPaymentView {
+  status: PaymentStatus;
+  method: 'orange' | 'afrimoney';
+  attempt: number;
+  instruction: string | null;
+  message: string;
+  canRetry: boolean;
+  updatedAt: string;
+}
+
 export interface Order {
   id: string;
   items: CartItem[];
@@ -81,8 +110,13 @@ export interface Order {
   streetAddress: string;
   landmark?: string;
   paymentMethod: MobileMoneyProvider;
-  paymentStatus: 'pending' | 'authorized' | 'completed';
+  paymentStatus: PaymentStatus;
   orderStatus: 'placed' | 'packed' | 'in_transit' | 'delivered';
+  /**
+   * The stored status, which is richer than the four stages above (confirmed, handed to
+   * rider, completed). Shown to the buyer when the exact label is known.
+   */
+  shipmentStatus?: string;
   /** Courier carrying the parcel, once the merchant has dispatched it. */
   riderName?: string;
   riderPhone?: string;
