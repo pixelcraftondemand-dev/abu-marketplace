@@ -35,6 +35,9 @@ const cliArgs = [
   'push',
   '--db-url',
   dbUrl,
+  // The baseline migration is dated before migrations already on the live database;
+  // without this flag `db push` refuses to apply it and the build fails.
+  '--include-all',
   '--yes',
 ];
 const env = { ...process.env, npm_config_loglevel: 'silent' };
