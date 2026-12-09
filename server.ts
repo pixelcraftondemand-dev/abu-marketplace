@@ -101,6 +101,7 @@ import {
   anbarrConfigFromEnv,
   createAnbarrClient,
   verifyAnbarrSignature,
+  normalizeAnbarrEvent,
 } from './server/anbarrPay.js';
 import {
   PaymentRequestError,
@@ -2427,7 +2428,11 @@ app.post('/api/payments/anbarr/webhook', async (req: Request, res: Response) => 
     console.warn('[payments] rejected an unsigned or wrongly signed Anbarr Pay webhook');
     return res.status(401).json({ success: false, error: 'Bad signature' });
   }
-  const outcome = await handlePaymentWebhook(req.body, {
+  const event = normalizeAnbarrEvent(req.body);
+  if (event === 'malformed') return res.status(400).json({ success: false, result: 'malformed' });
+  // Events ABU does not act on (session created, refund payouts, releases) are acknowledged.
+  if (event === null) return res.status(200).json({ success: true, result: 'ignored' });
+  const outcome = await handlePaymentWebhook(event, {
     store: paymentStore,
     log: (message, details) => console.warn(message, details ?? ''),
     onPaid: (record) => secureOrderWithDealGuard(record),

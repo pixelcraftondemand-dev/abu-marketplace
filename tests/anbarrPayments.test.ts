@@ -9,6 +9,7 @@ import {
   toMinorUnits,
   toSierraLeoneE164,
   verifyAnbarrSignature,
+  normalizeAnbarrEvent,
   type AnbarrCheckout,
   type AnbarrClient,
 } from '../server/anbarrPay.ts';
@@ -96,47 +97,82 @@ test('configuration refuses to run half-set or over plain http', () => {
   assert.ok(anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'http://localhost:8080' }).config);
 });
 
-test('webhook signatures are checked over the raw bytes', () => {
-  const body = JSON.stringify(event('evt-1', 'chk_1', 'succeeded'));
-  const header = signAnbarrBody(body, SECRET);
-  assert.ok(verifyAnbarrSignature(Buffer.from(body), header, SECRET));
-  assert.ok(!verifyAnbarrSignature(Buffer.from(body + ' '), header, SECRET));
-  assert.ok(!verifyAnbarrSignature(Buffer.from(body), header, 'x'.repeat(40)));
-  assert.ok(!verifyAnbarrSignature(Buffer.from(body), undefined, SECRET));
-  assert.ok(!verifyAnbarrSignature(Buffer.from(body), 'sha256=nothex', SECRET));
+test('webhook signatures are checked over the raw bytes, and must be fresh', () => {
+  const body = JSON.stringify({ id: 'EVT-1', type: 'payment.succeeded', data: { sessionId: 'CHK-1' } });
+  const now = 1_800_000_000;
+  const header = signAnbarrBody(body, SECRET, now);
+  assert.match(header, /^t=1800000000,v1=[0-9a-f]{64}$/);
+  assert.ok(verifyAnbarrSignature(Buffer.from(body), header, SECRET, now));
+  assert.ok(!verifyAnbarrSignature(Buffer.from(body + ' '), header, SECRET, now), 'changed body');
+  assert.ok(!verifyAnbarrSignature(Buffer.from(body), header, 'x'.repeat(40), now), 'wrong secret');
+  assert.ok(!verifyAnbarrSignature(Buffer.from(body), header, SECRET, now + 600), 'stale');
+  assert.ok(!verifyAnbarrSignature(Buffer.from(body), undefined, SECRET, now));
+  assert.ok(!verifyAnbarrSignature(Buffer.from(body), 'sha256=nothex', SECRET, now));
 });
 
-test('the HTTP client sends the merchant key, an idempotency key and the order total', async () => {
+test("Anbarr Pay's events become the events ABU's payment logic reads", () => {
+  const paid = normalizeAnbarrEvent({
+    id: 'EVT-1', type: 'payment.succeeded',
+    data: { sessionId: 'CHK-1', amount: 1250.5, metadata: { order_id: 'ord-1' } },
+  });
+  assert.deepEqual(paid, {
+    id: 'EVT-1', type: 'checkout.succeeded',
+    data: { checkout_id: 'CHK-1', status: 'succeeded', amount_minor: 125050, metadata: { order_id: 'ord-1' }, failure_reason: null },
+  });
+  const failed = normalizeAnbarrEvent({ id: 'EVT-2', type: 'payment.failed', data: { sessionId: 'CHK-1', reason: 'declined' } });
+  assert.equal(failed !== null && failed !== 'malformed' && failed.data.status, 'failed');
+  assert.equal(normalizeAnbarrEvent({ id: 'EVT-3', type: 'payment.released', data: { sessionId: 'CHK-1' } }), null);
+  assert.equal(normalizeAnbarrEvent({ id: 'x' }), 'malformed');
+});
+
+test('the HTTP client sends the secret key, an idempotency key, the total and DealGuard', async () => {
   const seen: Array<{ url: string; init: RequestInit }> = [];
   const client = createAnbarrClient(
-    { baseUrl: 'https://pay.example', apiKey: 'abu-key-0123456789', webhookSecret: SECRET, returnUrl: 'https://abu.example/orders' },
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'https://abu.example/orders' },
     async (url, init) => {
       seen.push({ url, init });
-      return new Response(JSON.stringify({ id: 'chk_9', status: 'created' }), { status: 200 });
+      return new Response(JSON.stringify({ session: { id: 'CHK-9', status: 'open', amount: 1250.5 } }), { status: 201 });
     },
   );
-  await client.createCheckout({ orderId: 'ord-1', attempt: 2, amountMinor: 125050, buyerEmail: 'b@example.com', buyerPhone: '+23276123456', paymentCode: 'ABU-1-2' });
+  const created = await client.createCheckout({ orderId: 'ord-1', attempt: 2, amountMinor: 125050, buyerEmail: 'b@example.com', buyerPhone: '+23276123456', paymentCode: 'ABU-1-2' });
+  assert.deepEqual([created.id, created.status, created.amount_minor], ['CHK-9', 'created', 125050]);
   const headers = seen[0].init.headers as Record<string, string>;
-  assert.equal(seen[0].url, 'https://pay.example/v1/checkouts');
-  assert.equal(headers['X-API-Key'], 'abu-key-0123456789');
+  assert.equal(seen[0].url, 'https://pay.example/api/v1/checkout/sessions');
+  assert.equal(headers.Authorization, 'Bearer sk_anbarr_0123456789');
   assert.equal(headers['Idempotency-Key'], 'abu-ord-1-2');
   const body = JSON.parse(String(seen[0].init.body));
-  assert.equal(body.amount_minor, 125050);
-  assert.equal(body.currency, 'SLE');
-  assert.equal(body.payment_method, 'mobile_money');
+  assert.equal(body.amount, 1250.5);
+  assert.equal(body.escrow, true);
   assert.equal(body.metadata.order_id, 'ord-1');
 
-  const limited = createAnbarrClient(
-    { baseUrl: 'https://pay.example', apiKey: 'abu-key-0123456789', webhookSecret: SECRET, returnUrl: 'x' },
-    async () => new Response(JSON.stringify({ message: 'over limit' }), { status: 403 }),
+  // The phone prompt: open session + processing attempt reads as "processing" with the dial code.
+  const paying = createAnbarrClient(
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x' },
+    async (url, init) => {
+      seen.push({ url, init });
+      return new Response(JSON.stringify({
+        session: { id: 'CHK-9', status: 'open', amount: 1250.5 },
+        mobileMoney: { status: 'processing', network: 'orange', payerInstruction: 'Dial *715*1# and approve' },
+      }), { status: 202 });
+    },
   );
-  await assert.rejects(limited.getCheckout('chk_1'), (error: unknown) =>
+  const started = await paying.payMobileMoney('CHK-9', 'orange-money', '+23276123456');
+  assert.equal(started.status, 'processing');
+  assert.equal(started.payer_instruction, 'Dial *715*1# and approve');
+  assert.equal(seen.at(-1)!.url, 'https://pay.example/api/v1/checkout/sessions/CHK-9/pay-mobile-money');
+  assert.deepEqual(JSON.parse(String(seen.at(-1)!.init.body)), { network: 'orange', phone: '+23276123456' });
+
+  const limited = createAnbarrClient(
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x' },
+    async () => new Response(JSON.stringify({ error: 'over limit' }), { status: 403 }),
+  );
+  await assert.rejects(limited.getCheckout('CHK-1'), (error: unknown) =>
     error instanceof AnbarrPayError && /limit/.test(error.shopperMessage));
   const down = createAnbarrClient(
-    { baseUrl: 'https://pay.example', apiKey: 'abu-key-0123456789', webhookSecret: SECRET, returnUrl: 'x' },
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x' },
     async () => { throw new Error('ECONNREFUSED'); },
   );
-  await assert.rejects(down.getCheckout('chk_1'), (error: unknown) => error instanceof AnbarrPayError && error.status === 503);
+  await assert.rejects(down.getCheckout('CHK-1'), (error: unknown) => error instanceof AnbarrPayError && error.status === 503);
 });
 
 test('a paid webhook marks the order paid exactly once', async () => {

@@ -26,9 +26,14 @@ Holds live in Anbarr Pay's ledger, not in ABU, so a restart or a bug in ABU cann
 
 ## Setup
 
-1. In Anbarr Pay, register ABU as a merchant (`anbarr.security.merchant-api-keys.abu`), create its payout wallet, and point its webhook at `https://abumarketplace.shop/api/payments/anbarr/webhook` with a secret of at least 32 characters.
-2. In ABU's server environment set `ANBARR_PAY_BASE_URL`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`).
-3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`.
+Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay, live at anbarr-pay.vercel.app).
+
+1. In Anbarr Pay, connect Monime (its `MONIME_*` settings; see that repo's `.env.example`), so it can collect from phones and pay refunds back.
+2. Sign in to Anbarr Pay as ABU's merchant account and create an API key under Integrations, with webhook URL `https://abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
+3. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarr-pay.vercel.app`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
+4. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`.
+
+How the two talk: ABU creates a checkout session with `escrow: true` (`POST /api/v1/checkout/sessions`), asks Anbarr Pay to collect it from the buyer's phone (`/pay-mobile-money`), and receives signed `payment.succeeded` / `payment.failed` / `checkout.session.expired` webhooks (`X-Anbarr-Signature: t=…,v1=…`). On delivery ABU calls `/release`; refunds go through `POST /api/v1/refunds` and Anbarr Pay pays them back to the phone.
 
 Without these settings ABU starts normally and offers Pay on Delivery only.
 

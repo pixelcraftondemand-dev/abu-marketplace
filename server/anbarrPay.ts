@@ -1,17 +1,18 @@
 /**
- * Anbarr Pay: ABU Marketplace's payment gateway for Orange Money and Afrimoney.
+ * Anbarr Pay (github.com/pixelcraftondemand-dev/anbarr-pay): ABU Marketplace's payment gateway
+ * for Orange Money and Afrimoney.
  *
- * Flow: the order is saved as `awaiting_payment`, ABU creates an Anbarr Pay checkout for
- * the order total (merchant API key, idempotent per order and attempt), then starts a
- * mobile-money collection on the buyer's phone. Anbarr Pay answers with an instruction
- * for the buyer (for example "Dial *715*1*12345# and approve"). The outcome arrives as a
- * signed webhook (`checkout.succeeded` / `checkout.failed` / `checkout.expired`), and the
- * buyer's screen also polls, which refreshes from Anbarr Pay if a webhook is late.
+ * Flow: the order is saved as `awaiting_payment`; ABU creates an Anbarr Pay checkout session for
+ * the order total with DealGuard on (merchant secret key, idempotent per order and attempt), then
+ * asks Anbarr Pay to collect it from the buyer's phone. Anbarr Pay answers with what the buyer
+ * must do (for example "Dial *715*1*12345# … and approve"). The outcome arrives as a signed
+ * webhook (`payment.succeeded`, `payment.failed`, `checkout.session.expired`), and the buyer's
+ * screen also polls, which refreshes from Anbarr Pay if a webhook is late.
  *
  * Configuration (server environment only, never shipped to the browser):
- *   ANBARR_PAY_BASE_URL        https://… Core API (http://localhost allowed for development)
- *   ANBARR_PAY_API_KEY         this marketplace's merchant key (X-API-Key)
- *   ANBARR_PAY_WEBHOOK_SECRET  secret Anbarr Pay signs webhooks with (≥ 32 chars)
+ *   ANBARR_PAY_BASE_URL        https://… the Anbarr Pay app (http://localhost allowed for development)
+ *   ANBARR_PAY_API_KEY         ABU's secret key from Anbarr Pay (sk_anbarr_…)
+ *   ANBARR_PAY_WEBHOOK_SECRET  the key's webhook signing secret (whsec_anbarr_…)
  *   ANBARR_PAY_RETURN_URL      optional; where a hosted checkout returns the buyer
  */
 
@@ -94,7 +95,7 @@ export class AnbarrPayError extends Error {
   }
 }
 
-/** The checkout fields ABU reads back. */
+/** The checkout fields ABU reads back (ABU's own shape; mapped from Anbarr Pay's session). */
 export interface AnbarrCheckout {
   id: string;
   status: string;
@@ -113,10 +114,66 @@ export interface AnbarrCheckout {
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
 
+/** Anbarr Pay's checkout session (amounts in Leones) and its latest mobile-money attempt. */
+interface AnbarrSession {
+  id: string;
+  status: string;
+  amount?: number;
+  refundedAmount?: number;
+  metadata?: Record<string, unknown>;
+  escrow?: boolean;
+  escrowStatus?: string | null;
+}
+interface AnbarrMobileMoney {
+  status: string;
+  network?: string;
+  payerInstruction?: string | null;
+  failureReason?: string | null;
+}
+
+/**
+ * One status for ABU from Anbarr Pay's session plus its latest phone attempt:
+ * open + prompt waiting → processing; open + prompt failed → failed (ABU may retry);
+ * paid → succeeded (partially_refunded once some was refunded); refunded; expired.
+ */
+export function checkoutFromSession(session: AnbarrSession, mobileMoney?: AnbarrMobileMoney | null): AnbarrCheckout {
+  const amountMinor = toMinorUnits(Number(session.amount ?? 0));
+  const refundedMinor = toMinorUnits(Number(session.refundedAmount ?? 0));
+  let status: string;
+  switch (session.status) {
+    case 'paid':
+      status = refundedMinor > 0 ? 'partially_refunded' : 'succeeded';
+      break;
+    case 'refunded':
+      status = 'refunded';
+      break;
+    case 'expired':
+      status = 'expired';
+      break;
+    default:
+      status = mobileMoney?.status === 'processing' ? 'processing'
+        : mobileMoney?.status === 'failed' ? 'failed'
+          : 'created';
+  }
+  return {
+    id: session.id,
+    status,
+    amount_minor: amountMinor,
+    currency: 'SLE',
+    rail: mobileMoney?.network ?? null,
+    payer_instruction: mobileMoney?.status === 'processing' ? mobileMoney.payerInstruction ?? null : null,
+    failure_reason: status === 'failed' ? mobileMoney?.failureReason ?? null : null,
+    metadata: session.metadata,
+    escrow: Boolean(session.escrow),
+    escrow_status: session.escrowStatus ?? null,
+    refunded_minor: refundedMinor,
+  };
+}
+
 export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = fetch, timeoutMs = 20_000) {
-  async function call(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<AnbarrCheckout> {
+  async function call(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<any> {
     const headers: Record<string, string> = {
-      'X-API-Key': config.apiKey,
+      Authorization: `Bearer ${config.apiKey}`,
       Accept: 'application/json',
     };
     if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -145,26 +202,30 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       json = null;
     }
     if (!response.ok) {
-      const detail = json?.message || json?.error || json?.detail || text.slice(0, 200);
+      const detail = json?.error || json?.message || text.slice(0, 200);
       throw new AnbarrPayError(
         `Anbarr Pay ${method} ${path} answered ${response.status}: ${detail}`,
         response.status >= 500 ? 503 : response.status,
-        response.status === 403
+        response.status === 403 || /limit/i.test(String(detail))
           ? 'This payment is over your mobile-money limit. Try a smaller amount or Pay on Delivery.'
           : response.status >= 500
             ? 'Mobile money is not responding right now. Please try again in a moment.'
-            : 'The payment could not be started. Check the phone number and try again.',
+            : response.status === 409
+              ? String(detail || 'This payment is already in progress.')
+              : 'The payment could not be started. Check the phone number and try again.',
       );
     }
-    if (!json || typeof json.id !== 'string' || typeof json.status !== 'string') {
+    if (!json || typeof json !== 'object' || !json.session || typeof json.session.id !== 'string') {
       throw new AnbarrPayError('Anbarr Pay returned an unexpected response', 502,
         'Mobile money is not responding right now. Please try again in a moment.');
     }
-    return json as AnbarrCheckout;
+    return json;
   }
+  const session = (json: any) => checkoutFromSession(json.session, json.mobileMoney ?? null);
+  const sessionPath = (id: string) => `/api/v1/checkout/sessions/${encodeURIComponent(id)}`;
 
   return {
-    createCheckout(input: {
+    async createCheckout(input: {
       orderId: string;
       attempt: number;
       amountMinor: number;
@@ -173,66 +234,120 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       paymentCode: string;
       escrow?: boolean;
     }): Promise<AnbarrCheckout> {
-      return call(
+      return session(await call(
         'POST',
-        '/v1/checkouts',
+        '/api/v1/checkout/sessions',
         {
-          amount_minor: input.amountMinor,
-          currency: 'SLE',
-          payment_method: 'mobile_money',
-          buyer: { email: input.buyerEmail, phone: input.buyerPhone },
-          payment_code: input.paymentCode,
-          return_url: config.returnUrl,
-          metadata: { order_id: input.orderId, attempt: input.attempt, source: 'abu-marketplace' },
+          amount: input.amountMinor / 100,
+          title: `ABU Marketplace order ${input.paymentCode}`.slice(0, 100),
+          reference: input.orderId.slice(0, 64),
+          customerEmail: input.buyerEmail || undefined,
+          metadata: { order_id: input.orderId, attempt: String(input.attempt), source: 'abu-marketplace' },
+          successUrl: config.returnUrl,
+          // Long enough for the buyer to dial and approve; ABU expires it itself when switching.
+          expiresInMinutes: 60,
           // DealGuard: the money is held at Anbarr Pay until ABU releases it on delivery.
           escrow: input.escrow ?? true,
         },
         `abu-${input.orderId}-${input.attempt}`,
-      );
+      ));
     },
-    payMobileMoney(checkoutId: string, rail: string, phoneE164: string): Promise<AnbarrCheckout> {
-      return call('POST', `/v1/checkouts/${encodeURIComponent(checkoutId)}/pay-mobile-money`, {
-        rail,
-        phone: phoneE164,
-      });
+    async payMobileMoney(checkoutId: string, rail: string, phoneE164: string): Promise<AnbarrCheckout> {
+      return session(await call(
+        'POST',
+        `${sessionPath(checkoutId)}/pay-mobile-money`,
+        { network: rail === 'orange-money' ? 'orange' : 'africell', phone: phoneE164 },
+        `abu-pay-${checkoutId}-${phoneE164.replace(/\D/g, '')}`,
+      ));
     },
-    getCheckout(checkoutId: string): Promise<AnbarrCheckout> {
-      return call('GET', `/v1/checkouts/${encodeURIComponent(checkoutId)}`);
+    async getCheckout(checkoutId: string): Promise<AnbarrCheckout> {
+      return session(await call('GET', sessionPath(checkoutId)));
     },
-    cancelCheckout(checkoutId: string): Promise<AnbarrCheckout> {
-      return call('POST', `/v1/checkouts/${encodeURIComponent(checkoutId)}/cancel`);
+    async cancelCheckout(checkoutId: string): Promise<AnbarrCheckout> {
+      return session(await call('POST', `${sessionPath(checkoutId)}/expire`, {}, `abu-expire-${checkoutId}`));
     },
     /** DealGuard: the deal is done, the held money becomes the merchant's. Repeating is harmless. */
-    releaseCheckout(checkoutId: string): Promise<AnbarrCheckout> {
-      return call('POST', `/v1/checkouts/${encodeURIComponent(checkoutId)}/release`);
+    async releaseCheckout(checkoutId: string): Promise<AnbarrCheckout> {
+      return session(await call('POST', `${sessionPath(checkoutId)}/release`, {}, `abu-release-${checkoutId}`));
     },
-    /** Refunds the buyer (all of it when `amountMinor` is omitted). Lifts a DealGuard hold first. */
-    refundCheckout(checkoutId: string, amountMinor?: number): Promise<AnbarrCheckout> {
-      return call(
+    /**
+     * Refunds the buyer (all that is left when `amountMinor` is omitted). Anbarr Pay takes it
+     * from the DealGuard hold and pays it back to the phone that paid.
+     */
+    async refundCheckout(checkoutId: string, amountMinor?: number): Promise<AnbarrCheckout> {
+      const out = await call(
         'POST',
-        `/v1/checkouts/${encodeURIComponent(checkoutId)}/refund`,
-        amountMinor === undefined ? {} : { amount_minor: amountMinor },
+        '/api/v1/refunds',
+        amountMinor === undefined
+          ? { sessionId: checkoutId, reason: 'ABU Marketplace refund' }
+          : { sessionId: checkoutId, amount: amountMinor / 100, reason: 'ABU Marketplace refund' },
+        // Deterministic: a retried refund after a lost response is replayed, never paid twice.
+        `abu-refund-${checkoutId}-${amountMinor ?? 'all'}`,
       );
+      return session(out);
     },
   };
 }
 
 export type AnbarrClient = ReturnType<typeof createAnbarrClient>;
 
+const TOLERANCE_SECONDS = 300;
+
 /**
- * Checks `X-Anbarr-Signature: sha256=<hex HMAC-SHA256(secret, raw body)>`. The raw bytes
- * must be the ones received: re-serialised JSON would not match.
+ * Checks `X-Anbarr-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>`,
+ * at most five minutes old. The raw bytes must be the ones received: re-serialised JSON would
+ * not match.
  */
-export function verifyAnbarrSignature(rawBody: Buffer | string, header: unknown, secret: string): boolean {
-  if (typeof header !== 'string' || !header.startsWith('sha256=')) return false;
-  const given = header.slice('sha256='.length).trim();
-  if (!/^[0-9a-f]{64}$/i.test(given)) return false;
-  const expected = createHmac('sha256', secret).update(rawBody).digest('hex');
-  return timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(given.toLowerCase(), 'hex'));
+export function verifyAnbarrSignature(
+  rawBody: Buffer | string,
+  header: unknown,
+  secret: string,
+  nowSeconds: number = Math.floor(Date.now() / 1000),
+): boolean {
+  if (typeof header !== 'string') return false;
+  const parts = Object.fromEntries(header.split(',').map((p) => {
+    const [k, ...v] = p.trim().split('=');
+    return [k, v.join('=')];
+  }));
+  const t = Number(parts.t);
+  const v1 = String(parts.v1 || '');
+  if (!Number.isFinite(t) || !/^[0-9a-f]{64}$/i.test(v1)) return false;
+  if (Math.abs(nowSeconds - t) > TOLERANCE_SECONDS) return false;
+  const expected = createHmac('sha256', secret).update(`${t}.`).update(rawBody).digest('hex');
+  return timingSafeEqual(Buffer.from(expected, 'hex'), Buffer.from(v1.toLowerCase(), 'hex'));
 }
 
-export function signAnbarrBody(rawBody: string, secret: string): string {
-  return `sha256=${createHmac('sha256', secret).update(rawBody).digest('hex')}`;
+export function signAnbarrBody(rawBody: string, secret: string, nowSeconds: number = Math.floor(Date.now() / 1000)): string {
+  return `t=${nowSeconds},v1=${createHmac('sha256', secret).update(`${nowSeconds}.${rawBody}`).digest('hex')}`;
+}
+
+/**
+ * Anbarr Pay's merchant event (`{id, type, data}`) as the event ABU's payment logic reads
+ * (`{id, type, data: {checkout_id, status, amount_minor, metadata, failure_reason}}`).
+ * Events ABU does not act on (created, refunded, released, refund payouts) come back as null.
+ */
+export function normalizeAnbarrEvent(body: unknown): { id: string; type: string; data: Record<string, unknown> } | null | 'malformed' {
+  const e = body as { id?: unknown; type?: unknown; data?: Record<string, unknown> } | null;
+  if (!e || typeof e.id !== 'string' || typeof e.type !== 'string' || !e.data || typeof e.data !== 'object') {
+    return 'malformed';
+  }
+  const status = e.type === 'payment.succeeded' ? 'succeeded'
+    : e.type === 'payment.failed' ? 'failed'
+      : e.type === 'checkout.session.expired' ? 'expired'
+        : null;
+  if (!status) return null;
+  const d = e.data;
+  return {
+    id: e.id,
+    type: `checkout.${status}`,
+    data: {
+      checkout_id: d.sessionId,
+      status,
+      amount_minor: typeof d.amount === 'number' ? toMinorUnits(d.amount) : undefined,
+      metadata: d.metadata ?? undefined,
+      failure_reason: typeof d.reason === 'string' ? d.reason : null,
+    },
+  };
 }
 
 /** ABU's payment status for an Anbarr Pay checkout status. */
