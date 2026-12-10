@@ -29,7 +29,7 @@ Holds live in Anbarr Pay's ledger, not in ABU, so a restart or a bug in ABU cann
 Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay, live at anbarr-pay-eight.vercel.app).
 
 1. In Anbarr Pay, connect Monime (its `MONIME_*` settings; see that repo's `.env.example`), so it can collect from phones and pay refunds back.
-2. Sign in to Anbarr Pay as ABU's merchant account and create an API key under Integrations, with webhook URL `https://abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
+2. Sign in to Anbarr Pay as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
 3. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarr-pay-eight.vercel.app`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
 4. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`.
 
@@ -39,7 +39,7 @@ Without these settings ABU starts normally and offers Pay on Delivery only.
 
 ## Automatic release
 
-Money is never left held forever. A sweep runs hourly (inside the Node server, or on Vercel through the cron in `vercel.json` calling `GET /api/cron/dealguard` with `Authorization: Bearer $CRON_SECRET`):
+Money is never left held forever. A sweep runs regularly (hourly inside the Node server, or once a day on Vercel through the cron in `vercel.json` calling `GET /api/cron/dealguard` with `Authorization: Bearer $CRON_SECRET`):
 
 - if the buyer confirmed delivery or the rider entered the buyer's key but the release failed (for example Anbarr Pay was briefly down), it retries the release;
 - if a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money to the seller (`auto_release` in `escrow_audit_log`);
