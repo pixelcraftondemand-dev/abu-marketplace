@@ -593,7 +593,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div className={`w-5 h-5 rounded-full border flex items-center justify-center ${
+                  <div className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${
                     paymentMethod === 'cash'
                       ? 'border-[#00875A] bg-[#00875A] text-white'
                       : 'border-[#c2c7cf] dark:border-slate-600'
@@ -617,14 +617,14 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       aria-pressed={selected}
                       className={`w-full text-left p-3 rounded border flex items-center justify-between transition-colors ${
                         !mobileMoney
-                          ? 'opacity-60 cursor-not-allowed border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720]'
+                          ? 'cursor-not-allowed border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720]'
                           : selected
                             ? 'cursor-pointer shadow-xs bg-white dark:bg-[#0E1720]'
                             : 'cursor-pointer border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400 bg-white dark:bg-[#0E1720]'
                       }`}
                       style={selected ? { borderColor: brand.color } : undefined}
                     >
-                      <div className="flex items-center gap-3">
+                      <div className={`flex items-center gap-3 ${mobileMoney ? '' : 'opacity-70'}`}>
                         <div
                           className="w-10 h-10 rounded text-white flex items-center justify-center font-extrabold text-xs shrink-0 shadow-xs"
                           style={{ backgroundColor: brand.color }}
@@ -634,18 +634,22 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         <div>
                           <div className="font-bold text-xs sm:text-sm text-[#1A242D] dark:text-slate-100">{brand.name}</div>
                           <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                            {mobileMoney
-                              ? 'Approve the payment on your phone with your PIN'
-                              : 'Not available right now'}
+                            Approve the payment on your phone with your PIN
                           </div>
                         </div>
                       </div>
-                      <div
-                        className={`w-5 h-5 rounded-full border flex items-center justify-center ${selected ? 'text-white' : 'border-[#c2c7cf] dark:border-slate-600'}`}
-                        style={selected ? { backgroundColor: brand.color, borderColor: brand.color } : undefined}
-                      >
-                        {selected && <Check className="w-3.5 h-3.5" />}
-                      </div>
+                      {mobileMoney ? (
+                        <div
+                          className={`w-5 h-5 rounded-full border flex items-center justify-center ${selected ? 'text-white' : 'border-[#c2c7cf] dark:border-slate-600'}`}
+                          style={selected ? { backgroundColor: brand.color, borderColor: brand.color } : undefined}
+                        >
+                          {selected && <Check className="w-3.5 h-3.5" />}
+                        </div>
+                      ) : (
+                        <span className="ml-3 shrink-0 whitespace-nowrap rounded bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">
+                          Coming soon
+                        </span>
+                      )}
                     </button>
                   );
                 })}

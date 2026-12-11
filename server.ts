@@ -1184,7 +1184,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
   if (wantsMobileMoney && !anbarrGateway) {
     return res.status(503).json({
       success: false,
-      error: 'Mobile money is not available right now. Choose Pay on Delivery.',
+      error: 'Orange Money and Afrimoney are coming soon. Please choose Pay on Delivery for now.',
       code: 'MOBILE_MONEY_UNAVAILABLE',
     });
   }
@@ -2295,7 +2295,7 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
     if (!anbarrGateway) {
       return res.status(503).json({
         success: false,
-        error: 'Mobile money is not available right now. Choose Pay on Delivery.',
+        error: 'Orange Money and Afrimoney are coming soon. Please choose Pay on Delivery for now.',
         code: 'MOBILE_MONEY_UNAVAILABLE',
       });
     }
