@@ -94,7 +94,7 @@ export async function activatePro(
   payment: { provider: string; reference: string; phone: string },
 ): Promise<ProEntitlement> {
   if (!isSupabaseConfigured()) {
-    throw new AiToolsError('Subscriptions are not available on this deployment.', 503, 'SUPABASE_NOT_CONFIGURED');
+    throw new AiToolsError('Subscriptions are not available yet.', 503, 'SUPABASE_NOT_CONFIGURED');
   }
   const activeUntil = proUntil();
   const { error } = await supabaseAdmin.from('merchant_entitlements').upsert(
@@ -165,7 +165,7 @@ export function buildImagePrompt(input: ImageInput): string {
 function gemini(): GoogleGenAI {
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    throw new AiToolsError('AI tools are not configured on this deployment.', 503, 'AI_NOT_CONFIGURED');
+    throw new AiToolsError('AI tools are not available yet.', 503, 'AI_NOT_CONFIGURED');
   }
   return new GoogleGenAI({ apiKey });
 }

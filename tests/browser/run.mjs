@@ -571,6 +571,7 @@ const browser = await chromium.launch({
 
 async function open(viewport, isMobile, initScript) {
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport,
     isMobile,
     hasTouch: isMobile,
@@ -619,35 +620,34 @@ const waitForStorefrontEmpty = async (page) => {
 const overflow = async (page) =>
   page.evaluate(() => ({ scrollWidth: document.documentElement.scrollWidth, innerWidth: window.innerWidth }));
 
-async function chooseIntent(page, title) {
-  await page.getByText('How do you want to use ABU?').waitFor({ state: 'visible' });
-  await page.getByRole('button').filter({ hasText: title }).first().click();
-  await page.getByText('How do you want to use ABU?').waitFor({ state: 'hidden' });
-}
-
+/** Goes home as a shopper, turns on the seller tools, or opens the artisan directory. */
 async function switchExperience(page, label) {
-  await page.getByRole('button', { name: label, exact: true }).click();
+  const phone = (page.viewportSize()?.width ?? 0) < 768;
+  if (label === 'Services') {
+    await page.getByRole('button', { name: phone ? 'Certified Artisans' : 'Artisans', exact: true }).first().click();
+  } else {
+    await page.getByRole('button', { name: 'ABU Marketplace Home' }).click();
+    const toggle = page.getByRole('button', { name: label === 'Selling' ? 'Start selling' : 'Back to shopping', exact: true });
+    if (await visible(page, toggle)) await toggle.first().click();
+  }
   await page.waitForTimeout(350);
 }
+
+const sellerTools = (page) => page.getByRole('region', { name: 'Seller tools' });
 
 async function openDesktop() {
   const { context, page } = await open({ width: 1440, height: 900 }, false);
   try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
 
-    // First-visit chooser
-    await page.getByText('How do you want to use ABU?').waitFor({ state: 'visible' });
-    check('desktop: experience chooser shows on first visit', true);
-    await page.screenshot({ path: `${OUT}/chooser-desktop.png`, fullPage: false });
+    // Shoppers land straight in the shop: no questions, no seller tools
+    await page.getByRole('button', { name: 'Visit', exact: true }).first().waitFor({ state: 'visible' });
+    check('desktop: first visit opens the shop with no dialog', (await page.getByRole('dialog').count()) === 0);
+    check('desktop buyer: seller tools are hidden', !(await visible(page, sellerTools(page))));
+    await page.screenshot({ path: `${OUT}/home-desktop.png`, fullPage: false });
 
-    // Selling experience
-    await chooseIntent(page, 'Sell on ABU');
-    check(
-      'desktop: chooser closes and Selling is active',
-      (await page.getByRole('button', { name: 'Selling', exact: true }).getAttribute('aria-pressed')) === 'true',
-    );
-    await page.waitForTimeout(600);
-    check('desktop: signed-out seller gets Start selling strip', await visible(page, page.getByText('Selling on ABU:', { exact: false })));
+    await switchExperience(page, 'Selling');
+    check('desktop: Start selling turns on the seller tools', await visible(page, sellerTools(page)));
     await page.screenshot({ path: `${OUT}/seller-home-desktop.png` });
 
     // Seller sees the store-creation CTA in the directory
@@ -662,7 +662,7 @@ async function openDesktop() {
 
     // Buyer hides seller tools
     await switchExperience(page, 'Buying');
-    check('desktop buyer: Start selling strip is gone', !(await visible(page, page.getByText('Selling on ABU:', { exact: false }))));
+    check('desktop buyer: Back to shopping hides the seller tools', !(await visible(page, sellerTools(page))));
     await page.getByRole('button', { name: 'Stores', exact: true }).click();
     await page.getByRole('button', { name: /Browse Store Products/i }).first().waitFor({ timeout: 20000 }).catch(() => {});
     check('desktop buyer: Open a Verified Store is hidden', !(await visible(page, page.getByRole('button', { name: /Open a Verified Store/i }))));
@@ -785,21 +785,10 @@ async function openMobile() {
   const { context, page } = await open({ width: 390, height: 844 }, true);
   try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await page.getByText('How do you want to use ABU?').waitFor({ state: 'visible' });
-    const modalBox = await page.getByRole('dialog').boundingBox();
-    check(
-      'mobile: chooser fits the viewport',
-      Boolean(modalBox && modalBox.width <= 390 && modalBox.height <= 844),
-      modalBox ? `${Math.round(modalBox.width)}x${Math.round(modalBox.height)}` : 'no box',
-    );
-    await page.screenshot({ path: `${OUT}/chooser-mobile.png` });
-
-    await chooseIntent(page, 'Shop products');
-    check(
-      'mobile buyer: Buying is active',
-      (await page.getByRole('button', { name: 'Buying', exact: true }).getAttribute('aria-pressed')) === 'true',
-    );
-    check('mobile buyer: Start selling strip is hidden', !(await visible(page, page.getByText('Selling on ABU:', { exact: false }))));
+    await page.getByRole('button', { name: 'Visit', exact: true }).first().waitFor({ state: 'visible' });
+    check('mobile: first visit opens the shop with no dialog', (await page.getByRole('dialog').count()) === 0);
+    check('mobile buyer: seller tools are hidden', !(await visible(page, sellerTools(page))));
+    await page.screenshot({ path: `${OUT}/home-mobile.png` });
     const homeOverflow = await overflow(page);
     check('mobile buyer: no horizontal overflow', homeOverflow.scrollWidth <= homeOverflow.innerWidth + 1, JSON.stringify(homeOverflow));
 
@@ -826,7 +815,7 @@ async function openMobile() {
     await page.screenshot({ path: `${OUT}/services-mobile.png` });
 
     await switchExperience(page, 'Selling');
-    check('mobile seller: Start selling strip is visible', await visible(page, page.getByText('Selling on ABU:', { exact: false })));
+    check('mobile seller: seller tools are visible', await visible(page, sellerTools(page)));
     await page.getByRole('button', { name: 'Stores and Showrooms' }).click();
     await page.getByRole('button', { name: /Browse Store Products/i }).first().waitFor({ timeout: 20000 }).catch(() => {});
     check(
@@ -933,10 +922,12 @@ async function openDark() {
       );
 
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await page.getByText('Shop by Category').waitFor({ timeout: 20000 });
+    await page.getByRole('button', { name: 'Visit', exact: true }).first().waitFor({ timeout: 20000 });
     await page.waitForTimeout(600);
     check('dark: theme applied', await page.evaluate(() => document.documentElement.classList.contains('dark')));
-    const titleContrast = await contrastOf('article h3', 'article');
+    await page.getByRole('button', { name: 'Shop all products' }).click();
+    await page.locator('article h3').first().waitFor();
+    const titleContrast = await contrastOf('article h3', 'div.min-h-screen');
     check(
       'dark: product title contrast is at least 4.5:1',
       Boolean(titleContrast && titleContrast.ratio >= 4.5),
@@ -972,6 +963,7 @@ async function openDark() {
 async function openRider() {
   const mock = riderApiMock();
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
     permissions: ['geolocation'],
@@ -984,7 +976,7 @@ async function openRider() {
 
   try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await chooseIntent(page, 'Shop products');
+    await switchExperience(page, 'Buying');
     await page.getByRole('button', { name: /Rider Dashboard/i }).click();
     await page.getByRole('heading', { name: 'Dispatch rider dashboard' }).waitFor({ state: 'visible' });
 
@@ -1048,6 +1040,7 @@ async function openRider() {
 async function openMerchant() {
   const mock = merchantApiMock();
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
   });
@@ -1071,7 +1064,7 @@ async function openMerchant() {
   let handedOver = false;
   try {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await chooseIntent(page, 'Sell on ABU');
+    await switchExperience(page, 'Selling');
 
     const inbox = page.getByRole('button', { name: /Application inbox/i }).first();
     await inbox.waitFor({ state: 'visible' });
@@ -1146,10 +1139,10 @@ async function openMerchant() {
     await page.getByRole('button', { name: /Close merchant hub/i }).click();
 
     // Buyer tracker: the Leaflet live map and courier marker for an in-transit parcel.
-    await page.getByRole('button', { name: /Track Order Shipment/i }).click();
+    await page.getByRole('button', { name: /Track an order/i }).click();
     await page.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
     await page.getByRole('button', { name: 'Track', exact: true }).click();
-    await page.getByText('In Transit · On Schedule', { exact: false }).first().waitFor({ state: 'visible' });
+    await page.getByText('In Transit', { exact: false }).first().waitFor({ state: 'visible' });
     await page.locator('.leaflet-container').first().waitFor({ state: 'visible' });
     await page.locator('.abu-rider-marker').first().waitFor({ state: 'visible' });
     check('tracking: Leaflet live map renders for an in-transit parcel', true);
@@ -1238,6 +1231,7 @@ async function openMerchant() {
 
   // The shopper tracker is a separate, signed-out visit using the same mocked order.
   const trackContext = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
   });
@@ -1247,11 +1241,11 @@ async function openMerchant() {
   trackPage.on('pageerror', (err) => consoleErrors.push(`tracking pageerror: ${err.message}`));
   try {
     await trackPage.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await chooseIntent(trackPage, 'Shop products');
-    await trackPage.getByRole('button', { name: /Track Order Shipment/i }).click();
+    await switchExperience(trackPage, 'Buying');
+    await trackPage.getByRole('button', { name: /Track an order/i }).click();
     await trackPage.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
     await trackPage.getByRole('button', { name: 'Track', exact: true }).click();
-    await trackPage.getByText('In Transit · On Schedule', { exact: false }).first().waitFor({ state: 'visible' });
+    await trackPage.getByText('In Transit', { exact: false }).first().waitFor({ state: 'visible' });
     check('tracking: handover shows the parcel in transit', true);
     check(
       'tracking: names the courier from the handover',
@@ -1318,6 +1312,7 @@ async function openAdminDisputes() {
     },
   ];
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
   });

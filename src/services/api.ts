@@ -47,6 +47,12 @@ async function authFetch(path: string, init: RequestInit = {}): Promise<Response
   return fetch(path, { ...init, headers: { ...headers, Authorization: `Bearer ${freshToken}` } });
 }
 
+/** Admins get the full readiness report; everyone else only learns that the site is up. */
+export async function fetchHealth(): Promise<Response> {
+  const headers = await authHeaders().catch(() => ({}));
+  return fetch('/api/health', { headers: { Accept: 'application/json', ...headers }, cache: 'no-store' });
+}
+
 /** A logo upload that stalls for this long is treated as a dropped connection and retried once. */
 const STORE_LOGO_UPLOAD_TIMEOUT_MS = 45_000;
 
@@ -1234,13 +1240,8 @@ export const api = {
       }
       if (query.includes('login') || query.includes('sign in') || query.includes('signing') || query.includes('signup') || query.includes('register') || query.includes('auth')) {
         return {
-          reply: 'To optimize login and sign-up pages: 1) Support instant WhatsApp/SMS phone OTP for mobile convenience. 2) Provide a 1-tap password visibility toggle. 3) Reduce registration fields to essentials. 4) Offer social login (Google/Apple). 5) Keep sessions persistent so returning shoppers stay logged in.',
-          action: { type: 'open_auth', label: 'Try Login Flow' },
-        };
-      }
-      if (query.includes('design') || query.includes('ui') || query.includes('ux') || query.includes('improve')) {
-        return {
-          reply: 'Top e-commerce UX best practices: 1) Fast above-the-fold loading with lazy-loaded catalog sections. 2) Thumb-friendly touch targets (min 44px) on mobile. 3) High-contrast light and dark themes. 4) Clear call-to-actions on product and cart cards.',
+          reply: 'Tap Sign in to enter your account, or choose sign up to create a free one. You can also order without an account.',
+          action: { type: 'open_auth', label: 'Sign in' },
         };
       }
       if (query.includes('store') || query.includes('sell') || query.includes('vendor')) {

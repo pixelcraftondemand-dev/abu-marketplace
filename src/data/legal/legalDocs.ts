@@ -75,7 +75,7 @@ export const LEGAL_DOCS: LegalDocument[] = [
         bullets: [
           'Account Details: Full name, verified mobile phone number (Orange or Africell), role (buyer, merchant, artisan, admin).',
           'Delivery Information: Delivery district (Western Area, Bo, Makeni, Kenema, Kono), street address, and nearby landmarks.',
-          'Technical Logs: Session tokens, device browser user-agents, and cryptographically verified login OTP records.'
+          'Sign-in and Device Records: When you signed in, and the type of device and browser you used.'
         ]
       },
       {
@@ -84,11 +84,11 @@ export const LEGAL_DOCS: LegalDocument[] = [
       },
       {
         heading: '3. Data Security & Buyer Privacy Protection',
-        content: 'All database transactions and customer orders are safeguarded using enterprise encryption and strict tenant isolation controls. Merchants cannot view other merchants\' sales records or private customer addresses.',
+        content: 'We protect your account and order details and limit who can see them. Merchants cannot view other merchants\' sales records or private customer addresses.',
         bullets: [
           'Buyer records are strictly private: only the purchasing customer and assigned courier can access order shipment details.',
-          'Merchant records are isolated: vendors only access their own storefront catalog and orders.',
-          'Administrator access requires multi-factor authentication with strict audit accountability.'
+          'Merchants can only open their own storefront, products and orders.',
+          'Only authorised ABU staff can open customer records, and only to help with an order or account.'
         ]
       },
       {

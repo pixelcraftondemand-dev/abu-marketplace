@@ -71,7 +71,15 @@ curl -s https://abumarketplace.shop/api/health
 {
   "status": "healthy",
   "currency": "SLE",
-  "clerkVerified": true,
+  "clerkVerified": true
+}
+```
+
+That is all the public sees. A signed-in admin (CMS → Diagnostics), or a developer running the
+server locally, gets the full report:
+
+```json
+{
   "clerkError": null,
   "secretPrefix": "sk_live_",
   "secretLength": 52,

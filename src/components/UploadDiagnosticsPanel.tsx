@@ -16,6 +16,7 @@ import {
   readStoreLogoOutcome,
   type StoreLogoOutcome,
 } from '../lib/uploadDiagnostics';
+import { fetchHealth } from '../services/api';
 
 /**
  * Admin-only view of the store logo upload path: what the deployed API reports it is
@@ -64,7 +65,7 @@ export const UploadDiagnosticsPanel: React.FC = () => {
     setIsLoading(true);
     setHealthError('');
     try {
-      const res = await fetch('/api/health', { headers: { Accept: 'application/json' } });
+      const res = await fetchHealth();
       setHealthStatus(res.status);
       if (!res.ok) {
         setHealth(null);

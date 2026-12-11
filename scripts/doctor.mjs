@@ -404,13 +404,18 @@ async function checkReadiness() {
     }
   }
 
-  if (data?.supabase) {
+  if (data?.supabase === undefined) {
+    // A live site tells the public only that it is up; admins see the rest in the CMS.
+    record("readiness", "pass", "Setup details are hidden from the public; check CMS → Diagnostics as an admin");
+  } else if (data.supabase) {
     record("readiness", "pass", "Supabase is configured for store applications and approvals");
   } else {
     record("readiness", "fail", "Supabase is not configured", "Store applications and approvals cannot be saved. Set SUPABASE_URL and SUPABASE_SECRET_KEY.");
   }
 
-  if (data?.uploads?.storeLogo === "configured") {
+  if (data?.uploads === undefined) {
+    // Covered by the note above.
+  } else if (data.uploads.storeLogo === "configured") {
     record("readiness", "pass", "Store logo uploads are configured");
   } else {
     record("readiness", "warn", "Store logo uploads are not configured", "Merchants can still apply without a logo; set IMAGEKIT_PRIVATE_KEY and IMAGEKIT_URL_ENDPOINT to enable uploads.");

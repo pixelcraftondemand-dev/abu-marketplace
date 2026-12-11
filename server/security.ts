@@ -197,7 +197,32 @@ function isAllowedOrigin(req: Request): boolean {
   }
 }
 
+/** Words that only appear in a message when an internal fault has leaked into it. */
+const INTERNAL_WORDING =
+  /supabase|postgres|\bpgrst|\brelation "|\bcolumn\b|\bconstraint\b|\bviolates\b|row-level|schema cache|clerk|imagekit|\bjwt\b|_KEY\b|_SECRET\b|\bsecret key|ECONN|ENOTFOUND|ETIMEDOUT|fetch failed|\bundefined\b|is not a function|unexpected token/i;
+
+/** The message a visitor may see: their own mistake explained, never the machinery. */
+export function publicErrorText(message: string): string {
+  return INTERNAL_WORDING.test(message) ? 'Something went wrong. Please try again.' : message;
+}
+
 export function applySecurity(app: Express): void {
+  // One place to keep internal faults out of every reply, including routes added later.
+  app.use((_req: Request, res: Response, next: NextFunction) => {
+    const send = res.json.bind(res);
+    res.json = (body?: any) => {
+      if (body && typeof body === 'object' && typeof body.error === 'string') {
+        const error = publicErrorText(body.error);
+        if (error !== body.error) {
+          console.error('[api] kept an internal message out of a reply:', body.error);
+          return send({ ...body, error });
+        }
+      }
+      return send(body);
+    };
+    next();
+  });
+
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
 

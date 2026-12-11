@@ -2,6 +2,9 @@ import { ClerkProvider } from '@clerk/react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
+import { startInstallSupport } from './lib/installApp';
+
+startInstallSupport();
 
 // Injected by vite.config.ts from VITE_CLERK_PUBLISHABLE_KEY. Falls back to the
 // build's own env value if the tag is missing.
@@ -14,7 +17,7 @@ const root = createRoot(document.getElementById('root')!);
 if (!clerkPublishableKey) {
   root.render(
     <main className="min-h-screen grid place-items-center bg-slate-950 p-6 text-center text-white">
-      <p role="alert">Set VITE_CLERK_PUBLISHABLE_KEY to enable sign-in.</p>
+      <p role="alert">ABU is being updated. Please try again in a few minutes.</p>
     </main>
   );
 } else {

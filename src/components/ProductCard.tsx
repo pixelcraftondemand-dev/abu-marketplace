@@ -1,6 +1,8 @@
 import React, { useState, memo } from 'react';
-import { Heart, Plus, CheckCircle2, Sparkles, Sun, Smartphone, Headphones, UtensilsCrossed, ShoppingBag } from 'lucide-react';
+import { Heart, Plus, Sparkles, Sun, Smartphone, Headphones, UtensilsCrossed, ShoppingBag } from 'lucide-react';
 import { Product } from '../types';
+
+const format = (amount: number) => new Intl.NumberFormat('en-US').format(amount);
 
 interface ProductCardProps {
   product: Product;
@@ -22,6 +24,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
   const [currentImgSrc, setCurrentImgSrc] = useState(product.image);
   const [hasTriedAlternativeExt, setHasTriedAlternativeExt] = useState(false);
   const [imageError, setImageError] = useState(false);
+  const soldOut = product.stockCount <= 0;
 
   // If a webp image fails, try jpg format of the exact same asset before falling back to icon
   const handleImageError = () => {
@@ -71,10 +74,10 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           onSelect(product);
         }
       }}
-      className="group relative bg-white dark:bg-[#0F1B26] rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] hover:border-[#0B3B60]/60 dark:hover:border-[#38BDF8]/60 transition-all duration-300 ease-out cursor-pointer flex flex-col justify-between overflow-hidden shadow-[var(--shadow-card)] hover:shadow-[var(--shadow-card-hover)] hover:-translate-y-1 h-full"
+      className="group relative flex h-full cursor-pointer flex-col rounded-xl focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#00875A]"
     >
       {/* 1:1 Image Container with Strict Aspect Ratio & Zero Layout Shift */}
-      <div className="relative aspect-square w-full bg-[#F4F6F8] dark:bg-[#091118] overflow-hidden flex items-center justify-center">
+      <div className="relative flex aspect-square w-full items-center justify-center overflow-hidden rounded-xl bg-[#EEF1F4] dark:bg-[#0F1B26]">
         {currentImgSrc && !imageError ? (
           <img
             src={currentImgSrc}
@@ -84,88 +87,61 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
             decoding="async"
             fetchPriority={priority ? 'high' : 'auto'}
             onError={handleImageError}
-            className="w-full h-full object-cover object-center transition-transform duration-500 ease-out group-hover:scale-[1.06]"
+            className="w-full h-full object-cover object-center transition-transform duration-500 ease-out motion-safe:group-hover:scale-[1.03]"
           />
         ) : (
-          <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8FAFC] to-[#EDF2F7] dark:from-[#091118] dark:to-[#15222E] p-3 text-center select-none">
+          <div className="w-full h-full flex flex-col items-center justify-center p-3 text-center select-none">
             {renderCategoryFallbackIcon()}
-            <span className="text-[10px] font-bold text-[#5A6872] dark:text-slate-400 mt-1 line-clamp-1">
-              {product.category}
-            </span>
-            <span className="text-[9px] text-[#8A99A8] dark:text-slate-500 line-clamp-1 max-w-[120px]">
-              {product.title}
-            </span>
           </div>
         )}
 
-        {/* A quiet vignette on hover makes the photograph feel lit rather than flat. */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#002541]/20 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
-        />
+        {soldOut ? (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-white px-2.5 py-1 text-xs font-medium text-[#33434F]">Sold out</span>
+        ) : product.discountPercent && product.discountPercent > 0 ? (
+          <span className="absolute left-2.5 top-2.5 rounded-full bg-white px-2.5 py-1 text-xs font-semibold tabular-nums text-[#B23410]">
+            {product.discountPercent}% off
+          </span>
+        ) : null}
 
-        {/* Discount Badge if available */}
-        {product.discountPercent && product.discountPercent > 0 && (
-          <div className="absolute top-2 left-2 bg-gradient-to-r from-[#D84315] to-[#e2542a] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-sm">
-            -{product.discountPercent}%
-          </div>
-        )}
-
-        {/* Minimalist Wishlist Button */}
         <button
           type="button"
           onClick={(e) => onToggleWishlist(product, e)}
-          className={`absolute top-2 right-2 w-7 h-7 sm:w-7 sm:h-7 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs hover:bg-white dark:hover:bg-slate-800 transition-all shadow-2xs cursor-pointer flex items-center justify-center active:scale-95 ${
-            isWishlisted ? 'text-[#0B3B60] dark:text-[#38BDF8]' : 'text-gray-400 hover:text-[#0B3B60] dark:hover:text-[#38BDF8]'
+          className={`absolute right-1.5 top-1.5 grid h-10 w-10 place-items-center rounded-full bg-white/90 transition-colors hover:bg-white cursor-pointer ${
+            isWishlisted ? 'text-[#B23410]' : 'text-[#33434F]'
           }`}
           aria-label={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
         >
-          <Heart
-            className={`w-3.5 h-3.5 ${isWishlisted ? 'fill-current' : ''}`}
-          />
+          <Heart className={`h-[18px] w-[18px] ${isWishlisted ? 'fill-current' : ''}`} aria-hidden="true" />
         </button>
       </div>
 
-      {/* Clean Details */}
-      <div className="p-2 sm:p-2.5 flex flex-col justify-between flex-1">
-        <div>
-          {/* Subtle seller line */}
-          <div className="text-[10px] text-[#5A6872] dark:text-slate-400 truncate mb-0.5 flex items-center gap-1">
-            <span className="truncate">{product.sellerName}</span>
-            {product.isVerifiedSeller && (
-              <CheckCircle2 className="w-3 h-3 text-[#00875A] shrink-0" />
-            )}
-          </div>
-
-          {/* Clean 2-line title with snug line height */}
-          <h3 className="text-xs sm:text-[13px] font-semibold text-[#1A242D] dark:text-[#F1F5F9] line-clamp-2 leading-snug group-hover:text-[#0B3B60] dark:group-hover:text-[#38BDF8] transition-colors min-h-[32px] sm:min-h-[36px]">
-            {product.title}
-          </h3>
-        </div>
-
-        {/* Snug price and add button row */}
-        <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-[#F0F4F8] dark:border-[#1E2E3D] gap-1">
-          <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-1 min-w-0">
-            <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs sm:text-sm tabular-nums whitespace-nowrap">
-              <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400 mr-0.5">SLE</span>
-              {new Intl.NumberFormat('en-US').format(product.priceSLE)}
-            </span>
+      <div className="flex flex-1 flex-col pt-3">
+        <h3 className="line-clamp-2 text-[15px] leading-snug text-[#12202C] underline-offset-2 group-hover:underline dark:text-[#F1F5F9]">
+          {product.title}
+        </h3>
+        <p className="mt-1 truncate text-[13px] text-[#5B6B78] dark:text-slate-400">{product.sellerName}</p>
+        <div className="mt-auto flex items-end justify-between gap-2 pt-2">
+          <div className="min-w-0">
             {product.originalPriceSLE > product.priceSLE && (
-              <span className="text-[9px] sm:text-[10px] text-[#8A99A8] dark:text-slate-400 line-through tabular-nums whitespace-nowrap hidden sm:inline">
-                SLE {new Intl.NumberFormat('en-US').format(product.originalPriceSLE)}
-              </span>
+              <p className="truncate text-[13px] tabular-nums text-[#5B6B78] line-through dark:text-slate-400">
+                <span className="sr-only">Was </span>SLE {format(product.originalPriceSLE)}
+              </p>
             )}
+            <p className="whitespace-nowrap text-base font-semibold tabular-nums leading-10 text-[#12202C] dark:text-white">
+              SLE {format(product.priceSLE)}
+            </p>
           </div>
-
-          <button
-            type="button"
-            onClick={(e) => onAddToCart(product, e)}
-            className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0B3B60] to-[#002541] hover:from-[#00875A] hover:to-[#00704A] text-white flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 shadow-sm ring-2 ring-transparent hover:ring-[#8df7c1]/40"
-            title="Add to cart"
-            aria-label="Add to cart"
-          >
-            <Plus className="w-4 h-4" />
-          </button>
+          {!soldOut && (
+            <button
+              type="button"
+              onClick={(e) => onAddToCart(product, e)}
+              className="grid h-10 w-10 shrink-0 place-items-center rounded-full border border-[#C9D3DB] text-[#002541] transition-colors hover:border-[#002541] hover:bg-[#002541] hover:text-white dark:border-slate-600 dark:text-white dark:hover:bg-slate-700 cursor-pointer"
+              title="Add to cart"
+              aria-label="Add to cart"
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+            </button>
+          )}
         </div>
       </div>
     </article>

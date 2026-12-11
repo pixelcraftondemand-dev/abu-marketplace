@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, ShieldAlert, X } from 'lucide-react';
+import { fetchHealth } from '../services/api';
 
 /**
  * Admin-only readiness notice for Clerk session verification.
@@ -27,10 +28,7 @@ export const AuthHealthBanner: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) =>
   const load = useCallback(async () => {
     setIsChecking(true);
     try {
-      const res = await fetch('/api/health', {
-        headers: { Accept: 'application/json' },
-        cache: 'no-store',
-      });
+      const res = await fetchHealth();
       if (!res.ok) {
         // A health endpoint that is down tells us nothing about the keys; stay quiet.
         setClerkError(null);
@@ -39,7 +37,7 @@ export const AuthHealthBanner: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) =>
       const data = (await res.json()) as Health;
       setClerkError(
         data.clerkVerified === false
-          ? data.clerkError || 'Clerk rejected the secret key.'
+          ? data.clerkError || 'the reason is in the server log'
           : null,
       );
     } catch {

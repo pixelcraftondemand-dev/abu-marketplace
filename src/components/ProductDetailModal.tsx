@@ -393,7 +393,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   : 'text-[#5A6872] dark:text-slate-400 hover:text-[#1A242D] dark:hover:text-white'
               }`}
             >
-              Specifications & Features
+              Details
             </button>
             <button
               onClick={() => setActiveTab('reviews')}
@@ -403,7 +403,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   : 'text-[#5A6872] dark:text-slate-400 hover:text-[#1A242D] dark:hover:text-white'
               }`}
             >
-              Verified Customer Reviews ({product.reviewCount})
+              Reviews
             </button>
           </div>
 
@@ -458,37 +458,9 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </div>
             </div>
           ) : (
-            <div className="space-y-3">
-              <div className="bg-white dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-[#1A242D] dark:text-slate-100">Sorie K.</span>
-                    <span className="text-[10px] text-[#00875A] dark:text-emerald-400 font-semibold bg-[#eaf5ff] dark:bg-emerald-950/40 px-1.5 py-0.2 rounded border border-transparent dark:border-emerald-800/40">
-                      Verified Buyer · Freetown Central
-                    </span>
-                  </div>
-                  <div className="flex text-[#d97706] text-xs">★★★★★</div>
-                </div>
-                <p className="text-xs text-[#42474e] dark:text-slate-300">
-                  "Delivered to my store on Rawdon Street within 3 hours. Came fully intact in manufacturer box. Paid with Cash on Delivery seamlessly."
-                </p>
-              </div>
-
-              <div className="bg-white dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
-                <div className="flex items-center justify-between mb-1">
-                  <div className="flex items-center gap-2">
-                    <span className="font-bold text-xs text-[#1A242D] dark:text-slate-100">Aminata B.</span>
-                    <span className="text-[10px] text-[#00875A] dark:text-emerald-400 font-semibold bg-[#eaf5ff] dark:bg-emerald-950/40 px-1.5 py-0.2 rounded border border-transparent dark:border-emerald-800/40">
-                      Verified Buyer · Bo City
-                    </span>
-                  </div>
-                  <div className="flex text-[#d97706] text-xs">★★★★★</div>
-                </div>
-                <p className="text-xs text-[#42474e] dark:text-slate-300">
-                  "Received in Bo after 24 hours. The merchant called to confirm before dispatch. Exactly as advertised."
-                </p>
-              </div>
-            </div>
+            <p className="max-w-[60ch] text-sm leading-relaxed text-[#42474e] dark:text-slate-300">
+              Buyers rate the store once their order arrives. Open {product.sellerName}’s store to read what they said.
+            </p>
           )}
         </div>
       </div>

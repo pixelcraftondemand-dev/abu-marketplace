@@ -33,10 +33,11 @@ interface ChatbotWidgetProps {
   onSelectCategory: (category: Category) => void;
   onOpenCart: () => void;
   onOpenAuth?: () => void;
+  /** Sits higher on phones while the cart bar is showing. */
+  raised?: boolean;
 }
 
 const QUICK_QUESTIONS = [
-  { label: '💡 Improving Login / UX', query: 'How can I improve login and sign-in pages for our users?' },
   { label: '🏪 Create a Store', query: 'How do I create a store or sell items as a vendor?' },
   { label: '🚚 Delivery & Transit', query: 'How does delivery and shipping work across Sierra Leone?' },
   { label: '📦 Track My Order', query: 'How can I track my order status?' },
@@ -52,6 +53,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
   onSelectCategory,
   onOpenCart,
   onOpenAuth,
+  raised = false,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
@@ -60,7 +62,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     {
       id: 'welcome-1',
       sender: 'assistant',
-      text: "Hello! Welcome to Abu Marketplace Sierra Leone. I'm your AI shopping and vendor advisor. Ask me anything—from product recommendations and delivery timelines, to store registration, e-commerce UX advice, or technical tips!",
+      text: "Hello, welcome to ABU. Ask me about a product, a delivery, an order or opening a store.",
       timestamp: 'Just now',
     },
   ]);
@@ -155,27 +157,15 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     <>
       {/* Floating Trigger Button */}
       {!isOpen && (
-        <div className="fixed bottom-5 right-4 sm:right-6 z-40 flex items-center gap-2">
-          {/* Quick Helper Teaser */}
-          <button
-            onClick={() => setIsOpen(true)}
-            className="hidden sm:flex items-center gap-2 bg-white text-[#002541] px-3.5 py-2 rounded-full shadow-lg border border-[#E7ECF0] text-xs font-semibold hover:shadow-xl transition-all hover:scale-105 cursor-pointer"
-          >
-            <Sparkles className="w-3.5 h-3.5 text-[#00875A]" />
-            <span>Questions? Ask AI Assistant</span>
-          </button>
-
-          {/* Main Floating Circle Button */}
-          <button
-            onClick={() => setIsOpen(true)}
-            className="w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2"
-            title="Open Quick Q&A Chatbot"
-            aria-label="Open Chatbot"
-          >
-            <MessageSquare className="w-6 h-6 text-[#8df7c1]" />
-            <span className="absolute top-0 right-0 w-3.5 h-3.5 bg-[#00875A] border-2 border-white rounded-full"></span>
-          </button>
-        </div>
+        <button
+          type="button"
+          onClick={() => setIsOpen(true)}
+          className={`fixed ${raised ? 'bottom-[calc(8.5rem+env(safe-area-inset-bottom,0px))]' : 'bottom-[calc(5rem+env(safe-area-inset-bottom,0px))]'} right-4 z-30 grid h-12 w-12 place-items-center rounded-full border border-[#D5DDE3] bg-white text-[#002541] shadow-md transition-colors hover:bg-[#EDF1F4] dark:border-[#2A3E50] dark:bg-[#15222E] dark:text-white md:bottom-6 md:right-6 cursor-pointer`}
+          title="Ask a question"
+          aria-label="Open Chatbot"
+        >
+          <MessageSquare className="h-5 w-5" aria-hidden="true" />
+        </button>
       )}
 
       {/* Responsive Chat Window */}

@@ -148,7 +148,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                 {currentUser.email && <p className="mt-1 text-xs text-slate-500 dark:text-slate-300">{currentUser.email}</p>}
                 <div className="mt-3 inline-flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-800 dark:bg-[#07243B] dark:text-[#8df7c1]">
                   <ShieldCheck className="h-3.5 w-3.5" />
-                  <span>Verified Member Session</span>
+                  <span>Signed in</span>
                 </div>
                 <div className="mt-6 flex flex-col gap-2 border-t border-slate-200 pt-5 dark:border-white/10">
                   {onOpenAdmin && (

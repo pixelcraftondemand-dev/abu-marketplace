@@ -1,29 +1,29 @@
 <svg width="200" height="200" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
-      <feDropShadow dx="0" dy="0" stdDeviation="6.5" floodColor="#00E676" floodOpacity="0.45" />
-      <feDropShadow dx="0" dy="0" stdDeviation="2" floodColor="#10B981" floodOpacity="0.6" />
+      <feDropShadow dx="0" dy="0" stdDeviation="6.5" flood-color="#00E676" flood-opacity="0.45" />
+      <feDropShadow dx="0" dy="0" stdDeviation="2" flood-color="#10B981" flood-opacity="0.6" />
     </filter>
     <radialGradient id="disc" cx="50%" cy="50%" r="50%">
-      <stop offset="0%" stopColor="#121815" />
-      <stop offset="65%" stopColor="#0B100E" />
-      <stop offset="100%" stopColor="#070B09" />
+      <stop offset="0%" stop-color="#121815" />
+      <stop offset="65%" stop-color="#0B100E" />
+      <stop offset="100%" stop-color="#070B09" />
     </radialGradient>
     <linearGradient id="greenLeft" x1="30%" y1="0%" x2="50%" y2="100%">
-      <stop offset="0%" stopColor="#00D26A" />
-      <stop offset="60%" stopColor="#00B050" />
-      <stop offset="100%" stopColor="#00883E" />
+      <stop offset="0%" stop-color="#00D26A" />
+      <stop offset="60%" stop-color="#00B050" />
+      <stop offset="100%" stop-color="#00883E" />
     </linearGradient>
     <linearGradient id="greenRight" x1="0%" y1="0%" x2="100%" y2="100%">
-      <stop offset="0%" stopColor="#00E676" />
-      <stop offset="60%" stopColor="#00C853" />
-      <stop offset="100%" stopColor="#00A844" />
+      <stop offset="0%" stop-color="#00E676" />
+      <stop offset="60%" stop-color="#00C853" />
+      <stop offset="100%" stop-color="#00A844" />
     </linearGradient>
     <linearGradient id="amberLeaf" x1="15%" y1="0%" x2="70%" y2="100%">
-      <stop offset="0%" stopColor="#FFC820" />
-      <stop offset="35%" stopColor="#F5A623" />
-      <stop offset="75%" stopColor="#EA820B" />
-      <stop offset="100%" stopColor="#D96800" />
+      <stop offset="0%" stop-color="#FFC820" />
+      <stop offset="35%" stop-color="#F5A623" />
+      <stop offset="75%" stop-color="#EA820B" />
+      <stop offset="100%" stop-color="#D96800" />
     </linearGradient>
   </defs>
 
