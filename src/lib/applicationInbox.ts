@@ -1,11 +1,31 @@
 import type { StoreSubmission } from '../services/api';
 import { mergeInboxMessages, type InboxMessage } from './inbox';
+import { listingShareMessage, productShareLink, storeShareLink, storeShareMessage } from './share';
 
 const KIND_NOUN: Record<StoreSubmission['kind'], string> = {
   store: 'store',
   product: 'product listing',
   service: 'service listing',
 };
+
+/**
+ * What an approved seller can send on WhatsApp: a product's own page or the store's page.
+ * Services have no page of their own yet, so they get none.
+ */
+export function approvedShare(application: StoreSubmission): InboxMessage['share'] {
+  if (application.status !== 'approved') return undefined;
+  if (application.kind === 'product' && application.created_store_id) {
+    const link = productShareLink(application.created_store_id);
+    const payload = application.payload;
+    const priceSLE = payload && 'priceSLE' in payload ? Number(payload.priceSLE) : null;
+    return { link, message: listingShareMessage({ title: application.name, priceSLE }, link) };
+  }
+  if (application.kind === 'store' && application.slug) {
+    const link = storeShareLink(application.slug);
+    return { link, message: storeShareMessage(application.name, link) };
+  }
+  return undefined;
+}
 
 const storageKey = (userId: string) => `abu.application-inbox.read.v1.${userId}`;
 
@@ -77,6 +97,7 @@ export function buildApplicationInbox(
           : `Your ${noun} application for “${application.name}” was not approved.${note ? ` Reason: ${note}` : ''} You are welcome to address the feedback and submit a new application.`,
         date: application.reviewed_at,
         unread: !readIds[decisionId],
+        share: approvedShare(application),
       });
     }
   }

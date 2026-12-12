@@ -17,11 +17,13 @@ import {
 } from 'lucide-react';
 import { Product, LocationNode, MobileMoneyProvider } from '../types';
 import { getProductOptions } from '../lib/productOptions';
+import { SHARE_ORIGIN } from '../lib/share';
 
 // A shared product link must point at the public site, not at whatever host the
 // sharer happens to be browsing (a preview or proxy URL). In development the local
 // origin is kept so copied links still open against the running dev server.
-const PRODUCTION_ORIGIN = import.meta.env.PROD ? 'https://abumarketplace.shop' : null;
+// The www address serves the page without a redirect, which link previews need.
+const PRODUCTION_ORIGIN = import.meta.env.PROD ? SHARE_ORIGIN : null;
 
 interface ProductDetailModalProps {
   product: Product;

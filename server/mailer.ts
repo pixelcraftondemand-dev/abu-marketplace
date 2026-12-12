@@ -2,6 +2,13 @@
 import 'dotenv/config';
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
+import {
+  listingShareMessage,
+  productShareLink,
+  storeShareLink,
+  storeShareMessage,
+  whatsappShareUrl,
+} from '../src/lib/share.js';
 
 export type MailStatus = 'sent' | 'logged' | 'failed';
 
@@ -264,6 +271,7 @@ export function buildStoreApprovalEmail(input: StoreMailInput): BuiltEmail {
   // The store's own public address, so the merchant can open (or share) their storefront.
   const storeUrl = input.storeSlug ? `${appBase}/stores/${encodeURIComponent(input.storeSlug)}` : appBase;
   const subject = `Your store is live: ${input.storeName}`;
+  const shareMessage = input.storeSlug ? storeShareMessage(input.storeName, storeShareLink(input.storeSlug)) : null;
   const html = layout(
     'Your store is approved',
     `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
@@ -282,6 +290,10 @@ export function buildStoreApprovalEmail(input: StoreMailInput): BuiltEmail {
        Open your storefront below, then use your merchant hub to add products and start
        receiving orders.
      </p>
+     ${shareMessage ? `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Once your first products are in, send your store to your customers on WhatsApp:
+     </p>
+     <p style="margin:0 0 16px;font-size:14px;line-height:1.6">${whatsappButton(shareMessage, 'Share your store on WhatsApp')}</p>` : ''}
      <p style="margin:0;font-size:14px;line-height:1.6">
        <a href="${escapeHtml(storeUrl)}"
           style="display:inline-block;background:#0B3B60;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
@@ -298,7 +310,8 @@ export function buildStoreApprovalEmail(input: StoreMailInput): BuiltEmail {
     `Hello ${who},\n\n"${input.storeName}" has been approved and is now live on ${BRAND}.\n` +
     `Your public storefront: ${storeUrl}\n\n` +
     (note ? `Note from the review team: ${note}\n\n` : '') +
-    `Open your merchant hub to add products and start receiving orders: ${appBase}\n`;
+    `Open your merchant hub to add products and start receiving orders: ${appBase}\n` +
+    (shareMessage ? `\nOnce your first products are in, share your store on WhatsApp: ${whatsappShareUrl(shareMessage)}\n` : '');
 
   return { subject, html, text };
 }
@@ -344,6 +357,17 @@ export interface ListingMailInput {
   itemName: string;
   kind: ListingKind;
   note?: string | null;
+  /** The live product's id, so a single-item approval can link to it and offer sharing. */
+  productId?: string | null;
+  priceSLE?: number | null;
+}
+
+/** A green WhatsApp button for emails; WhatsApp opens with the message ready to send. */
+function whatsappButton(message: string, label = 'Share on WhatsApp'): string {
+  return `<a href="${escapeHtml(whatsappShareUrl(message))}"
+          style="display:inline-block;background:#1DA851;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
+         ${label}
+       </a>`;
 }
 
 /** Wording differs for a single item and an artisan profile, so build it once. */
@@ -394,6 +418,10 @@ export function buildListingApprovalEmail(input: ListingMailInput): BuiltEmail {
   const copy = listingCopy(input.kind);
   const note = input.note?.trim();
   const subject = `Your ${copy.subjectNoun} is live: ${input.itemName}`;
+  // A single item gets its own address, and a ready WhatsApp message: the fastest way to
+  // a first buyer is the seller forwarding it to the people who already know them.
+  const listingUrl = input.kind === 'product' && input.productId ? productShareLink(input.productId) : null;
+  const shareMessage = listingUrl ? listingShareMessage({ title: input.itemName, priceSLE: input.priceSLE }, listingUrl) : null;
   const html = layout(
     `Your ${copy.subjectNoun} is approved`,
     `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
@@ -405,18 +433,35 @@ export function buildListingApprovalEmail(input: ListingMailInput): BuiltEmail {
        <strong>Note from the review team:</strong> ${escapeHtml(note)}
      </div>` : ''}
      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">${copy.action}</p>
+     ${listingUrl && shareMessage ? `<p style="margin:0 0 6px;font-size:14px;line-height:1.6">Your listing's own link:</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       <a href="${escapeHtml(listingUrl)}" style="color:#0B3B60;font-weight:600;word-break:break-all">${escapeHtml(listingUrl)}</a>
+     </p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Send it to your customers and contacts on WhatsApp. They see the photo and price, and
+       can order and pay when it is delivered.
+     </p>
      <p style="margin:0;font-size:14px;line-height:1.6">
+       ${whatsappButton(shareMessage)}
+       <a href="${escapeHtml(listingUrl)}"
+          style="display:inline-block;margin-left:12px;color:#0B3B60;text-decoration:underline;font-size:13px;font-weight:600">
+         See your listing
+       </a>
+     </p>` : `<p style="margin:0;font-size:14px;line-height:1.6">
        <a href="${escapeHtml(publicAppBase())}"
           style="display:inline-block;background:#0B3B60;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
          View ${BRAND}
        </a>
-     </p>`,
+     </p>`}`,
     'You are receiving this because your submission was approved.',
   );
   const text =
     `Hello ${who},\n\nYour ${copy.noun} "${input.itemName}" has been approved and is now live in ${copy.where} on ${BRAND}.\n` +
     (note ? `Note from the review team: ${note}\n\n` : '') +
-    `${copy.action}\n`;
+    `${copy.action}\n` +
+    (listingUrl && shareMessage
+      ? `\nYour listing: ${listingUrl}\nShare it on WhatsApp: ${whatsappShareUrl(shareMessage)}\n`
+      : '');
 
   return { subject, html, text };
 }

@@ -2574,7 +2574,7 @@ app.get('/api/stores/:idOrSlug', async (req: Request, res: Response) => {
     ? byStoreId
     : all.filter((p) => p.sellerName.trim().toLowerCase() === storeName);
   cachePublicly(res);
-  res.json({ success: true, data: { store, products: catalog } });
+  res.json({ success: true, data: { store, products: catalog.map(honestListing) } });
 });
 
 /** A store's public review feed: stars, comment and date, never the buyer's identity. */

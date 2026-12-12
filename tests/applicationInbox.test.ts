@@ -105,3 +105,36 @@ test('editing an approved note produces a fresh unread decision message', () => 
   assert.equal(decision.unread, true);
   assert.match(decision.body, /Tin number/);
 });
+
+test('an approved product carries its link and a WhatsApp message', () => {
+  const messages = buildApplicationInbox([
+    application({
+      kind: 'product',
+      name: 'PLUSH TOWELS',
+      payload: { id: 'prod-merchant-1796128305136', priceSLE: 250 } as StoreSubmission['payload'],
+      status: 'approved',
+      created_store_id: 'prod-merchant-1796128305136',
+      reviewed_at: '2026-11-21T10:00:00.000Z',
+    }),
+  ], {});
+  const decision = messages.find((m) => m.status === 'approved');
+  assert.deepEqual(decision?.share, {
+    link: 'https://www.abumarketplace.shop/p/prod-merchant-1796128305136',
+    message:
+      "I'm selling PLUSH TOWELS for SLE 250 on ABU Marketplace. Order it here and pay when it is delivered:\nhttps://www.abumarketplace.shop/p/prod-merchant-1796128305136",
+  });
+});
+
+test('an approved store shares its store page; pending, rejected and services share nothing', () => {
+  const store = buildApplicationInbox([
+    application({ status: 'approved', reviewed_at: '2026-11-21T10:00:00.000Z' }),
+  ], {}).find((m) => m.status === 'approved');
+  assert.equal(store?.share?.link, 'https://www.abumarketplace.shop/stores/kissy-electronics');
+
+  const none = buildApplicationInbox([
+    application({ id: 'a', status: 'pending' }),
+    application({ id: 'b', status: 'rejected', reviewed_at: '2026-11-21T10:00:00.000Z' }),
+    application({ id: 'c', kind: 'service', status: 'approved', created_store_id: 'svc-1', reviewed_at: '2026-11-21T10:00:00.000Z' }),
+  ], {});
+  assert.ok(none.every((m) => !m.share));
+});

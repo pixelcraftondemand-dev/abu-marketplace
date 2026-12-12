@@ -37,6 +37,14 @@ import {
 import { prepareStoreLogo, STORE_LOGO_MAX_BYTES } from '../lib/logoImage';
 import { PRODUCT_CATEGORIES } from '../lib/categories';
 import { suggestCategory } from '../lib/autoCategory';
+import {
+  listingShareMessage,
+  productShareLink,
+  storeShareLink,
+  storeShareMessage,
+  whatsappShareUrl,
+} from '../lib/share';
+import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
 
 /** A failed dashboard call said this to the merchant, with sign-in kept separate from outages. */
 function describeFailure(error: unknown, action: string): string {
@@ -347,6 +355,13 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
               aria-hidden="true"
             />
           </button>
+          <ShareOnWhatsApp
+            link={storeShareLink(store.slug)}
+            message={storeShareMessage(store.name, storeShareLink(store.slug))}
+            label="Share store"
+            withCopy={false}
+            size="md"
+          />
           {onOpenStorefront && (
             <button
               type="button"
@@ -1228,6 +1243,18 @@ const ProductsPanel: React.FC<{
                 </p>
               </div>
               <div className="flex items-center gap-1">
+                {product.isActive && (
+                  <a
+                    href={whatsappShareUrl(listingShareMessage(product, productShareLink(product.id)))}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title={`Share ${product.title} on WhatsApp`}
+                    className="inline-flex h-8 items-center gap-1 rounded bg-[#1DA851] px-2 font-bold text-white hover:bg-[#168a42]"
+                  >
+                    <WhatsAppMark />
+                    Share
+                  </a>
+                )}
                 <button
                   type="button"
                   onClick={() => openEdit(product)}

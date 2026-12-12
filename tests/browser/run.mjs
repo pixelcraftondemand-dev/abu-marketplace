@@ -305,7 +305,18 @@ function merchantApiMock({ singleListing = false } = {}) {
   };
   const overview = () => ({
     store: merchantStore,
-    products: [],
+    products: singleListing
+      ? []
+      : [{
+          id: 'prod-browser-store-radio',
+          title: 'Browser Store Radio',
+          category: 'Electronics',
+          priceSLE: 450,
+          stockCount: 12,
+          isActive: true,
+          image: '',
+          description: '',
+        }],
     sales: {
       revenueSLE: 15000,
       unitsSold: 1,
@@ -1137,6 +1148,28 @@ async function openMerchant() {
     await page.getByRole('button', { name: /Mark packed/i }).waitFor({ state: 'visible' });
     check('merchant: process order opens the awaiting order', true);
 
+    const storeShare = decodeURIComponent(
+      (await page.getByRole('link', { name: 'Share store' }).first().getAttribute('href')) || '',
+    );
+    check(
+      'merchant: the dashboard offers sharing the store on WhatsApp',
+      storeShare.includes(`https://www.abumarketplace.shop/stores/${merchantStore.slug}`),
+      storeShare || 'no store share link',
+    );
+    await page.getByRole('button', { name: /^Products \(1\)/ }).click();
+    await page.getByText('Browser Store Radio').first().waitFor({ state: 'visible' });
+    await page.screenshot({ path: `${OUT}/merchant-products-share.png` });
+    const productShare = page.getByRole('link', { name: /^Share$/ }).first();
+    const productHref = (await productShare.count()) ? decodeURIComponent((await productShare.getAttribute('href')) || '') : '';
+    check(
+      'merchant: each live product can be shared with its price and link',
+      productHref.includes('Browser Store Radio for SLE 450') &&
+        productHref.includes('https://www.abumarketplace.shop/p/prod-browser-store-radio'),
+      productHref || 'no product share link',
+    );
+    await page.getByRole('button', { name: /^Sales$/ }).click();
+    await page.getByRole('button', { name: /Mark packed/i }).waitFor({ state: 'visible' });
+
     await page.getByRole('button', { name: /Mark packed/i }).click();
     await page.getByText('Packed', { exact: true }).first().waitFor({ state: 'visible' });
     check('merchant: packing updates the dashboard', mock.state.status === 'packed');
@@ -1531,6 +1564,16 @@ async function openSingleListingSeller(viewport, label) {
     check(`${label}: the inbox names what was sold`, text.includes('Browser Test Item'));
     check(`${label}: the inbox says where to deliver`, text.includes('5 Listing Road, by the mosque'));
     check(`${label}: the inbox gives the buyer's phone`, text.includes('076000002'));
+    // The approval message lets the seller send the listing on WhatsApp straight away.
+    const share = dialog().getByRole('link', { name: 'Share on WhatsApp' });
+    const shareHref = (await share.count()) ? decodeURIComponent((await share.first().getAttribute('href')) || '') : '';
+    check(
+      `${label}: the approval offers a WhatsApp message with the listing link`,
+      shareHref.startsWith('https://wa.me/?text=') &&
+        shareHref.includes('https://www.abumarketplace.shop/p/prod-browser-listing'),
+      shareHref || 'no share link',
+    );
+    check(`${label}: the approval also offers copying the link`, await visible(page, dialog().getByRole('button', { name: 'Copy link' })));
     check(
       `${label}: no store button for someone without a store`,
       !(await visible(page, page.getByRole('button', { name: /Open in my store/i }))),

@@ -12,6 +12,8 @@ export interface InboxMessage {
   applicationId?: string;
   applicationKind?: StoreSubmission['kind'];
   status?: StoreSubmission['status'];
+  /** An approved product or store: its public link and a ready WhatsApp message. */
+  share?: { link: string; message: string };
   /** Order messages only. */
   orderId?: string;
   trackingNumber?: string;

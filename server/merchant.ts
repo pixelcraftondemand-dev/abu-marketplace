@@ -252,7 +252,7 @@ export function toPublicProduct(
     sellerName: storeName,
     sellerLocation: storeLocation,
     isVerifiedSeller: true,
-    sellerRating: 5,
+    sellerRating: 0,
     isFlashDeal: false,
     description: row.description || `${row.title}, sold by ${storeName} on ABU Marketplace.`,
     specifications: {},

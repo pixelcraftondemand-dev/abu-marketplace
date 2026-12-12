@@ -2,6 +2,7 @@ import React from 'react';
 import { CheckCircle2, ClipboardList, Inbox, MailOpen, Package, ShoppingBag, X, XCircle } from 'lucide-react';
 import type { InboxMessage } from '../lib/inbox';
 import { SaleTracking, type UpdateSale } from './SaleTracking';
+import { ShareOnWhatsApp } from './ShareOnWhatsApp';
 
 interface ApplicationInboxProps {
   isOpen: boolean;
@@ -149,6 +150,16 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                         <p className="mt-1 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
                           {message.body}
                         </p>
+                        {message.share && (
+                          <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 dark:border-emerald-800/60 dark:bg-emerald-950/30">
+                            <p className="mb-1.5 text-[10px] leading-snug text-slate-700 dark:text-slate-300">
+                              {message.applicationKind === 'store'
+                                ? 'Once your products are in, send your store to your customers. They can order and pay when it is delivered.'
+                                : 'Send it to your customers. They see the photo and price, and pay when it is delivered.'}
+                            </p>
+                            <ShareOnWhatsApp link={message.share.link} message={message.share.message} />
+                          </div>
+                        )}
                         {message.sale && <SaleTracking sale={message.sale} onUpdate={onUpdateSale} />}
                         {isOrder && message.orderId && onOpenOrder && (
                           <button

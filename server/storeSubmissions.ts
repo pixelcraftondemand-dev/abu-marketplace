@@ -444,6 +444,17 @@ async function conflictedDecision(id: string, seams?: SubmissionSeams): Promise<
     : null;
 }
 
+/** The id a listing goes live under: the one saved with it, or one made from the application. */
+function approvedListingId(row: SubmissionRow): string {
+  return row.payload && 'id' in row.payload ? String(row.payload.id) : `listing-${row.id.slice(0, 8)}`;
+}
+
+/** The price saved with a single-item listing, for the approval email's share message. */
+function listingPrice(row: SubmissionRow): number | null {
+  const price = row.payload && 'priceSLE' in row.payload ? Number(row.payload.priceSLE) : NaN;
+  return Number.isFinite(price) && price > 0 ? price : null;
+}
+
 /** Approves a pending submission, making the store visible, and emails the merchant. */
 export async function approveSubmission(
   id: string,
@@ -452,9 +463,7 @@ export async function approveSubmission(
   seams?: SubmissionSeams,
 ): Promise<{ submission: SubmissionRow; mail: MailResult }> {
   const row = await loadPending(id, seams);
-  const storeId = row.kind === 'store'
-    ? `store-${row.id.slice(0, 8)}`
-    : (row.payload && 'id' in row.payload ? String(row.payload.id) : `listing-${row.id.slice(0, 8)}`);
+  const storeId = row.kind === 'store' ? `store-${row.id.slice(0, 8)}` : approvedListingId(row);
   const now = new Date().toISOString();
 
   const { data, error } = await storeFor(seams).decide(id, {
@@ -491,6 +500,8 @@ export async function approveSubmission(
         itemName: submission.name,
         kind: submission.kind,
         note: submission.review_note,
+        productId: submission.kind === 'product' ? storeId : null,
+        priceSLE: listingPrice(submission),
       });
 
   return { submission, mail };
@@ -522,6 +533,8 @@ export async function previewApprovalEmail(
     itemName: row.name,
     kind: row.kind,
     note: clean(note, 1000),
+    productId: row.kind === 'product' ? approvedListingId(row) : null,
+    priceSLE: listingPrice(row),
   });
 }
 
