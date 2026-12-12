@@ -58,21 +58,21 @@ const page = `<!doctype html><html><head>
 </head><body><div id="root"></div></body></html>`;
 
 test('a shared link previews the product: its name, price, seller and photo', () => {
-  const html = withProductPreview(page, honestListing(listing), 'https://abumarketplace.shop');
+  const html = withProductPreview(page, honestListing(listing), 'https://www.abumarketplace.shop');
   assert.match(html, /<title>iPhone 13 Pro max · SLE 10,000 \| ABU Marketplace<\/title>/);
   assert.match(html, /property="og:title" content="iPhone 13 Pro max · SLE 10,000 \| ABU Marketplace"/);
   assert.match(html, /property="og:description" content="SLE 10,000\. Sold by KassKass\./);
-  assert.match(html, /property="og:image" content="https:\/\/abumarketplace\.shop\/products\/iphone_13_pro_max\.jpg"/);
-  assert.match(html, /property="og:url" content="https:\/\/abumarketplace\.shop\/p\/prod-merchant-1795920431213"/);
+  assert.match(html, /property="og:image" content="https:\/\/www\.abumarketplace\.shop\/products\/iphone_13_pro_max\.jpg"/);
+  assert.match(html, /property="og:url" content="https:\/\/www\.abumarketplace\.shop\/p\/prod-merchant-1795920431213"/);
   assert.match(html, /property="og:type" content="product"/);
-  assert.match(html, /name="twitter:image" content="https:\/\/abumarketplace\.shop\/products\//);
+  assert.match(html, /name="twitter:image" content="https:\/\/www\.abumarketplace\.shop\/products\//);
   assert.match(html, /<div id="root"><\/div>/, 'the app itself is untouched');
   assert.doesNotMatch(html, /content="general"/);
 });
 
 test('a listing without a photo previews the ABU card, and titles are escaped', () => {
-  const html = withProductPreview(page, { ...listing, image: '', title: 'Rice & "beans" <50kg>' }, 'https://abumarketplace.shop');
-  assert.match(html, /og:image" content="https:\/\/abumarketplace\.shop\/icons\/share\.png"/);
+  const html = withProductPreview(page, { ...listing, image: '', title: 'Rice & "beans" <50kg>' }, 'https://www.abumarketplace.shop');
+  assert.match(html, /og:image" content="https:\/\/www\.abumarketplace\.shop\/icons\/share\.png"/);
   assert.match(html, /Rice &amp; &quot;beans&quot; &lt;50kg&gt;/);
   assert.equal(productShareUrl('https://abumarketplace.shop/', 'a b'), 'https://abumarketplace.shop/p/a%20b');
 });

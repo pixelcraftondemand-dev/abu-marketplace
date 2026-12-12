@@ -747,7 +747,7 @@ app.get('/p/:id', async (req: Request, res: Response, next: NextFunction) => {
     const [approved, merchant] = await Promise.all([approvedListings<Product>('product'), merchantCatalog()]);
     const product = [...merchant, ...approved, ...products].find((p) => p.id === req.params.id);
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
-    res.type('html').send(product ? withProductPreview(html, honestListing(product), 'https://abumarketplace.shop') : html);
+    res.type('html').send(product ? withProductPreview(html, honestListing(product), 'https://www.abumarketplace.shop') : html);
   } catch (err) {
     console.error('[share] product page failed:', err);
     next();
