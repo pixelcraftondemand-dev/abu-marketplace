@@ -16,6 +16,7 @@ export interface InboxMessage {
   orderId?: string;
   trackingNumber?: string;
   orderStatus?: MerchantSaleRow['status'];
+  sale?: MerchantSaleRow;
 }
 
 /** Newest first, with a hard cap so the header inbox stays small. */

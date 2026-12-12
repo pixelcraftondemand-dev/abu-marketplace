@@ -11,6 +11,8 @@ export interface UseNotificationsResult {
   items: AppNotification[];
   unreadCount: number;
   isLoading: boolean;
+  /** True once the first read has answered, so an empty inbox is known to be empty. */
+  hasLoaded: boolean;
   error: string | null;
   refresh: () => Promise<void>;
   markRead: (id: string) => Promise<void>;
@@ -25,6 +27,7 @@ export function useNotifications(enabled: boolean): UseNotificationsResult {
   const [items, setItems] = useState<AppNotification[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isLoading, setIsLoading] = useState(false);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestRef = useRef(0);
 
@@ -36,6 +39,7 @@ export function useNotifications(enabled: boolean): UseNotificationsResult {
       if (requestId !== requestRef.current) return;
       setItems(page.notifications);
       setUnreadCount(page.unreadCount);
+      setHasLoaded(true);
       setError(null);
     } catch (err) {
       if (requestId !== requestRef.current) return;
@@ -51,6 +55,7 @@ export function useNotifications(enabled: boolean): UseNotificationsResult {
       requestRef.current += 1;
       setItems([]);
       setUnreadCount(0);
+      setHasLoaded(false);
       setError(null);
       setIsLoading(false);
       return;
@@ -96,5 +101,5 @@ export function useNotifications(enabled: boolean): UseNotificationsResult {
     }
   }, [unreadCount, refresh]);
 
-  return { items, unreadCount, isLoading, error, refresh, markRead, markAllRead };
+  return { items, unreadCount, isLoading, hasLoaded, error, refresh, markRead, markAllRead };
 }

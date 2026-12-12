@@ -574,9 +574,8 @@ export function buildMerchantNewOrderEmail(input: MerchantOrderMailInput): Built
     'You have a new order',
     `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
-       <strong>${escapeHtml(input.storeName)}</strong> has a new order on ${BRAND}.
-       Pack it and mark it dispatched from your merchant hub so the buyer and our dispatch
-       riders can follow it.
+       Someone bought from <strong>${escapeHtml(input.storeName)}</strong> on ${BRAND}.
+       Pack it, then update the tracking from your inbox so the buyer can follow it.
      </p>
      <div style="margin:0 0 16px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;line-height:1.7">
        <div><strong>Tracking number:</strong> ${escapeHtml(input.trackingNumber)}</div>
@@ -601,21 +600,21 @@ export function buildMerchantNewOrderEmail(input: MerchantOrderMailInput): Built
        </tfoot>
      </table>
      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
-       <a href="${escapeHtml(publicAppBase())}"
+       <a href="${escapeHtml(publicAppBase())}/?inbox=1"
           style="display:inline-block;background:#0B3B60;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
-         Open your merchant hub
+         Open your inbox
        </a>
      </p>
      <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
        Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.
      </p>`,
-    'You are receiving this because a buyer placed an order with your store.',
-    'New merchant order',
+    'You are receiving this because someone bought something you are selling.',
+    'New order',
   );
 
   const text =
     `Hello ${input.ownerName?.trim() || 'there'},\n\n` +
-    `"${input.storeName}" has a new order on ${BRAND}.\n\n` +
+    `Someone bought from "${input.storeName}" on ${BRAND}.\n\n` +
     `Tracking number: ${input.trackingNumber}\n` +
     `Recipient: ${input.recipientName} · ${input.phone}\n` +
     `Deliver to: ${input.destinationName}\n` +
@@ -624,7 +623,7 @@ export function buildMerchantNewOrderEmail(input: MerchantOrderMailInput): Built
     input.items
       .map((item) => `- ${item.quantity} x ${item.title} (${money(item.unitPriceSLE * item.quantity)})`)
       .join('\n') +
-    `\n\nPack the order and mark it dispatched from your merchant hub: ${publicAppBase()}\n` +
+    `\n\nPack it, then update the tracking from your inbox: ${publicAppBase()}/?inbox=1\n` +
     `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
 
   return { subject, html, text };

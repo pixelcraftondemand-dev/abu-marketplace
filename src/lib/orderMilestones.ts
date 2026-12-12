@@ -13,10 +13,15 @@ const MILESTONE_NOTIFICATION_TYPES = new Set([
   'order_cancelled',
 ]);
 
-/** True when this notification should pop up as a delivery milestone. */
+/** A message to a seller about something they sold, rather than something they bought. */
+export function isSaleNotification(notification: Pick<AppNotification, 'entity_type'>): boolean {
+  return notification.entity_type === 'sale';
+}
+
+/** True when this notification should pop up as a delivery milestone or a sale. */
 export function isOrderMilestoneNotification(notification: AppNotification): boolean {
   return (
-    notification.entity_type === 'order' &&
+    (notification.entity_type === 'order' || isSaleNotification(notification)) &&
     MILESTONE_NOTIFICATION_TYPES.has(notification.type)
   );
 }

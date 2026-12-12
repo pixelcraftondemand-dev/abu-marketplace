@@ -4,8 +4,7 @@ import {
   Header 
 } from './components/Header';
 import { 
-  CategoryIconRow,
-  categoryLabel
+  CategoryIconRow 
 } from './components/CategoryIconRow';
 import { 
   ProductCard 
@@ -28,8 +27,7 @@ import {
 import { 
   WishlistDrawer 
 } from './components/WishlistDrawer';
-import { ArtisanStrip, HomeHero, ProductShelf, SectionHeading, SellBand } from './components/HomeFeed';
-import { InstallApp } from './components/InstallApp';
+import { WelcomeGreeting } from './components/WelcomeGreeting';
 import { StoreSpotlight } from './components/StoreSpotlight';
 import { StorefrontCatalogSkeleton, StorefrontEmptyState } from './components/StorefrontEmptyState';
 import { MarketplaceCatalogSkeleton, MarketplaceEmptyState } from './components/MarketplaceEmptyState';
@@ -46,12 +44,13 @@ import { MobileBottomBar } from './components/MobileBottomBar';
 import { AuthHealthBanner } from './components/AuthHealthBanner';
 import { NotificationInbox } from './components/NotificationInbox';
 import { OrderMilestoneToast } from './components/OrderMilestoneToast';
+import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { lazyNamed, MountWhenOpened, DeferredView } from './components/Deferred';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
 import { getProductOptions } from './lib/productOptions';
-import { PRODUCT_CATEGORIES } from './lib/categories';
-import { buildGreeting, firstName } from './lib/greeting';
+import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
 import { useCart } from './hooks/useCart';
+import type { UpdateSale } from './components/SaleTracking';
 import { isSavedProduct, useSavedList } from './hooks/useSavedList';
 import { useStorefront } from './hooks/useStorefront';
 import { useVisibilityRefresh } from './hooks/useVisibilityRefresh';
@@ -69,7 +68,7 @@ import {
   saveInboxReadIds,
 } from './lib/applicationInbox';
 import { buildOrderInbox } from './lib/orderInbox';
-import { isOrderMilestoneNotification } from './lib/orderMilestones';
+import { isOrderMilestoneNotification, isSaleNotification } from './lib/orderMilestones';
 import { mergeInboxMessages } from './lib/inbox';
 
 import { 
@@ -258,19 +257,17 @@ export default function App() {
     handleOpenAuth(mode === 'signup' ? 'register' : 'login');
   };
 
-  const rememberIntent = (next: VisitorIntent) => {
-    setIntent(next);
-    try {
-      window.localStorage.setItem(VISITOR_INTENT_KEY, next);
-    } catch {
-      // Storage can be blocked; the choice still applies for this visit.
-    }
-  };
-
   const handleOpenMerchantHub = (tab: 'store' | 'single_product' | 'service' | 'applications' | 'dashboard' = 'store') => {
-    // Asking for a seller tool is the choice to sell: turn the seller tools on and carry on
-    // to what they asked for.
-    rememberIntent('seller');
+    // Seller tools are unlocked only by the Selling experience. This guard keeps every
+    // entry point (store buttons, footer link, chatbot) behind that choice, including ones
+    // added later.
+    // Offering a service belongs to both the Services and Selling experiences; the store
+    // and product tracks stay in Selling only.
+    const servicePath = tab === 'service' && intent === 'service';
+    if (intent !== 'seller' && !servicePath) {
+      showToast('Switch to the Services or Selling experience to use seller tools');
+      return;
+    }
     // Remember the requested tab so the hub opens on it after a pending sign-in lands.
     setMerchantHubTab(tab);
     if (!activeUser) {
@@ -433,8 +430,8 @@ export default function App() {
   }, [activeUser?.id]);
 
   useEffect(() => {
+    if (!notifications.hasLoaded) return;
     const milestones = notifications.items.filter(isOrderMilestoneNotification);
-    if (milestones.length === 0) return;
     if (seenMilestoneIds.current === null) {
       seenMilestoneIds.current = new Set(milestones.map((item) => item.id));
       return;
@@ -444,7 +441,7 @@ export default function App() {
     );
     for (const item of milestones) seenMilestoneIds.current.add(item.id);
     if (fresh) setMilestoneNotice(fresh);
-  }, [notifications.items]);
+  }, [notifications.items, notifications.hasLoaded]);
 
   /** Persists that this merchant has seen everything currently in the inbox. */
   const markInboxRead = useCallback(() => {
@@ -467,11 +464,20 @@ export default function App() {
     try {
       const applications = await api.getMyStoreApplications();
       setMyApplications(applications);
+      // Anyone with something on sale gets their orders here: a store, or one listed product.
+      if (applications.some((row) => row.status === 'approved' && row.kind !== 'service')) {
+        try {
+          setMerchantInboxOrders(await api.getMerchantOrderInbox());
+        } catch {
+          // A failed read keeps the last known list; the next quiet refresh tries again.
+        }
+      } else {
+        setMerchantInboxOrders([]);
+      }
       const approved = applications.find((row) => row.kind === 'store' && row.status === 'approved');
       if (!approved) {
         setUserStore(null);
         setUserStoreNote(null);
-        setMerchantInboxOrders([]);
         try {
           localStorage.removeItem('abu_user_shop');
         } catch {
@@ -486,12 +492,6 @@ export default function App() {
       if (!store) return;
       setUserStore(store);
       setUserStoreNote(approved.review_note ?? null);
-      try {
-        // Live orders feed the header inbox; a failed read keeps the last known list.
-        setMerchantInboxOrders(await api.getMerchantOrderInbox());
-      } catch {
-        // The dashboard still loads orders on its own.
-      }
       try {
         localStorage.setItem('abu_user_shop', JSON.stringify(store));
       } catch {
@@ -510,6 +510,58 @@ export default function App() {
   // An admin decision can land while the merchant keeps browsing, so the queue is
   // re-read when the tab regains focus and quietly once a minute.
   useVisibilityRefresh(refreshMyStore);
+
+  const newSalesCount = merchantInboxOrders.filter(
+    (order) => order.status === 'placed' && !order.awaitingPayment,
+  ).length;
+
+  /** Opens the inbox and clears the sale messages it answers from the bell. */
+  const openInbox = useCallback(() => {
+    setIsInboxOpen(true);
+    void refreshMyStore();
+    for (const item of notifications.items) {
+      if (isSaleNotification(item) && !item.read_at) {
+        void notifications.markRead(item.id).catch(() => undefined);
+      }
+    }
+  }, [notifications, refreshMyStore]);
+
+  // A sale message means there is an order to show, so pull it in at once.
+  const latestSaleId = notifications.items.find(isSaleNotification)?.id;
+  useEffect(() => {
+    if (latestSaleId) void refreshMyStore();
+  }, [latestSaleId]);
+
+  // The email about a sale links here with ?inbox=1.
+  const [wantsInbox, setWantsInbox] = useState(
+    () => new URLSearchParams(window.location.search).get('inbox') === '1',
+  );
+  const askedToSignIn = useRef(false);
+  useEffect(() => {
+    if (!wantsInbox || !clerkLoaded) return;
+    if (!activeUser) {
+      // Asked once; closing the sign-in box must not bring it straight back.
+      if (!askedToSignIn.current) setIsWhatsAppAuthOpen(true);
+      askedToSignIn.current = true;
+      return;
+    }
+    setWantsInbox(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('inbox');
+    window.history.replaceState({}, '', url);
+    openInbox();
+  }, [wantsInbox, clerkLoaded, activeUser, openInbox]);
+
+  const handleUpdateSale = useCallback<UpdateSale>(
+    async (orderId, next, rider) => {
+      await api.updateMerchantOrderStatus(orderId, next, rider);
+      setMerchantInboxOrders((previous) =>
+        previous.map((order) => (order.orderId === orderId ? { ...order, status: next } : order)),
+      );
+      void refreshMyStore();
+    },
+    [refreshMyStore],
+  );
 
   /**
    * Runs whenever the merchant hub re-reads the application queue (opening it or pressing
@@ -577,9 +629,17 @@ export default function App() {
     return viewFromPath(window.location.pathname.toLowerCase()) ?? 'marketplace';
   });
 
-  // Everyone starts as a shopper. Choosing "Start selling" anywhere turns on the seller
-  // tools, and the choice is remembered until they go back to shopping.
-  const [intent, setIntent] = useState<VisitorIntent>(() => readStoredIntent() ?? 'buyer');
+  // The visitor's chosen experience. First-time visitors are asked once; afterwards the
+  // choice is remembered and can be switched from the experience bar.
+  const [intent, setIntent] = useState<VisitorIntent | null>(() => readStoredIntent());
+  // Only the home page asks. A visitor who opened a shared link to a store, the services
+  // directory or another page came for that page, so it is shown straight away.
+  const [isIntentChooserOpen, setIsIntentChooserOpen] = useState<boolean>(() => {
+    if (readStoredIntent() !== null) return false;
+    if (typeof window === 'undefined') return true;
+    const path = window.location.pathname.replace(/\/+$/, '');
+    return path === '' && !window.location.search;
+  });
 
   // Keep the address bar on the current view, so switching views is linkable and a
   // reload lands where the visitor was. Paths this app does not own (auth screens,
@@ -854,13 +914,41 @@ export default function App() {
    * artisan directory, and selling reveals the store/listing tools. Clearing the store and
    * search state keeps the destination view from inheriting a stale filter.
    */
+  /** Dismissed without choosing: browse as a shopper, and stay on the current page. */
+  const handleSkipIntent = useCallback(() => {
+    setIntent('buyer');
+    setIsIntentChooserOpen(false);
+    try {
+      window.localStorage.setItem(VISITOR_INTENT_KEY, 'buyer');
+    } catch {
+      // Storage can be blocked; browsing still works for this visit.
+    }
+  }, []);
+
   const handleChooseIntent = (next: VisitorIntent) => {
-    rememberIntent(next);
+    setIntent(next);
+    setIsIntentChooserOpen(false);
+    try {
+      window.localStorage.setItem(VISITOR_INTENT_KEY, next);
+    } catch {
+      // Storage can be blocked; the choice still applies for this visit.
+    }
     setSelectedStoreFilter(null);
     setSearchQuery('');
     setSelectedCategory('All');
     setActiveView(next === 'service' ? 'services' : 'marketplace');
-    window.scrollTo({ top: 0 });
+    showToast(
+      next === 'seller'
+        ? 'Selling experience: open your store, listings and services'
+        : next === 'service'
+          ? 'Service experience: find and book certified artisans'
+          : 'Buying experience: browse verified products',
+    );
+  };
+
+  /** Seller tools stay hidden outside the Selling experience, so guide the visitor there. */
+  const handleSellerOnlyHint = () => {
+    showToast('Switch to the Selling experience to open the seller hub');
   };
 
   // Categories list
@@ -922,47 +1010,27 @@ export default function App() {
     return [...stores].sort((a, b) => approvedAt(b) - approvedAt(a));
   }, [stores]);
 
-  // The home page leads with what sells, then the best-stocked aisles. Everything else is one
-  // tap away in the category row or under "Shop all products".
-  const bestSellers = useMemo(
-    () =>
-      [...products]
-        .filter((p) => p.stockCount > 0)
-        .sort((a, b) => b.soldCount - a.soldCount || b.rating - a.rating),
+  // Every live listing belongs on the homepage. Products in a category without its own
+  // section ("Others" or an older label) are collected here so they cannot go missing.
+  const moreProducts = useMemo(
+    () => products.filter((p) => !HOMEPAGE_SECTION_CATEGORIES.includes(p.category)),
     [products],
   );
-  const homeShelves = useMemo(() => {
-    const shownAbove = new Set(bestSellers.slice(0, 11).map((p) => p.id));
-    return PRODUCT_CATEGORIES.map((category) => ({
-        category,
-        // Lead each aisle with items the best-seller grid has not already shown.
-        items: products
-          .filter((p) => p.category === category)
-          .sort((a, b) => Number(shownAbove.has(a.id)) - Number(shownAbove.has(b.id))),
-      }))
-        .filter((shelf) => shelf.items.length >= 3)
-        .sort((a, b) => b.items.length - a.items.length)
-        .slice(0, 4);
-  }, [products, bestSellers]);
 
-  /** "All" is the way back to the front page, so it also drops the sort order. */
-  const handleBrowseCategory = (category: Category) => {
-    setSelectedCategory(category);
-    if (category === 'All') {
-      setSortBy('featured');
-      setSearchQuery('');
-      setSelectedStoreFilter(null);
-    }
-  };
-  const handleShopAll = () => {
-    setSelectedCategory('All');
-    setSortBy('sold');
-    window.scrollTo({ top: 0 });
-  };
-  const handleOpenAisle = (category: Category) => {
-    setSelectedCategory(category);
-    window.scrollTo({ top: 0 });
-  };
+  const fashionProducts = useMemo(() => products.filter((p) => p.category === 'Fashion & Footwear'), [products]);
+  const solarProducts = useMemo(() => products.filter((p) => p.category === 'Solar & Power'), [products]);
+  const phoneProducts = useMemo(() => products.filter((p) => p.category === 'Phones & Tablets'), [products]);
+  const homeProducts = useMemo(() => products.filter((p) => p.category === 'Home & Living'), [products]);
+  const techProducts = useMemo(() => products.filter((p) => p.category === 'Electronics & Audio'), [products]);
+  const groceryProducts = useMemo(() => products.filter((p) => p.category === 'Groceries & Non-Perishables'), [products]);
+  const furnitureProducts = useMemo(() => products.filter((p) => p.category === 'Home & Office Furniture'), [products]);
+  const applianceProducts = useMemo(() => products.filter((p) => p.category === 'Appliances & Utensils'), [products]);
+  const beautyProducts = useMemo(() => products.filter((p) => p.category === 'Beauty, Perfumes & Hygiene'), [products]);
+  const babyProducts = useMemo(() => products.filter((p) => p.category === 'Baby & Kids Toys'), [products]);
+  const sportsProducts = useMemo(() => products.filter((p) => p.category === 'Sports Gears & Jerseys'), [products]);
+  const toolsProducts = useMemo(() => products.filter((p) => p.category === 'Power Tools & Safety Gear'), [products]);
+  const vehicleProducts = useMemo(() => products.filter((p) => p.category === 'Vehicles & E-Bikes'), [products]);
+  const booksArtProducts = useMemo(() => products.filter((p) => p.category === 'Books, Art & Stationery'), [products]);
 
   const handleLogout = () => {
     void signOut();
@@ -1132,17 +1200,6 @@ export default function App() {
     setProducts([]);
   };
 
-  const renderCard = (product: Product, priority = false) => (
-    <ProductCard
-      product={product}
-      priority={priority}
-      onSelect={setSelectedProduct}
-      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
-      isWishlisted={isWishlisted(product)}
-      onToggleWishlist={handleToggleWishlist}
-    />
-  );
-
   return (
     <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#091118] text-[#1A242D] dark:text-[#F1F5F9] flex flex-col font-sans antialiased relative transition-colors duration-200 w-full max-w-full overflow-x-hidden pb-16 md:pb-0">
       {/* First focusable element on the page: jumps keyboard visitors past the
@@ -1163,7 +1220,7 @@ export default function App() {
         searchQuery={searchQuery}
         onSearchChange={setSearchQuery}
         selectedCategory={selectedCategory}
-        onSelectCategory={handleBrowseCategory}
+        onSelectCategory={setSelectedCategory}
         activeView={activeView}
         onSelectView={setActiveView}
         currentUser={activeUser}
@@ -1183,17 +1240,11 @@ export default function App() {
                 onOpenAll: () => setIsNotificationInboxOpen(true),
                 onMarkAllRead: notifications.markAllRead,
                 onRead: notifications.markRead,
+                onOpenSale: openInbox,
               }
             : undefined
         }
-        onOpenInbox={
-          activeUser
-            ? () => {
-                setIsInboxOpen(true);
-                void refreshMyStore();
-              }
-            : undefined
-        }
+        onOpenInbox={activeUser ? openInbox : undefined}
       />
 
       {/* Admins need to know when the API cannot verify sessions; the banner also uses
@@ -1205,6 +1256,25 @@ export default function App() {
 
       {/* Everything below the header is the page's main landmark. */}
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20 focus:outline-none">
+      {/* Chosen experience bar: visible on every view so shoppers can switch easily. */}
+      {intent && <IntentSwitcher intent={intent} onSelect={handleChooseIntent} />}
+
+      {activeUser && newSalesCount > 0 && (
+        <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
+          <button
+            type="button"
+            onClick={openInbox}
+            className="flex min-h-12 w-full items-center gap-2.5 rounded-lg bg-[#00875A] px-3.5 py-2.5 text-left text-white transition-colors hover:bg-[#00704A] cursor-pointer"
+          >
+            <ShoppingBag className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 flex-1 text-sm font-bold">
+              {newSalesCount === 1 ? 'You have a new order to pack' : `You have ${newSalesCount} new orders to pack`}
+            </span>
+            <span className="shrink-0 text-xs font-bold underline">Open inbox</span>
+          </button>
+        </div>
+      )}
+
       {/* VIEW: BLUE-COLLAR SERVICES */}
       {activeView === 'services' && (
         <DeferredView>
@@ -1239,60 +1309,72 @@ export default function App() {
       {/* VIEW: MARKETPLACE PRODUCTS (CLEAN, MINIMALIST SHOP-BY-CATEGORY LAYOUT) */}
       {activeView === 'marketplace' && (
         <>
-          {/* Seller shortcuts appear only once someone has chosen to sell. */}
-          {intent === 'seller' && (
-            <section
-              aria-label="Seller tools"
-              className="border-b border-[#E9EDF0] bg-[#F1F7F4] dark:border-[#1C2C3A] dark:bg-[#0E1F1A]"
-            >
-              <div className="mx-auto flex w-full max-w-[1280px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-3 text-sm sm:px-6">
+          {/* Seller shortcuts are part of the Selling experience only: a visitor shopping
+              or hiring services never sees "Create Store" or listing tools. */}
+          {intent === 'seller' && !activeUser && (
+            <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#00875A]/35 bg-[#F0FBF6] px-3 py-2 shadow-2xs dark:border-[#00875A]/50 dark:bg-[#0E2A22]">
+                <p className="mr-auto min-w-0 text-[11px] font-semibold text-[#00704A] dark:text-[#8df7c1]">
+                  Selling on ABU: open a verified store, list products or offer artisan services.
+                </p>
                 <button
                   type="button"
-                  onClick={() => handleOpenMerchantHub(activeUser && isShopApproved ? 'dashboard' : 'store')}
-                  className="h-10 rounded-full bg-[#00704A] px-5 font-semibold text-white transition-colors hover:bg-[#00563A] cursor-pointer"
+                  onClick={() => handleOpenMerchantHub('store')}
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#00875A] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] cursor-pointer"
                 >
-                  {activeUser && isShopApproved ? 'My store' : 'Open a store'}
+                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Start selling
+                </button>
+              </div>
+            </div>
+          )}
+          {activeUser && intent === 'seller' && (
+            <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
+              <div className="flex flex-wrap items-center gap-2 rounded-xl border border-[#E3E9EF] bg-white px-3.5 py-2.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]">
+                <button
+                  type="button"
+                  onClick={() => handleOpenMerchantHub(isShopApproved ? 'dashboard' : 'store')}
+                  className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#00875A] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] cursor-pointer"
+                >
+                  <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  {isShopApproved ? 'My Store' : 'Create Store'}
                 </button>
                 <button
                   type="button"
                   onClick={() => handleOpenMerchantHub('single_product')}
-                  className="h-10 font-semibold text-[#00563A] underline-offset-4 hover:underline dark:text-[#8df7c1] cursor-pointer"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#00875A]/45 px-3 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#00875A]/10 dark:text-[#8df7c1] cursor-pointer"
                 >
-                  List a product
+                  <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
+                  List Product
                 </button>
                 <button
                   type="button"
                   onClick={() => handleOpenMerchantHub('service')}
-                  className="h-10 font-semibold text-[#00563A] underline-offset-4 hover:underline dark:text-[#8df7c1] cursor-pointer"
+                  className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#00875A]/45 px-3 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#00875A]/10 dark:text-[#8df7c1] cursor-pointer"
                 >
-                  Offer a service
+                  <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
+                  Offer Service
                 </button>
-                <button
-                  type="button"
-                  onClick={() => handleChooseIntent('buyer')}
-                  className="h-10 text-[#4B5B66] underline-offset-4 hover:underline dark:text-slate-300 sm:ml-auto cursor-pointer"
-                >
-                  Back to shopping
-                </button>
-                {activeUser && userStore && userStoreNote && (
-                  <p className="w-full min-w-0 break-words text-sm leading-relaxed text-[#12202C] dark:text-slate-200">
-                    <span className="font-semibold">Note from the review team:</span> {userStoreNote}
+                {userStore && userStoreNote && (
+                  <p className="w-full min-w-0 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
+                    <span className="font-bold">Note from the review team:</span>{' '}
+                    <span className="break-words">{userStoreNote}</span>
                   </p>
                 )}
               </div>
-            </section>
+            </div>
           )}
 
-          {/* A storefront has its own category filter, so the row steps aside there. */}
-          {!selectedStoreFilter && products.length > 0 && (
-            <CategoryIconRow
-              selectedCategory={selectedCategory}
-              onSelectCategory={handleBrowseCategory}
-              activeView={activeView}
-              onSelectView={setActiveView}
-              productCounts={productCounts}
-            />
-          )}
+          {/* A warm, time-aware hello for whoever is browsing the home page. */}
+          {isSectionedHome && <WelcomeGreeting name={activeUser?.name} />}
+
+          {/* "Shop by Category" Only - Clean, Distraction-Free Navigation */}
+          <CategoryIconRow
+            selectedCategory={selectedCategory}
+            onSelectCategory={setSelectedCategory}
+            activeView={activeView}
+            onSelectView={setActiveView}
+          />
 
           {/* Storefront banner + controls: search, category, sort and stock filters all
               operate on this store's own catalog. */}
@@ -1457,7 +1539,7 @@ export default function App() {
             ) : products.length === 0 ? (
               <>
                 <MarketplaceEmptyState
-                  onStartSelling={() => handleChooseIntent('seller')}
+                  onStartSelling={() => handleOpenMerchantHub('store')}
                   onBrowseStores={handleBrowseVerifiedStores}
                   onBrowseServices={() => setActiveView('services')}
                   storesLoading={isStoresLoading}
@@ -1465,10 +1547,11 @@ export default function App() {
                 {/* An approved store is worth showing even before it lists its first
                     product, so the directory is not hidden behind the catalog empty state. */}
                 {homeStores.length > 0 && (
-                  <div className="mx-auto w-full max-w-[1280px] px-4 pb-12 sm:px-6">
+                  <div className="mx-auto w-full max-w-[1440px] px-3 pb-8 sm:px-6">
                     <StoreSpotlight
                       stores={homeStores}
-                      title="Verified stores"
+                      title="Verified Stores & Showrooms"
+                      subtitle="Newly approved merchants appear first"
                       onSelectStore={handleSelectStore}
                       onViewAll={() => setActiveView('stores')}
                     />
@@ -1476,73 +1559,564 @@ export default function App() {
                 )}
               </>
             ) : (
-            <div className="mx-auto w-full max-w-[1280px] space-y-12 px-4 pb-12 pt-4 sm:space-y-16 sm:px-6 sm:pt-6">
-              <HomeHero
-                product={bestSellers[0] ?? products[0]}
-                greeting={
-                  firstName(activeUser?.name)
-                    ? buildGreeting({ name: activeUser?.name }).salutation
-                    : undefined
-                }
-                onSelect={setSelectedProduct}
-                onShopAll={handleShopAll}
+            <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-5 space-y-8 sm:space-y-10 overflow-hidden">
+              {/* SECTION 1: Top Picks */}
+              <section className="w-full">
+                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                  <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
+                    Top Picks & Best Sellers
+                  </h2>
+                  <button
+                    onClick={() => setSortBy('sold')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    View All
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  {products.slice(0, 6).map((prod, idx) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      priority={idx < 4}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(prod)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION: Verified Storefronts (newly approved merchants lead) */}
+              <StoreSpotlight
+                stores={homeStores}
+                title="Verified Stores & Showrooms"
+                subtitle="Newly approved merchants appear first"
+                onSelectStore={handleSelectStore}
+                onViewAll={() => setActiveView('stores')}
               />
 
-              {bestSellers.length > 1 && (
-                <section aria-label="Products">
-                  <SectionHeading title={bestSellers.some((p) => p.soldCount > 0) ? 'Best sellers' : 'In the shop now'} action="Shop all" onAction={handleShopAll} />
-                  <div className="grid grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-5">
-                    {bestSellers.slice(1, 11).map((product, index) => (
-                      <div key={product.id} className={index > 5 ? 'hidden lg:block' : undefined}>
-                        {renderCard(product, index < 4)}
-                      </div>
+              {/* SECTION 2: Fashion & Footwear (West African Couture & Leather) */}
+              <section className="w-full">
+                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <Sparkles className="w-4 h-4 text-[#D84315] shrink-0" />
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      Fashion & Footwear Spotlight
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setSelectedCategory('Fashion & Footwear')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    View All ({fashionProducts.length})
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  {fashionProducts.slice(0, 6).map((prod) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(prod)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION 3: Solar & Power Backup */}
+              <section className="w-full">
+                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <Sun className="w-4 h-4 text-[#FF6600] shrink-0" />
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      Solar & Power Backup Systems
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setSelectedCategory('Solar & Power')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    View All ({solarProducts.length})
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  {solarProducts.slice(0, 6).map((prod) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(prod)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION 4: Phones & Technology */}
+              <section className="w-full">
+                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <Smartphone className="w-4 h-4 text-[#00875A] shrink-0" />
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      Phones & Mobile Tech
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setSelectedCategory('Phones & Tablets')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    View All ({phoneProducts.length})
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  {phoneProducts.slice(0, 6).map((prod) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(prod)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION 5: Audio & Gear */}
+              <section className="w-full">
+                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <Headphones className="w-4 h-4 text-[#7A1CAC] shrink-0" />
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      Electronics & Audio Gear
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setSelectedCategory('Electronics & Audio')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    View All ({techProducts.length})
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  {techProducts.slice(0, 6).map((prod) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(prod)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION 6: Home & Kitchen Living */}
+              <section className="w-full">
+                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <UtensilsCrossed className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      Home & Kitchen Living
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setSelectedCategory('Home & Living')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    View All ({homeProducts.length})
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  {homeProducts.slice(0, 6).map((prod) => (
+                    <ProductCard
+                      key={prod.id}
+                      product={prod}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(prod)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
+                  ))}
+                </div>
+              </section>
+
+              {/* SECTION: Groceries & Non-Perishable Foods */}
+              {groceryProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <ShoppingBag className="w-4 h-4 text-[#059669] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Groceries, Pantry Foods & Beverages
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Groceries & Non-Perishables')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({groceryProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {groceryProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
                     ))}
                   </div>
                 </section>
               )}
 
-              {homeShelves.slice(0, 2).map((shelf) => (
-                <ProductShelf
-                  key={shelf.category}
-                  title={categoryLabel(shelf.category)}
-                  products={shelf.items}
-                  onViewAll={() => handleOpenAisle(shelf.category)}
-                  renderCard={renderCard}
-                />
-              ))}
+              {/* SECTION: Appliances, Kitchen Utensils & Cleaning */}
+              {applianceProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <UtensilsCrossed className="w-4 h-4 text-[#EA580C] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Kitchen Utensils, Cookware & Home Appliances
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Appliances & Utensils')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({applianceProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {applianceProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-              <StoreSpotlight
-                stores={homeStores}
-                title="Verified stores"
-                limit={3}
-                onSelectStore={handleSelectStore}
-                onViewAll={() => setActiveView('stores')}
-              />
+              {/* SECTION: Home & Office Furniture */}
+              {furnitureProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Armchair className="w-4 h-4 text-[#B45309] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Home & Office Furniture (Lumbar Chairs & Desks)
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Home & Office Furniture')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({furnitureProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {furnitureProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-              {homeShelves.slice(2).map((shelf) => (
-                <ProductShelf
-                  key={shelf.category}
-                  title={categoryLabel(shelf.category)}
-                  products={shelf.items}
-                  onViewAll={() => handleOpenAisle(shelf.category)}
-                  renderCard={renderCard}
-                />
-              ))}
+              {/* SECTION: Vehicles & E-Mobility */}
+              {vehicleProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Bike className="w-4 h-4 text-[#0D9488] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Vehicles, E-Bikes & Electric Scooters
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Vehicles & E-Bikes')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({vehicleProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {vehicleProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-              <ArtisanStrip
-                services={services}
-                onBook={setSelectedServiceToBook}
-                onViewAll={() => setActiveView('services')}
-              />
+              {/* SECTION: Power Tools & Construction Safety */}
+              {toolsProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Hammer className="w-4 h-4 text-[#E11D48] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Power Tools & Certified Safety Gear (Boots & Vests)
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Power Tools & Safety Gear')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({toolsProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {toolsProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-              <InstallApp />
+              {/* SECTION: Sports Gears & Jerseys */}
+              {sportsProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Trophy className="w-4 h-4 text-[#10B981] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Sports Gears & Official Leone Stars Match Jerseys
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Sports Gears & Jerseys')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({sportsProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {sportsProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
-              {intent !== 'seller' && <SellBand onStart={() => handleChooseIntent('seller')} />}
+              {/* SECTION: Books, Art & Stationery */}
+              {booksArtProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <BookOpen className="w-4 h-4 text-[#4F46E5] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Books, Sierra Leone Fine Art & Stationery Supplies
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Books, Art & Stationery')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({booksArtProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {booksArtProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* SECTION: Beauty, Perfumes & Personal Hygiene */}
+              {beautyProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Sparkles className="w-4 h-4 text-[#EC4899] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Skincare, Arabian Oud Perfumes & Hygiene
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Beauty, Perfumes & Hygiene')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({beautyProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {beautyProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* SECTION: Baby Care & STEM Kids Toys */}
+              {babyProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Baby className="w-4 h-4 text-[#8B5CF6] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Baby Essentials & Educational Kids Toys
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Baby & Kids Toys')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({babyProducts.length})
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {babyProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* SECTION: live listings outside the standard categories */}
+              {moreProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <ShoppingBag className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        More From The Marketplace
+                      </h2>
+                    </div>
+                    <span className="text-xs font-semibold text-[#5A6872] dark:text-slate-400 shrink-0 whitespace-nowrap">
+                      {moreProducts.length} {moreProducts.length === 1 ? 'listing' : 'listings'}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {moreProducts.map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
+
+              {/* SECTION 7: Certified Blue-Collar Technicians Strip */}
+              {services.length > 0 && (
+              <section className="bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-4 sm:p-5 shadow-[var(--shadow-card)]">
+                <div className="flex items-center justify-between mb-3 gap-2">
+                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                    <Wrench className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
+                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                      Blue-Collar Artisans On Call
+                    </h2>
+                  </div>
+                  <button
+                    onClick={() => setActiveView('services')}
+                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
+                  >
+                    <span>View All Artisans</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                  {services.slice(0, 3).map((srv) => (
+                    <div
+                      key={srv.id}
+                      className="p-3 rounded border border-[#E7ECF0] dark:border-[#1E2E3D] bg-[#FAF9F6] dark:bg-[#0E1720] flex items-center justify-between gap-3 hover:border-[#0B3B60] dark:hover:border-[#38BDF8] transition-colors"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-[10px] font-semibold text-[#0B3B60] dark:text-[#38BDF8] bg-white dark:bg-[#15222E] px-1.5 py-0.5 rounded border border-[#E7ECF0] dark:border-[#223547]">
+                          {srv.tradeCategory}
+                        </span>
+                        <h4 className="font-bold text-xs text-[#1A242D] dark:text-[#F1F5F9] mt-1 truncate">
+                          {srv.providerName}
+                        </h4>
+                        <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                          Consultation: <strong className="text-[#0B3B60] dark:text-[#38BDF8]">SLE {srv.calloutFeeSLE}</strong> · {srv.locationHub}
+                        </div>
+                      </div>
+
+                      <button
+                        onClick={() => setSelectedServiceToBook(srv)}
+                        className="px-2.5 py-1.5 bg-[#0B3B60] hover:bg-[#002541] dark:bg-[#00875A] dark:hover:bg-[#00704A] text-white rounded text-xs font-bold shrink-0 transition-colors cursor-pointer"
+                      >
+                        Book
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </section>
+              )}
             </div>
             )
           ) : (
             /* Filtered Catalog Grid */
-            <div className="mx-auto w-full max-w-[1280px] px-4 py-5 sm:px-6 sm:py-8">
+            <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 py-3">
               {/* Stores matching the search, shown without needing a listed product */}
               {!selectedStoreFilter && searchQuery.trim() && matchingStores.length > 0 && (
                 <div className="mb-4">
@@ -1556,35 +2130,27 @@ export default function App() {
                 </div>
               )}
 
-              <div className="mb-5 flex items-end justify-between gap-4">
-                <div className="min-w-0">
-                  <h2 className="text-xl font-semibold tracking-tight text-[#12202C] dark:text-[#F1F5F9] sm:text-2xl">
-                    {searchQuery.trim()
-                      ? `Results for “${searchQuery.trim()}”`
-                      : selectedStoreFilter
-                        ? 'In this store'
-                        : selectedCategory === 'All'
-                          ? 'All products'
-                          : selectedCategory}
-                  </h2>
-                  <p className="mt-0.5 text-sm text-[#5B6B78] dark:text-slate-400">
-                    {filteredProducts.length} item{filteredProducts.length === 1 ? '' : 's'}
-                  </p>
+              {/* Filter feedback row */}
+              <div className="flex items-center justify-between mb-3 text-xs text-[#5A6872] dark:text-slate-400">
+                <div>
+                  Showing <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{filteredProducts.length}</strong>{' '}
+                  item{filteredProducts.length === 1 ? '' : 's'}
+                  {selectedStoreFilter ? (
+                    <> at <span className="font-semibold text-[#1A242D] dark:text-slate-200">{selectedStoreFilter.name}</span></>
+                  ) : (
+                    <> in <span className="font-semibold text-[#1A242D] dark:text-slate-200">{selectedCategory}</span></>
+                  )}
+                  {searchQuery.trim() && matchingStores.length > 0 && (
+                    <> · <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{matchingStores.length}</strong> store{matchingStores.length === 1 ? '' : 's'}</>
+                  )}
                 </div>
-                {/* A storefront has its own sort control in its filter bar. */}
-                {!selectedStoreFilter && filteredProducts.length > 1 && (
-                  <select
-                    value={sortBy}
-                    onChange={(event) => setSortBy(event.target.value as typeof sortBy)}
-                    aria-label="Sort products"
-                    className="h-10 shrink-0 rounded-full border border-[#C9D3DB] bg-transparent px-3 text-sm font-medium text-[#12202C] dark:border-slate-600 dark:bg-[#0F1B26] dark:text-slate-100 cursor-pointer"
+                {selectedCategory !== 'All' && (
+                  <button
+                    onClick={() => setSelectedCategory('All')}
+                    className="text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer"
                   >
-                    {(selectedCategory !== 'All' || searchQuery.trim()) && <option value="featured">Featured</option>}
-                    <option value="sold">Best selling</option>
-                    <option value="price-asc">Lowest price</option>
-                    <option value="price-desc">Highest price</option>
-                    <option value="rating">Top rated</option>
-                  </select>
+                    Clear Filter
+                  </button>
                 )}
               </div>
 
@@ -1624,10 +2190,17 @@ export default function App() {
               ) : (
                 <div
                   id="catalog-results"
-                  className="grid scroll-mt-32 grid-cols-2 gap-x-4 gap-y-7 sm:grid-cols-3 sm:gap-x-5 lg:grid-cols-5"
+                  className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2.5 sm:gap-4 scroll-mt-24"
                 >
-                  {filteredProducts.map((product, index) => (
-                    <React.Fragment key={product.id}>{renderCard(product, index < 4)}</React.Fragment>
+                  {filteredProducts.map((product) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      onSelect={(p) => setSelectedProduct(p)}
+                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                      isWishlisted={isWishlisted(product)}
+                      onToggleWishlist={handleToggleWishlist}
+                    />
                   ))}
                 </div>
               )}
@@ -1641,7 +2214,7 @@ export default function App() {
       {/* Floating Mobile Cart (Positioned above MobileBottomBar on mobile) */}
       {cartItems.length > 0 && (
         <div 
-          className="md:hidden fixed bottom-[calc(4rem+env(safe-area-inset-bottom,0px))] left-0 right-0 z-30 bg-[#002541]/95 dark:bg-[#091118]/95 backdrop-blur-md text-white px-3 sm:px-4 py-2 shadow-[0_-2px_10px_rgba(0,0,0,0.2)] flex items-center justify-between border-t border-[#144b77] transition-all"
+          className="md:hidden fixed bottom-14 left-0 right-0 z-30 bg-[#002541]/95 dark:bg-[#091118]/95 backdrop-blur-md text-white px-3 sm:px-4 py-2 shadow-[0_-2px_10px_rgba(0,0,0,0.2)] flex items-center justify-between border-t border-[#144b77] transition-all"
         >
           <div>
             <div className="text-[10px] text-[#7fa6d0] font-semibold uppercase tracking-wide">
@@ -1673,8 +2246,8 @@ export default function App() {
       <Footer
         onOpenLocationPicker={() => setIsLocationPickerOpen(true)}
         onOpenMerchantHub={handleOpenMerchantHub}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
+        canSellIntent={intent === 'seller'}
+        isAuthenticated={Boolean(activeUser)}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
         onOpenRiderQueue={() => setIsRiderQueueOpen(true)}
         onOpenLegal={(docId) => {
@@ -1689,7 +2262,8 @@ export default function App() {
       <MobileBottomBar
         activeView={activeView}
         onSelectView={setActiveView}
-        onSelectCategory={handleBrowseCategory}
+        selectedCategory={selectedCategory}
+        onSelectCategory={setSelectedCategory}
         cartCount={totalCartCount}
         onOpenCart={() => setIsCartOpen(true)}
         currentUser={activeUser}
@@ -1769,6 +2343,10 @@ export default function App() {
         }}
         onMarkAllRead={notifications.markAllRead}
         onRead={notifications.markRead}
+        onOpenSale={() => {
+          setIsNotificationInboxOpen(false);
+          openInbox();
+        }}
       />
 
       {/* Merchant application inbox: receipts and review decisions. */}
@@ -1787,7 +2365,8 @@ export default function App() {
             setIsInboxOpen(false);
             handleOpenMerchantHub('applications');
           }}
-          onOpenOrder={() => {
+          onUpdateSale={handleUpdateSale}
+          onOpenOrder={!userStore ? undefined : () => {
             markInboxRead();
             setIsInboxOpen(false);
             // A sale notification belongs to the seller workspace even when the owner was
@@ -1904,8 +2483,7 @@ export default function App() {
 
       {/* Functional & Responsive Q&A Chatbot */}
       <ChatbotWidget
-        onOpenMerchantHub={handleOpenMerchantHub}
-        raised={cartItems.length > 0}
+        onOpenMerchantHub={intent === 'seller' ? handleOpenMerchantHub : handleSellerOnlyHint}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
         onOpenLocationPicker={() => setIsLocationPickerOpen(true)}
         onSelectCategory={(cat) => {
@@ -1933,6 +2511,14 @@ export default function App() {
           onOpenDisputes={handleOpenDisputesFromCMS}
         />
       </MountWhenOpened>
+
+      {/* First-visit experience chooser (also the gate for seller-only tools). */}
+      <IntentChooser
+        isOpen={isIntentChooserOpen}
+        intent={intent}
+        onChoose={handleChooseIntent}
+        onSkip={handleSkipIntent}
+      />
 
       {/* Buyer dispute queue */}
       <MountWhenOpened open={isDisputesOpen && isAdmin}>
@@ -1967,6 +2553,14 @@ export default function App() {
             }
             dismissMilestone();
           }}
+          onOpenSale={
+            isSaleNotification(milestoneNotice)
+              ? () => {
+                  dismissMilestone();
+                  openInbox();
+                }
+              : undefined
+          }
           onDismiss={dismissMilestone}
         />
       )}
@@ -1975,7 +2569,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-[calc(8.5rem+env(safe-area-inset-bottom,0px))] md:bottom-22 right-4 sm:right-6 z-50 bg-[#002541] text-white px-4 py-2.5 rounded shadow-xl border border-[#144b77] flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200 max-w-[calc(100vw-2rem)]"
+          className="fixed bottom-20 sm:bottom-22 right-4 sm:right-6 z-50 bg-[#002541] text-white px-4 py-2.5 rounded shadow-xl border border-[#144b77] flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200 max-w-[calc(100vw-2rem)]"
         >
           <CheckCircle2 className="w-4 h-4 text-[#8df7c1] shrink-0" />
           <span className="font-semibold">{toastMessage}</span>

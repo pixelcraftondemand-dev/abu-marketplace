@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell, ChevronRight, Loader2, MailOpen } from 'lucide-react';
 import type { AppNotification } from '../services/api';
 import { formatNotificationTime } from '../lib/notifications';
+import { isSaleNotification } from '../lib/orderMilestones';
 import { NotificationIcon } from './NotificationIcon';
 
 export interface NotificationBellProps {
@@ -11,6 +12,8 @@ export interface NotificationBellProps {
   onOpenAll: () => void;
   onMarkAllRead: () => Promise<void>;
   onRead: (id: string) => Promise<void>;
+  /** Opens the inbox where a seller packs and tracks what they sold. */
+  onOpenSale?: () => void;
 }
 
 /**
@@ -24,6 +27,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   onOpenAll,
   onMarkAllRead,
   onRead,
+  onOpenSale,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
@@ -129,7 +133,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 <Bell className="mx-auto h-7 w-7 text-slate-300 dark:text-slate-500" aria-hidden="true" />
                 <p className="mt-2 text-xs font-bold text-slate-800 dark:text-white">No notifications yet</p>
                 <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                  Order updates and payment receipts will appear here.
+                  Your sales and order updates will appear here.
                 </p>
               </div>
             ) : (
@@ -142,6 +146,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                         type="button"
                         onClick={() => {
                           if (unread) void onRead(notification.id).catch(() => undefined);
+                          if (onOpenSale && isSaleNotification(notification)) {
+                            close();
+                            onOpenSale();
+                          }
                         }}
                         className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/5 ${
                           unread ? 'bg-[#f1fbf7] dark:bg-[#06301f]' : ''

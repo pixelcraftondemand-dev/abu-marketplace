@@ -1,6 +1,7 @@
 import React from 'react';
 import { CheckCircle2, ClipboardList, Inbox, MailOpen, Package, ShoppingBag, X, XCircle } from 'lucide-react';
 import type { InboxMessage } from '../lib/inbox';
+import { SaleTracking, type UpdateSale } from './SaleTracking';
 
 interface ApplicationInboxProps {
   isOpen: boolean;
@@ -11,6 +12,8 @@ interface ApplicationInboxProps {
   onOpenApplications: () => void;
   /** Opens the merchant dashboard so the store owner can process the sale. */
   onOpenOrder?: (orderId: string) => void;
+  /** Moves a sale's tracking forward without leaving the inbox. */
+  onUpdateSale: UpdateSale;
 }
 
 const formatMessageDate = (value: string): string => {
@@ -35,6 +38,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
   onMarkAllRead,
   onOpenApplications,
   onOpenOrder,
+  onUpdateSale,
 }) => {
   if (!isOpen) return null;
 
@@ -90,7 +94,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
               <Inbox className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
               <p className="mt-2 text-xs font-bold text-slate-800 dark:text-white">No messages yet</p>
               <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                Updates about your applications and new orders will appear here.
+                When someone buys from you, the order appears here. So do updates about your applications.
               </p>
             </div>
           ) : (
@@ -145,6 +149,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                         <p className="mt-1 text-[11px] leading-relaxed text-slate-700 dark:text-slate-300">
                           {message.body}
                         </p>
+                        {message.sale && <SaleTracking sale={message.sale} onUpdate={onUpdateSale} />}
                         {isOrder && message.orderId && onOpenOrder && (
                           <button
                             type="button"
@@ -152,7 +157,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                             className="mt-2 inline-flex h-7 items-center gap-1 rounded border border-[#0B3B60] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
                           >
                             <Package className="h-3 w-3" aria-hidden="true" />
-                            Process order
+                            Open in my store
                           </button>
                         )}
                       </div>

@@ -12,6 +12,8 @@ interface OrderMilestoneToastProps {
   /** The matching order, when the buyer's list has it, so the popup can open the tracker. */
   order?: Order | null;
   onTrack: () => void;
+  /** Set when the notice is about something this person sold. */
+  onOpenSale?: () => void;
   onDismiss: () => void;
 }
 
@@ -23,6 +25,7 @@ export const OrderMilestoneToast: React.FC<OrderMilestoneToastProps> = ({
   notification,
   order,
   onTrack,
+  onOpenSale,
   onDismiss,
 }) => {
   useEffect(() => {
@@ -57,6 +60,15 @@ export const OrderMilestoneToast: React.FC<OrderMilestoneToastProps> = ({
               className="mt-2 inline-flex h-7 items-center rounded-full bg-[#8df7c1] px-3 text-[11px] font-bold text-[#002541] hover:bg-[#a6fbd3]"
             >
               Track order
+            </button>
+          )}
+          {onOpenSale && (
+            <button
+              type="button"
+              onClick={onOpenSale}
+              className="mt-2 inline-flex h-7 items-center rounded-full bg-[#8df7c1] px-3 text-[11px] font-bold text-[#002541] hover:bg-[#a6fbd3]"
+            >
+              Open inbox
             </button>
           )}
         </div>

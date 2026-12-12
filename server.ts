@@ -9,6 +9,8 @@ import { fileURLToPath } from 'url';
 import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, ServiceBooking, LocationNode, Order } from './src/types.js';
+import { afterReply } from './server/background.js';
+import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
 import { productMatchesQuery, productSearchScore } from './src/lib/search.js';
 import { categorizeProduct } from './src/lib/autoCategory.js';
 
@@ -92,7 +94,6 @@ import {
   listOrdersForOperations,
   listRiderRuns,
   markRiderPickedUp,
-  storeContacts,
   type FulfillmentStatus,
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
@@ -408,6 +409,9 @@ async function secureOrderWithDealGuard(record: PaymentRecord) {
     actor_role: 'system',
     metadata: { status: 'held', provider: 'anbarr_pay', amount_minor: record.amountMinor },
   });
+  await notifySellersOfStoredOrder('paid', record.orderId).catch((err) =>
+    console.error('[dealguard] could not tell the seller:', err?.message || err),
+  );
   if (!order.buyer_id) return;
   const amount = new Intl.NumberFormat('en-US').format(record.amountMinor / 100);
   await createNotification(
@@ -1127,49 +1131,52 @@ async function notifyBuyerOfOrderStatus(
 }
 
 /**
- * Emails each store that sold something in a new order, with only that store's own lines
- * and its own total.
+ * Tells everyone who sold something on a new order: first a message in their inbox, then
+ * an email with only their own lines and total. It does not matter whether they run a
+ * store or listed a single product.
  *
- * Like the buyer receipt this runs after the response: a missing mailbox, an unconfigured
- * mail provider or an outage can only lose the notice, never the sale.
+ * The order is already saved when this runs, so a failure here can lose a notice but
+ * never the sale.
  */
-async function notifyMerchantsOfNewOrder(order: Order): Promise<void> {
-  const linesByStore = new Map<string, Order['items']>();
-  for (const line of order.items) {
-    const storeId = line.product.storeId;
-    if (!storeId) continue;
-    const lines = linesByStore.get(storeId);
-    if (lines) lines.push(line);
-    else linesByStore.set(storeId, [line]);
-  }
-  if (linesByStore.size === 0) return;
-
-  const contacts = await storeContacts();
-  await Promise.all(
-    [...linesByStore.entries()].map(async ([storeId, lines]) => {
-      const contact = contacts.get(storeId);
-      if (!contact) return;
-      const totalSLE = lines.reduce(
-        (sum, line) => sum + line.product.priceSLE * line.quantity,
-        0,
-      );
-      await sendMerchantNewOrder({
-        to: contact.email,
-        ownerName: contact.ownerName,
-        storeName: contact.storeName,
-        trackingNumber: order.trackingNumber,
-        recipientName: order.recipientName,
-        phone: order.phone,
-        destinationName: order.destination?.name || 'Sierra Leone',
-        items: lines.map((line) => ({
-          title: line.product.title,
-          quantity: line.quantity,
-          unitPriceSLE: line.product.priceSLE,
-        })),
-        totalSLE: Math.round(totalSLE * 100) / 100,
-        paymentMethod: order.paymentMethod,
-      });
-    }),
+async function tellSellersAboutNewOrder(order: Order): Promise<void> {
+  const destinationName = order.destination?.name || 'Sierra Leone';
+  const sales = await notifySellers(
+    'sold',
+    {
+      id: order.id,
+      trackingNumber: order.trackingNumber,
+      recipientName: order.recipientName,
+      destinationName,
+      awaitingPayment: MOBILE_MONEY_METHODS.includes(order.paymentMethod),
+    },
+    order.items.map((line) => ({
+      sellerId: sellerIdForProduct(line.product),
+      title: line.product.title,
+      quantity: line.quantity,
+      unitPriceSLE: line.product.priceSLE,
+    })),
+  );
+  afterReply(
+    Promise.all(
+      sales
+        .filter(({ seller }) => seller.email)
+        .map(({ seller, lines }) =>
+          sendMerchantNewOrder({
+            to: seller.email,
+            ownerName: seller.ownerName,
+            storeName: seller.name,
+            trackingNumber: order.trackingNumber,
+            recipientName: order.recipientName,
+            phone: order.phone,
+            destinationName: [order.streetAddress, order.landmark, destinationName].filter(Boolean).join(', '),
+            items: lines.map(({ title, quantity, unitPriceSLE }) => ({ title, quantity, unitPriceSLE })),
+            totalSLE:
+              Math.round(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0) * 100) / 100,
+            paymentMethod: order.paymentMethod,
+          }),
+        ),
+    ),
+    'seller order emails',
   );
 }
 
@@ -1225,7 +1232,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
             lines.map((line) => ({
               orderId: order.id,
               productId: line.product.id,
-              storeId: line.product.storeId || null,
+              storeId: sellerIdForProduct(line.product),
               title: line.product.title,
               quantity: line.quantity,
               unitPriceSLE: line.product.priceSLE,
@@ -1288,6 +1295,18 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
       }
     }
 
+    // The inbox messages are written before the reply: the buyer and the seller must find
+    // them there, and the storefront re-reads the inbox as soon as the order lands.
+    if (!result.duplicate) {
+      const told = await Promise.allSettled([
+        notifyBuyerOfMilestone(result.order.id, 'placed', { buyerId: buyer.id }),
+        tellSellersAboutNewOrder(result.order),
+      ]);
+      for (const outcome of told) {
+        if (outcome.status === 'rejected') console.error('[orders] inbox message failed:', outcome.reason);
+      }
+    }
+
     res.status(result.duplicate ? 200 : 201).json({
       success: true,
       data: payment && 'status' in payment ? { ...result.order, paymentStatus: payment.status } : result.order,
@@ -1299,15 +1318,9 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     // already committed, so a missing Resend key, provider outage or bad address can
     // only lose the email, never the sale or the confirmation screen.
     if (!result.duplicate) {
-      // The inbox copy is what the buyer sees first, and what the storefront pops up when
-      // the parcel reaches its next milestone.
-      void notifyBuyerOfMilestone(result.order.id, 'placed', { buyerId: buyer.id });
-      void notifyMerchantsOfNewOrder(result.order).catch((err) => {
-        console.error('[mail] merchant order notices could not be sent:', err?.message || err);
-      });
       const receiptTo = String(body.email || buyer.email || '').trim().toLowerCase();
       if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(receiptTo) && receiptTo.length <= 254) {
-        void sendOrderConfirmation({
+        afterReply(sendOrderConfirmation({
           to: receiptTo,
           recipientName: result.order.recipientName,
           trackingNumber: result.order.trackingNumber,
@@ -1316,9 +1329,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           paymentMethod: result.order.paymentMethod,
           destinationName: result.order.destination?.name || 'Sierra Leone',
           itemCount: result.order.items.reduce((sum, line) => sum + line.quantity, 0),
-        }).catch((err) => {
-          console.error('[mail] order confirmation could not be sent:', err?.message || err);
-        });
+        }), 'order receipt email');
       }
     }
   } catch (err) {
@@ -1911,7 +1922,10 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
     actor_role: actorRole,
   });
   
-  void notifyBuyerOfMilestone(orderId, 'delivered', { buyerId: order.buyer_id });
+  await Promise.allSettled([
+    notifyBuyerOfMilestone(orderId, 'delivered', { buyerId: order.buyer_id }),
+    notifySellersOfStoredOrder('delivered', orderId),
+  ]);
 
   // Idempotent release: check if already released
   if (order.escrow_hold_id && order.escrow_status !== 'released') {
@@ -2268,7 +2282,7 @@ app.get('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Re
     const order = await loadOrderForBuyer(req.params.orderId, buyer.id);
     if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
     const { record, changed } = await refreshPayment(order.id, { store: paymentStore, gateway: anbarrGateway });
-    if (changed && record?.status === 'paid') void secureOrderWithDealGuard(record);
+    if (changed && record?.status === 'paid') afterReply(secureOrderWithDealGuard(record), 'holding a payment');
     res.json({ success: true, data: { paymentMethod: order.paymentMethod, payment: paymentView(record) } });
   } catch (error) {
     paymentErrorResponse(res, error);
@@ -2412,7 +2426,10 @@ app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Re
     }
     const local = orders.find((o) => o.id === orderId);
     if (local) local.orderStatus = 'cancelled';
-    void notifyBuyerOfMilestone(orderId, 'cancelled', { buyerId: buyer.id });
+    await Promise.allSettled([
+      notifyBuyerOfMilestone(orderId, 'cancelled', { buyerId: buyer.id }),
+      notifySellersOfStoredOrder('cancelled', orderId),
+    ]);
     res.json({
       success: true,
       message: refunded
@@ -2796,14 +2813,27 @@ async function requireLiveStore(
   return { actor, store };
 }
 
-/** Merchant: recent orders for the header inbox, so a new sale is visible while browsing. */
+/** Anyone with a live store or a live single listing: the ids their sales are filed under. */
+async function requireSeller(req: Request, res: Response) {
+  const actor = await currentActor(req);
+  if (!actor) {
+    res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to see your sales' }));
+    return null;
+  }
+  return { actor, sellerIds: await sellerIdsForOwner(actor.id) };
+}
+
+/** Seller: recent orders for the header inbox, so a new sale is visible while browsing. */
 app.get('/api/merchant/order-inbox', async (req: Request, res: Response) => {
   try {
-    const live = await requireLiveStore(req, res);
-    if (!live) return;
-    const storeId = live.store!.created_store_id || `store-${live.store!.id.slice(0, 8)}`;
-    const orders = await merchantOrderInbox(storeId);
-    res.json({ success: true, count: orders.length, data: orders });
+    const seller = await requireSeller(req, res);
+    if (!seller) return;
+    const orders = seller.sellerIds.length ? await merchantOrderInbox(seller.sellerIds) : [];
+    const data = orders.map((order) => ({
+      ...order,
+      destinationName: LOCATIONS.find((place) => place.id === order.destinationId)?.name || order.destinationId,
+    }));
+    res.json({ success: true, count: data.length, data });
   } catch (err) {
     console.error('[merchant] order inbox failed:', err);
     res.status(503).json({ success: false, error: 'Could not load your orders just now. Please try again.' });
@@ -2925,33 +2955,33 @@ app.delete('/api/merchant/products/:id', async (req: Request, res: Response) => 
 app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
   try {
-    const live = await requireLiveStore(req, res);
+    const live = await requireSeller(req, res);
     if (!live) return;
-    const storeId = live.store!.created_store_id || `store-${live.store!.id.slice(0, 8)}`;
     const status = String(req.body?.status || '') as FulfillmentStatus;
     const riderName = sanitizeText(req.body?.riderName, 120);
     const riderPhone = sanitizePhone(req.body?.riderPhone);
     const result = await updateOrderFulfillment(
-      storeId,
+      live.sellerIds,
       req.params.orderId,
       status,
       riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
       { id: live.actor.id, role: live.actor.role },
     );
-    if (status === 'dispatched' || status === 'delivered') {
-      void notifyBuyerOfOrderStatus(
-        req.params.orderId,
-        status,
-        riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
-      ).catch((err) => {
-        console.error('[mail] buyer status notice could not be sent:', err?.message || err);
-      });
+    if (result.changed && (status === 'dispatched' || status === 'delivered')) {
+      afterReply(
+        notifyBuyerOfOrderStatus(
+          req.params.orderId,
+          status,
+          riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
+        ),
+        'buyer status email',
+      );
     }
     if (result.changed && (status === 'packed' || status === 'dispatched' || status === 'delivered')) {
-      void notifyBuyerOfMilestone(
+      await notifyBuyerOfMilestone(
         req.params.orderId,
         status === 'packed' ? 'packed' : status === 'delivered' ? 'delivered' : 'dispatched',
-      );
+      ).catch(() => null);
     }
     res.json({
       success: true,
@@ -2979,11 +3009,10 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
 app.post('/api/merchant/orders/:orderId/delivery-issue', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
   try {
-    const live = await requireLiveStore(req, res);
+    const live = await requireSeller(req, res);
     if (!live) return;
-    const storeId = live.store!.created_store_id || `store-${live.store!.id.slice(0, 8)}`;
     const result = await reportDeliveryIssue(
-      storeId,
+      live.sellerIds,
       req.params.orderId,
       String(req.body?.reason || ''),
       { id: live.actor.id, role: live.actor.role },
@@ -3016,7 +3045,10 @@ app.post('/api/orders/:orderId/confirm-delivery', async (req: Request, res: Resp
       by: 'customer',
       buyerId: actor.id,
     });
-    void notifyBuyerOfMilestone(req.params.orderId, 'delivered', { buyerId: actor.id });
+    await Promise.allSettled([
+      notifyBuyerOfMilestone(req.params.orderId, 'delivered', { buyerId: actor.id }),
+      notifySellersOfStoredOrder('delivered', req.params.orderId),
+    ]);
     // The buyer has the goods: DealGuard pays the seller.
     const escrow = await releaseDealGuard(req.params.orderId, { id: actor.id, role: 'buyer' });
     res.json({ success: true, message: 'Delivery confirmed. Thank you!', data: { ...result, escrow } });
@@ -3092,10 +3124,8 @@ app.post('/api/rider/orders/:orderId/pickup', async (req: Request, res: Response
   try {
     const result = await markRiderPickedUp(req.params.orderId, riderPhone);
     if (result.changed) {
-      void notifyBuyerOfMilestone(req.params.orderId, 'dispatched');
-      void notifyBuyerOfOrderStatus(req.params.orderId, 'dispatched').catch((err) => {
-        console.error('[mail] buyer dispatch notice could not be sent:', err?.message || err);
-      });
+      await notifyBuyerOfMilestone(req.params.orderId, 'dispatched').catch(() => null);
+      afterReply(notifyBuyerOfOrderStatus(req.params.orderId, 'dispatched'), 'buyer dispatch email');
     }
     res.json({
       success: true,
@@ -3135,10 +3165,11 @@ app.post('/api/rider/orders/:orderId/confirm', async (req: Request, res: Respons
   }
   try {
     const result = await confirmOrderDelivery(req.params.orderId, { by: 'rider', riderPhone });
-    void notifyBuyerOfMilestone(req.params.orderId, 'delivered');
-    void notifyBuyerOfOrderStatus(req.params.orderId, 'delivered').catch((err) => {
-      console.error('[mail] buyer delivery notice could not be sent:', err?.message || err);
-    });
+    await Promise.allSettled([
+      notifyBuyerOfMilestone(req.params.orderId, 'delivered'),
+      notifySellersOfStoredOrder('delivered', req.params.orderId),
+    ]);
+    afterReply(notifyBuyerOfOrderStatus(req.params.orderId, 'delivered'), 'buyer delivery email');
     res.json({ success: true, message: 'Handover confirmed.', data: result });
   } catch (err) {
     res.status(400).json({

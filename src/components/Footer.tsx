@@ -1,106 +1,338 @@
 import React from 'react';
+import {
+  ShieldCheck,
+  Truck,
+  Phone,
+  MapPin,
+  Store,
+  RotateCcw,
+  Sliders,
+  Clock,
+  MessageCircle,
+  ArrowUpRight,
+} from 'lucide-react';
+import { InstallApp } from './InstallApp';
 import { AbuLogo } from './AbuLogo';
-import { ThemeToggle } from './ThemeToggle';
 import { SITE_CONTACT } from '../lib/contact';
-import type { ThemeMode } from '../lib/theme';
 
 interface FooterProps {
   onOpenLocationPicker: () => void;
   onOpenMerchantHub: (tab?: 'store' | 'single_product' | 'service') => void;
+  isAuthenticated?: boolean;
+  /** Selling tools are only offered in the Selling experience. */
+  canSellIntent?: boolean;
   onOpenOrderTracking: () => void;
   /** The courier's own queue of assigned deliveries. */
   onOpenRiderQueue?: () => void;
   onOpenLegal?: (docId?: string) => void;
   onOpenCMS?: () => void;
   onOpenStoreApprovals?: () => void;
-  theme: ThemeMode;
-  onToggleTheme: () => void;
 }
-
-const link = 'inline-flex min-h-10 items-center text-left text-[#b9d2ea] underline-offset-4 hover:text-white hover:underline cursor-pointer';
-
-const Column: React.FC<{ title: string; items: Array<[string, (() => void) | undefined]> }> = ({ title, items }) => (
-  <div>
-    <h2 className="mb-1.5 text-sm font-semibold text-white">{title}</h2>
-    <ul>
-      {items.map(([label, onClick]) =>
-        onClick ? (
-          <li key={label}>
-            <button type="button" onClick={onClick} className={link}>
-              {label}
-            </button>
-          </li>
-        ) : null,
-      )}
-    </ul>
-  </div>
-);
 
 export const Footer: React.FC<FooterProps> = ({
   onOpenLocationPicker,
   onOpenMerchantHub,
+  isAuthenticated = false,
+  canSellIntent = false,
   onOpenOrderTracking,
   onOpenRiderQueue,
   onOpenLegal,
   onOpenCMS,
   onOpenStoreApprovals,
-  theme,
-  onToggleTheme,
-}) => (
-  <footer className="mt-auto w-full bg-[#002541] text-sm text-white">
-    <div className="mx-auto grid max-w-[1280px] grid-cols-2 gap-x-6 gap-y-9 px-4 py-10 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr_1.3fr] md:py-14">
-      <div className="col-span-2 md:col-span-1">
-        <div className="flex items-center gap-2.5">
-          <AbuLogo size={36} />
-          <span className="text-lg font-semibold tracking-tight">ABU Marketplace</span>
+}) => {
+  return (
+    <footer className="relative bg-[#002541] text-white pt-8 pb-8 border-t border-[#144b77] mt-12 w-full max-w-full overflow-hidden">
+      {/* A single warm-to-cool hairline marks where the storefront ends and the
+          institutional footer begins. */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/70 to-transparent"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -top-24 right-0 h-64 w-64 rounded-full bg-[#8df7c1]/10 blur-3xl"
+      />
+      {/* 4 Trust Pillars */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pb-6 border-b border-[#144b77]">
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 text-xs">
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
+            <Truck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-bold text-white text-xs">Provincial Delivery</h4>
+              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+                Daily dispatch across Sierra Leone provinces.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
+            <ShieldCheck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-bold text-white text-xs">Verified Merchants</h4>
+              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+                Tested products inspected before delivery.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
+            <div className="font-extrabold text-[10px] bg-[#144b77] text-[#8df7c1] px-1.5 py-0.5 rounded shrink-0 border border-[#8df7c1]/30">
+              SLE
+            </div>
+            <div>
+              <h4 className="font-bold text-white text-xs">Pay on Delivery</h4>
+              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+                Inspect goods before paying cash. No mobile money initially.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
+            <RotateCcw className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
+            <div>
+              <h4 className="font-bold text-white text-xs">Buyer Protection</h4>
+              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+                Inspection guarantee on arrival.
+              </p>
+            </div>
+          </div>
         </div>
-        <p className="mt-3 max-w-[34ch] leading-relaxed text-[#b9d2ea]">
-          Stores, traders and artisans from every province of Sierra Leone.
-        </p>
       </div>
 
-      <Column
-        title="Buying"
-        items={[
-          ['Track an order', onOpenOrderTracking],
-          ['Delivery location', onOpenLocationPicker],
-          ['Buyer protection', () => onOpenLegal?.('privacy-policy')],
-        ]}
-      />
-      <Column
-        title="Working with ABU"
-        items={[
-          ['Sell on ABU', () => onOpenMerchantHub('store')],
-          ['Rider dashboard', onOpenRiderQueue],
-          ['Seller agreement', () => onOpenLegal?.('merchant-terms')],
-          ['Store & catalog CMS', onOpenCMS],
-          ['Store approvals', onOpenStoreApprovals],
-        ]}
-      />
+      {/* Main Footer Links & Information - Clean Balanced 3-Column Layout */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-8">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-[#d0e4ff]">
+          {/* Column 1: Brand & Mission (5 cols) */}
+          <div className="md:col-span-5 space-y-3">
+            <div className="flex items-center gap-2.5">
+              <AbuLogo size={36} />
+              <div>
+                <span className="font-extrabold text-lg text-white tracking-tight block leading-tight">
+                  ABU Marketplace
+                </span>
+                <span className="text-[10px] font-semibold text-[#8df7c1] uppercase tracking-wider">
+                  Sierra Leone
+                </span>
+              </div>
+            </div>
+            <p className="text-xs text-[#7fa6d0] leading-relaxed max-w-md">
+              The premier digital commerce & artisan trade platform for Sierra Leone. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers across every province.
+            </p>
+            <div className="inline-flex items-center gap-2 pt-1">
+              <span className="text-[11px] text-[#7fa6d0]">Default Currency:</span>
+              <span className="bg-[#082d49] px-2 py-0.5 rounded text-white font-bold border border-[#144b77] text-[11px]">
+                SLE · Sierra Leone Leones
+              </span>
+            </div>
+          </div>
 
-      <address className="col-span-2 not-italic md:col-span-1">
-        <h2 className="mb-1.5 text-sm font-semibold text-white">Help</h2>
-        <a href={`tel:${SITE_CONTACT.phoneE164}`} className={`${link} text-base font-semibold !text-white`}>
-          {SITE_CONTACT.phoneDisplay}
-        </a>
-        <p className="text-[#b9d2ea]">{SITE_CONTACT.hours}</p>
-        <a href={`https://wa.me/${SITE_CONTACT.whatsappNumber}`} target="_blank" rel="noopener noreferrer" className={link}>
-          Chat on WhatsApp
-        </a>
-        <br />
-        <a href={SITE_CONTACT.directionsUrl} target="_blank" rel="noopener noreferrer" className={link}>
-          {SITE_CONTACT.street}, {SITE_CONTACT.area}, {SITE_CONTACT.city}
-        </a>
-      </address>
-    </div>
+          {/* Column 2: Merchant & Buyer Services (3 cols) */}
+          <div className="md:col-span-3 space-y-3">
+            <h4 className="font-bold text-white uppercase text-[11px] tracking-wider border-b border-[#144b77] pb-1.5">
+              Services & Portals
+            </h4>
+            <ul className="space-y-2.5 pt-0.5">
+              {isAuthenticated && canSellIntent && (
+                <li>
+                  <button
+                    onClick={() => onOpenMerchantHub('store')}
+                    className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                  >
+                    <Store className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
+                    <span>Sell & Provide Services</span>
+                  </button>
+                </li>
+              )}
+              <li>
+                <button
+                  onClick={onOpenOrderTracking}
+                  className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                >
+                  <Truck className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
+                  <span>Track Order Shipment</span>
+                </button>
+              </li>
+              {onOpenRiderQueue && (
+                <li>
+                  <button
+                    onClick={onOpenRiderQueue}
+                    className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                  >
+                    <Truck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                    <span>Rider Dashboard</span>
+                  </button>
+                </li>
+              )}
+              <li>
+                <button
+                  onClick={onOpenLocationPicker}
+                  className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                >
+                  <MapPin className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                  <span>Change Delivery Destination</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={() => onOpenLegal && onOpenLegal('terms-of-service')}
+                  className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                  <span>Terms of Service & Agreement</span>
+                </button>
+              </li>
+              <li>
+                <button
+                  onClick={() => onOpenLegal && onOpenLegal('privacy-policy')}
+                  className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
+                  <span>Privacy & Buyer Protection</span>
+                </button>
+              </li>
+              {onOpenCMS && (
+                <li>
+                  <button
+                    onClick={onOpenCMS}
+                    className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors text-amber-300/90 hover:text-amber-200"
+                    title="Open Store & Catalog Management System"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                    <span>Store & Catalog CMS Portal</span>
+                  </button>
+                </li>
+              )}
+              <InstallApp />
+            </ul>
+          </div>
 
-    <div className="border-t border-white/15">
-      <div className="mx-auto flex max-w-[1280px] flex-wrap items-center gap-x-5 px-4 py-4 text-[#b9d2ea] sm:px-6">
-        <p className="w-full py-2 md:mr-auto md:w-auto">© 2026 ABU Marketplace SL Ltd.</p>
-        <button type="button" onClick={() => onOpenLegal?.('terms-of-service')} className={link}>Terms</button>
-        <button type="button" onClick={() => onOpenLegal?.('privacy-policy')} className={link}>Privacy</button>
-        <ThemeToggle theme={theme} onToggle={onToggleTheme} showLabel />
+          {/* Column 3: Freetown studio & support desk (4 cols) */}
+          <div className="md:col-span-4">
+            <div className="relative overflow-hidden rounded-2xl border border-[#144b77] bg-gradient-to-br from-[#082d49] via-[#06263e] to-[#002541] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/60 to-transparent"
+              />
+              <h4 className="mb-3 border-b border-[#144b77] pb-2 text-[11px] font-bold uppercase tracking-wider text-white">
+                Freetown Studio &amp; Support Desk
+              </h4>
+
+              <div className="space-y-3 text-[#7fa6d0]">
+                <a
+                  href={`tel:${SITE_CONTACT.phoneE164}`}
+                  className="group flex items-start gap-3 rounded-lg transition-colors hover:text-white"
+                >
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#8df7c1]/25 bg-[#8df7c1]/10 text-[#8df7c1] transition-colors group-hover:bg-[#8df7c1]/20">
+                    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
+                      Call or order by phone
+                    </span>
+                    <span className="block text-sm font-extrabold tracking-tight text-white group-hover:text-[#8df7c1]">
+                      {SITE_CONTACT.phoneDisplay}
+                    </span>
+                    <span className="mt-0.5 flex items-center gap-1 text-[10.5px]">
+                      <Clock className="h-3 w-3 shrink-0" aria-hidden="true" />
+                      {SITE_CONTACT.hours}
+                    </span>
+                  </span>
+                </a>
+
+                <a
+                  href={SITE_CONTACT.directionsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="group flex items-start gap-3 rounded-lg transition-colors hover:text-white"
+                >
+                  <span className="mt-0.5 grid h-8 w-8 shrink-0 place-items-center rounded-full border border-[#8df7c1]/25 bg-[#8df7c1]/10 text-[#8df7c1] transition-colors group-hover:bg-[#8df7c1]/20">
+                    <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
+                  </span>
+                  <span className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
+                      Visit the studio
+                    </span>
+                    <span className="block leading-snug text-white/95">
+                      {SITE_CONTACT.street}, {SITE_CONTACT.area}
+                      <br />
+                      {SITE_CONTACT.city}, {SITE_CONTACT.country}
+                    </span>
+                  </span>
+                  <ArrowUpRight
+                    className="ml-auto mt-1 h-3.5 w-3.5 shrink-0 text-[#7fa6d0] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#8df7c1]"
+                    aria-hidden="true"
+                  />
+                </a>
+
+                <a
+                  href={`https://wa.me/${SITE_CONTACT.whatsappNumber}`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-full border border-[#8df7c1]/35 bg-[#8df7c1]/10 text-[11px] font-bold text-[#d6f5e8] transition-colors hover:border-[#8df7c1]/60 hover:bg-[#8df7c1]/20 hover:text-white"
+                >
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Chat on WhatsApp
+                </a>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
-    </div>
-  </footer>
-);
+
+      {/* Copyright & Legal Bar */}
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 border-t border-[#144b77] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#7fa6d0]">
+        <div className="flex items-center gap-4 flex-wrap">
+          <span>© 2026 ABU Marketplace SL Ltd. All rights reserved.</span>
+          <span className="hidden sm:inline">•</span>
+          <button 
+            onClick={() => onOpenLegal && onOpenLegal('terms-of-service')}
+            className="hover:text-white hover:underline cursor-pointer"
+          >
+            Terms of Service
+          </button>
+          <span>•</span>
+          <button 
+            onClick={() => onOpenLegal && onOpenLegal('privacy-policy')}
+            className="hover:text-white hover:underline cursor-pointer"
+          >
+            Privacy Policy
+          </button>
+          <span>•</span>
+          <button 
+            onClick={() => onOpenLegal && onOpenLegal('merchant-terms')}
+            className="hover:text-white hover:underline cursor-pointer"
+          >
+            Merchant Seller Agreement
+          </button>
+          {onOpenCMS && (
+            <>
+              <span>•</span>
+              <button 
+                onClick={onOpenCMS}
+                className="hover:text-amber-300 text-slate-400 hover:underline cursor-pointer flex items-center gap-1"
+                title="Admin Content Management System"
+              >
+                <span>Admin CMS</span>
+              </button>
+            </>
+          )}
+          {onOpenStoreApprovals && (
+            <>
+              <span>•</span>
+              <button
+                onClick={onOpenStoreApprovals}
+                className="hover:text-amber-300 text-slate-400 hover:underline cursor-pointer flex items-center gap-1"
+                title="Review and approve merchant store applications"
+              >
+                <span>Store approvals</span>
+              </button>
+            </>
+          )}
+        </div>
+        <div className="text-[11px] text-right">
+          Registered under the Laws of Sierra Leone.
+        </div>
+      </div>
+    </footer>
+  );
+};

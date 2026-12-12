@@ -1,10 +1,19 @@
 import React from 'react';
-import { Building2, Home, ShoppingCart, User, Wrench, type LucideIcon } from 'lucide-react';
-import { Category, UserProfile, ViewMode } from '../types';
+import { 
+  ShoppingBag, 
+  LayoutGrid,
+  LandPlot, 
+  Wrench, 
+  Building2, 
+  ShoppingCart,
+  User
+} from 'lucide-react';
+import { Category, UserProfile, LocationNode, ViewMode } from '../types';
 
 interface MobileBottomBarProps {
   activeView: ViewMode;
   onSelectView: (view: ViewMode) => void;
+  selectedCategory: Category;
   onSelectCategory: (cat: Category) => void;
   cartCount: number;
   onOpenCart: () => void;
@@ -12,81 +21,194 @@ interface MobileBottomBarProps {
   onOpenWhatsAppAuth?: (mode?: 'signin' | 'signup') => void;
 }
 
-/** Five places, each with room for a thumb and a readable label. */
 export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   activeView,
   onSelectView,
+  selectedCategory,
   onSelectCategory,
   cartCount,
   onOpenCart,
   currentUser,
   onOpenWhatsAppAuth,
 }) => {
-  const go = (view: ViewMode) => {
-    onSelectView(view);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  };
-  const tabs: Array<{ label: string; name: string; icon: LucideIcon; active: boolean; onClick: () => void }> = [
-    {
-      label: 'Shop',
-      name: 'Shop Catalog',
-      icon: Home,
-      active: activeView === 'marketplace',
-      onClick: () => {
-        onSelectCategory('All');
-        go('marketplace');
-      },
-    },
-    { label: 'Stores', name: 'Stores and Showrooms', icon: Building2, active: activeView === 'stores', onClick: () => go('stores') },
-    { label: 'Artisans', name: 'Certified Artisans', icon: Wrench, active: activeView === 'services', onClick: () => go('services') },
-    { label: 'Cart', name: 'Shopping Cart', icon: ShoppingCart, active: false, onClick: onOpenCart },
-    {
-      label: currentUser ? currentUser.name.split(' ')[0] : 'Sign in',
-      name: currentUser ? 'User Profile' : 'Sign In',
-      icon: User,
-      active: false,
-      onClick: () => onOpenWhatsAppAuth?.(currentUser ? undefined : 'signin'),
-    },
-  ];
-
   return (
     <nav
       aria-label="Mobile Navigation"
-      className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E3E9EF] bg-white dark:border-[#1C2C3A] dark:bg-[#091118] md:hidden"
-      style={{ paddingBottom: 'env(safe-area-inset-bottom, 0px)' }}
+      className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#002541]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#0B3B60] shadow-[0_-4px_16px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-colors duration-200"
+      style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0.5rem))' }}
     >
-      <div className="mx-auto grid h-16 max-w-md grid-cols-5">
-        {tabs.map((tab) => {
-          const Icon = tab.icon;
-          return (
-            <button
-              key={tab.name}
-              type="button"
-              onClick={tab.onClick}
-              aria-label={tab.name}
-              aria-current={tab.active ? 'page' : undefined}
-              className={`flex min-w-0 flex-col items-center justify-center gap-1 px-1 cursor-pointer focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#00875A] ${
-                tab.active ? 'text-[#00704A] dark:text-[#8df7c1]' : 'text-[#5B6B78] dark:text-slate-400'
-              }`}
-            >
-              <span className="relative">
-                {tab.name === 'User Profile' && currentUser ? (
-                  <img src={currentUser.avatar} alt="" className="h-[22px] w-[22px] rounded-full object-cover" />
-                ) : (
-                  <Icon className="h-[22px] w-[22px]" strokeWidth={tab.active ? 2.2 : 1.8} aria-hidden="true" />
-                )}
-                {tab.label === 'Cart' && cartCount > 0 && (
-                  <span className="absolute -right-2.5 -top-1.5 flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-[#00875A] px-1 text-[11px] font-semibold tabular-nums text-white">
-                    {cartCount}
-                  </span>
-                )}
+      {/* Seven equal cells: at 320px each is ~44px wide, so icons sit at 18px and labels
+          truncate rather than wrapping the bar onto a second row. */}
+      <div className="grid grid-cols-7 h-14 items-center px-0.5 max-w-md mx-auto">
+        {/* 1. Shop / Marketplace */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('marketplace');
+            if (activeView === 'marketplace' && selectedCategory !== 'All') {
+              onSelectCategory('All');
+            }
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className={`flex flex-col items-center justify-center min-h-[44px] py-1 transition-all cursor-pointer relative ${
+            activeView === 'marketplace' && selectedCategory === 'All'
+              ? 'text-[#00875A] dark:text-[#8df7c1]'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          }`}
+          aria-current={activeView === 'marketplace' && selectedCategory === 'All' ? 'page' : undefined}
+          aria-label="Shop Catalog"
+        >
+          <div className="relative">
+            <ShoppingBag className="w-[18px] h-[18px]" strokeWidth={activeView === 'marketplace' && selectedCategory === 'All' ? 2.5 : 2} />
+            {activeView === 'marketplace' && selectedCategory === 'All' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
+            )}
+          </div>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Shop</span>
+        </button>
+
+        {/* 2. Categories */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('marketplace');
+            const catElem = document.getElementById('category-scroll-container');
+            if (catElem) {
+              catElem.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+            }
+          }}
+          className={`flex flex-col items-center justify-center min-h-[44px] py-1 transition-all cursor-pointer relative ${
+            activeView === 'marketplace' && selectedCategory !== 'All'
+              ? 'text-[#00875A] dark:text-[#8df7c1]'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          }`}
+          aria-current={activeView === 'marketplace' && selectedCategory !== 'All' ? 'page' : undefined}
+          aria-label="Browse Categories"
+        >
+          <div className="relative">
+            <LayoutGrid className="w-[18px] h-[18px]" strokeWidth={activeView === 'marketplace' && selectedCategory !== 'All' ? 2.5 : 2} />
+            {activeView === 'marketplace' && selectedCategory !== 'All' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
+            )}
+          </div>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Categories</span>
+        </button>
+
+        {/* 3. Property, Land & Vehicles */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('property');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className={`flex flex-col items-center justify-center min-h-[44px] py-1 transition-all cursor-pointer relative ${
+            activeView === 'property'
+              ? 'text-[#00875A] dark:text-[#8df7c1]'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          }`}
+          aria-current={activeView === 'property' ? 'page' : undefined}
+          aria-label="Property, land and vehicles"
+        >
+          <div className="relative">
+            <LandPlot className="w-[18px] h-[18px]" strokeWidth={activeView === 'property' ? 2.5 : 2} />
+            {activeView === 'property' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
+            )}
+          </div>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Property</span>
+        </button>
+
+        {/* 4. Blue-Collar Artisans */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('services');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className={`flex flex-col items-center justify-center min-h-[44px] py-1 transition-all cursor-pointer relative ${
+            activeView === 'services'
+              ? 'text-[#00875A] dark:text-[#8df7c1]'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          }`}
+          aria-current={activeView === 'services' ? 'page' : undefined}
+          aria-label="Certified Artisans"
+        >
+          <div className="relative">
+            <Wrench className="w-[18px] h-[18px]" strokeWidth={activeView === 'services' ? 2.5 : 2} />
+            {activeView === 'services' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
+            )}
+          </div>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Artisans</span>
+        </button>
+
+        {/* 5. Shopping Cart */}
+        <button
+          type="button"
+          onClick={onOpenCart}
+          className="flex flex-col items-center justify-center min-h-[44px] py-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer relative"
+          aria-label="Shopping Cart"
+        >
+          <div className="relative">
+            <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={2} />
+            {cartCount > 0 && (
+              <span className="absolute -top-1.5 -right-2.5 bg-[#00875A] text-white text-[9px] font-black h-4 min-w-4 px-1 rounded-full flex items-center justify-center shadow-xs">
+                {cartCount}
               </span>
-              <span className={`max-w-full truncate text-[11px] leading-none ${tab.active ? 'font-semibold' : 'font-medium'}`}>
-                {tab.label}
-              </span>
-            </button>
-          );
-        })}
+            )}
+          </div>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Cart</span>
+        </button>
+
+        {/* 6. Showroom Stores */}
+        <button
+          type="button"
+          onClick={() => {
+            onSelectView('stores');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          className={`flex flex-col items-center justify-center min-h-[44px] py-1 transition-all cursor-pointer relative ${
+            activeView === 'stores'
+              ? 'text-[#00875A] dark:text-[#8df7c1]'
+              : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
+          }`}
+          aria-current={activeView === 'stores' ? 'page' : undefined}
+          aria-label="Stores and Showrooms"
+        >
+          <div className="relative">
+            <Building2 className="w-[18px] h-[18px]" strokeWidth={activeView === 'stores' ? 2.5 : 2} />
+            {activeView === 'stores' && (
+              <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
+            )}
+          </div>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Stores</span>
+        </button>
+
+        {/* 7. Account / Sign In with Live User Avatar */}
+        <button
+          type="button"
+          onClick={() => onOpenWhatsAppAuth?.(currentUser ? undefined : 'signin')}
+          className="flex flex-col items-center justify-center min-h-[44px] py-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer relative"
+          aria-label={currentUser ? "User Profile" : "Sign In"}
+        >
+          {currentUser ? (
+            <div className="relative">
+              <img
+                src={currentUser.avatar}
+                alt={currentUser.name}
+                className="w-[18px] h-[18px] rounded-full object-cover border border-[#00875A]"
+              />
+              <span className="w-2 h-2 rounded-full bg-[#16A34A] absolute -bottom-0.5 -right-0.5 ring-1 ring-white dark:ring-[#002541]" />
+            </div>
+          ) : (
+            <div className="relative">
+              <User className="w-[18px] h-[18px]" strokeWidth={2} />
+            </div>
+          )}
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">
+            {currentUser ? currentUser.name.split(' ')[0] : 'Sign In'}
+          </span>
+        </button>
       </div>
     </nav>
   );

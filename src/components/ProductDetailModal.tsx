@@ -393,7 +393,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   : 'text-[#5A6872] dark:text-slate-400 hover:text-[#1A242D] dark:hover:text-white'
               }`}
             >
-              Details
+              Specifications & Features
             </button>
             <button
               onClick={() => setActiveTab('reviews')}
@@ -403,7 +403,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   : 'text-[#5A6872] dark:text-slate-400 hover:text-[#1A242D] dark:hover:text-white'
               }`}
             >
-              Reviews
+              Customer Reviews
             </button>
           </div>
 

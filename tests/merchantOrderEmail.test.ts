@@ -57,10 +57,10 @@ test('a product title is escaped in HTML and kept verbatim in text', () => {
   assert.ok(email.text.includes('<b>Panel</b> & cable'));
 });
 
-test('the notice points the merchant at their hub and the support desk', () => {
+test('the notice points the seller at their inbox and the support desk', () => {
   const email = buildMerchantNewOrderEmail(order);
 
-  assert.ok(email.html.includes('merchant hub'));
-  assert.ok(email.text.includes('merchant hub'));
+  assert.ok(email.html.includes('/?inbox=1'));
+  assert.ok(email.text.includes('/?inbox=1'));
   assert.ok(email.html.includes('+232 71 110 054'));
 });

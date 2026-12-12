@@ -6,9 +6,9 @@ const money = (value: number) =>
 
 /** What the store owner needs to do next, given this order's stage. */
 const NEXT_STEP: Record<MerchantSaleRow['status'], { title: string; hint: string }> = {
-  placed: { title: 'New order received', hint: 'Pack the goods, then hand them to a courier.' },
-  packed: { title: 'Order packed', hint: 'Waiting for courier handover.' },
-  dispatched: { title: 'Order with the courier', hint: 'The courier has collected the parcel.' },
+  placed: { title: 'New order received', hint: 'Pack it, then mark it as packed.' },
+  packed: { title: 'Order packed', hint: 'Send it out when you are ready.' },
+  dispatched: { title: 'Order on the way', hint: 'Mark it as delivered once the buyer has it.' },
   delivered: { title: 'Order delivered', hint: 'The buyer has the parcel.' },
   cancelled: { title: 'Order cancelled', hint: 'This order is no longer active.' },
   failed: {
@@ -41,6 +41,7 @@ export function buildOrderInbox(
       orderId: order.orderId,
       trackingNumber: order.trackingNumber,
       orderStatus: order.status,
+      sale: order,
     };
   });
 

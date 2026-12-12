@@ -92,6 +92,14 @@ export interface MerchantOrderSummary {
   quantity: number;
   totalSLE: number;
   createdAt: string;
+  /** Where the parcel goes and how it is paid for; the seller needs both to send it. */
+  phone: string;
+  streetAddress: string;
+  destinationId: string;
+  paymentMethod: string;
+  awaitingPayment: boolean;
+  riderName: string;
+  riderPhone: string;
   /** The parcel's timestamped journey, as the buyer's tracker shows it. */
   timeline: TrackingTimeline;
 }
@@ -577,14 +585,33 @@ export async function updateMerchantStore(
   return saved;
 }
 
-/** Revenue and recent sales for one store, from the persisted line items. */
-export async function merchantSales(storeId: string): Promise<MerchantSalesSummary> {
+interface SaleOrderRow {
+  id: string;
+  tracking_number: string;
+  order_status: string;
+  recipient_name: string;
+  phone: string | null;
+  street_address: string | null;
+  landmark: string | null;
+  destination_id: string | null;
+  payment_method: string | null;
+  payment_status: string | null;
+  rider_name: string | null;
+  rider_phone: string | null;
+}
+
+/** Revenue and recent sales for one seller, from the persisted line items. */
+export async function merchantSales(
+  /** A store, or every seller id one person owns. */
+  sellerId: string | string[],
+  recentLimit = 8,
+): Promise<MerchantSalesSummary> {
   if (!isSupabaseConfigured()) return EMPTY_SALES;
 
   const { data: items, error } = await supabaseAdmin
     .from('order_items')
     .select('order_id, title, quantity, unit_price_sle, created_at, fulfillment_status')
-    .eq('store_id', storeId)
+    .in('store_id', [sellerId].flat())
     .order('created_at', { ascending: false })
     .limit(500);
   if (error) throw new Error(`Could not load your sales: ${error.message}`);
@@ -623,28 +650,25 @@ export async function merchantSales(storeId: string): Promise<MerchantSalesSumma
   const awaitingIds = allOrderIds.filter((orderId) =>
     ['placed', 'packed'].includes(statusOf(orderId)),
   );
-  const recentIds = allOrderIds.slice(0, 8);
+  const recentIds = allOrderIds.slice(0, recentLimit);
   // The dashboard filters on this list, so it is capped rather than unbounded.
   const dispatchIds = awaitingIds.slice(0, 50);
 
   // One query serves both the recent-sales list and the awaiting-dispatch filter.
   const metadataIds = [...new Set([...recentIds, ...dispatchIds])];
-  let ordersById = new Map<string, { tracking_number: string; order_status: string; recipient_name: string }>();
+  let ordersById = new Map<string, SaleOrderRow>();
   if (metadataIds.length) {
     const { data: orders, error: ordersError } = await supabaseAdmin
       .from('orders')
-      .select('id, tracking_number, order_status, recipient_name')
+      .select(
+        'id, tracking_number, order_status, recipient_name, phone, street_address, landmark, destination_id, payment_method, payment_status, rider_name, rider_phone',
+      )
       .in('id', metadataIds);
     if (ordersError) {
       console.error('[merchant] could not load recent orders:', ordersError.message);
     } else {
       ordersById = new Map(
-        ((orders || []) as Array<{
-          id: string;
-          tracking_number: string;
-          order_status: string;
-          recipient_name: string;
-        }>).map((order) => [order.id, order]),
+        ((orders || []) as unknown as SaleOrderRow[]).map((order) => [order.id, order]),
       );
     }
   }
@@ -701,6 +725,13 @@ export async function merchantSales(storeId: string): Promise<MerchantSalesSumma
       quantity,
       totalSLE: Math.round(total * 100) / 100,
       createdAt: lines[0]?.created_at || new Date().toISOString(),
+      phone: order?.phone || '',
+      streetAddress: [order?.street_address, order?.landmark].filter(Boolean).join(', '),
+      destinationId: order?.destination_id || '',
+      paymentMethod: order?.payment_method || 'cash',
+      awaitingPayment: Boolean(order && paymentGate(order)),
+      riderName: order?.rider_name || '',
+      riderPhone: order?.rider_phone || '',
       timeline: buildTrackingTimeline({
         placedAt: lines[0]?.created_at || null,
         status: statusOf(orderId),
@@ -763,7 +794,8 @@ export function paymentGate(order: { payment_method?: string | null; payment_sta
 }
 
 export async function updateOrderFulfillment(
-  storeId: string,
+  /** A store, or every seller id one person owns. */
+  sellerId: string | string[],
   orderId: string,
   status: FulfillmentStatus,
   /** Named when the merchant dispatches, so the buyer knows who is carrying it. */
@@ -772,17 +804,18 @@ export async function updateOrderFulfillment(
   actor?: { id?: string | null; role?: string | null },
 ): Promise<{ status: FulfillmentStatus; orderStatus: OrderStatus; changed: boolean }> {
   if (!isSupabaseConfigured()) unavailable();
+  const sellerIds = [sellerId].flat();
   if (!MERCHANT_FULFILLMENT_ACTIONS.includes(status)) {
     throw new Error(`An order can only be marked ${MERCHANT_FULFILLMENT_ACTIONS.join(' or ')}`);
   }
 
   const { data: mine, error: mineError } = await supabaseAdmin
     .from('order_items')
-    .select('id, fulfillment_status')
+    .select('id, fulfillment_status, store_id')
     .eq('order_id', orderId)
-    .eq('store_id', storeId);
+    .in('store_id', sellerIds);
   if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
-  if (!mine?.length) throw new Error('That order does not contain anything from your store');
+  if (!mine?.length) throw new Error('That order does not contain anything you sold');
 
   // A mobile-money order is not a sale until Anbarr Pay confirms the money arrived.
   const { data: paymentRow, error: paymentError } = await supabaseAdmin
@@ -815,7 +848,7 @@ export async function updateOrderFulfillment(
     .from('order_items')
     .update({ fulfillment_status: status })
     .eq('order_id', orderId)
-    .eq('store_id', storeId);
+    .in('store_id', sellerIds);
   if (error) throw new Error(`Could not update the order: ${error.message}`);
 
   const { data: allLines, error: allError } = await supabaseAdmin
@@ -847,7 +880,7 @@ export async function updateOrderFulfillment(
     to: status,
     actorId: actor?.id,
     actorRole: actor?.role || 'merchant',
-    storeId,
+    storeId: (mine[0] as { store_id?: string }).store_id,
     message,
   });
   const { error: orderError } = await supabaseAdmin
@@ -872,8 +905,8 @@ export async function updateOrderFulfillment(
 }
 
 /** Recent orders for the header inbox, newest first and deduplicated across both lists. */
-export async function merchantOrderInbox(storeId: string): Promise<MerchantOrderSummary[]> {
-  const sales = await merchantSales(storeId);
+export async function merchantOrderInbox(sellerId: string | string[]): Promise<MerchantOrderSummary[]> {
+  const sales = await merchantSales(sellerId, 30);
   const byId = new Map<string, MerchantOrderSummary>();
   for (const order of [...sales.awaitingDispatch, ...sales.recentOrders]) {
     byId.set(order.orderId, order);
@@ -964,7 +997,7 @@ export interface DeliveryIssueResult {
  * attempted-delivery events and the rider apps surface the same situation.
  */
 export async function reportDeliveryIssue(
-  storeId: string,
+  sellerId: string | string[],
   orderId: string,
   reason: string,
   actor?: { id?: string | null; role?: string | null },
@@ -976,11 +1009,11 @@ export async function reportDeliveryIssue(
 
   const { data: mine, error: mineError } = await supabaseAdmin
     .from('order_items')
-    .select('id, fulfillment_status')
+    .select('id, fulfillment_status, store_id')
     .eq('order_id', orderId)
-    .eq('store_id', storeId);
+    .in('store_id', [sellerId].flat());
   if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
-  if (!mine?.length) throw new Error('That order does not contain anything from your store');
+  if (!mine?.length) throw new Error('That order does not contain anything you sold');
   if (normalizeStatus((mine[0] as { fulfillment_status?: string }).fulfillment_status) !== 'dispatched') {
     throw new Error('A delivery can only fail while the parcel is with a courier');
   }
@@ -999,7 +1032,7 @@ export async function reportDeliveryIssue(
     to: 'failed',
     actorId: actor?.id,
     actorRole: actor?.role || 'merchant',
-    storeId,
+    storeId: (mine[0] as { store_id?: string }).store_id,
     message: text,
   });
 
@@ -1520,53 +1553,6 @@ export async function listRiderRuns(riderPhone: string): Promise<RiderRun[]> {
       quantity,
     };
   });
-}
-
-/** Where a live store's order notification goes: its owner mailbox. */
-export interface StoreContact {
-  storeId: string;
-  storeName: string;
-  email: string;
-  ownerName: string;
-}
-
-/**
- * Every live store's contact details, keyed by the store id its line items carry.
- *
- * A store's owner_email is the address the merchant programme already writes to, so an
- * order notification needs no second source of truth. Stores approved before
- * `created_store_id` existed fall back to the derived id their products use.
- */
-export async function storeContacts(): Promise<Map<string, StoreContact>> {
-  const map = new Map<string, StoreContact>();
-  if (!isSupabaseConfigured()) return map;
-  const { data, error } = await supabaseAdmin
-    .from('store_submissions')
-    .select('id, created_store_id, name, owner_email, owner_name')
-    .eq('kind', 'store')
-    .eq('status', 'approved');
-  if (error) {
-    console.error('[merchant] could not load store contacts for order mail:', error.message);
-    return map;
-  }
-  for (const row of (data || []) as Array<{
-    id: string;
-    created_store_id: string | null;
-    name: string;
-    owner_email: string | null;
-    owner_name: string | null;
-  }>) {
-    const email = (row.owner_email || '').trim().toLowerCase();
-    if (!email) continue;
-    const storeId = row.created_store_id || `store-${row.id.slice(0, 8)}`;
-    map.set(storeId, {
-      storeId,
-      storeName: row.name,
-      email,
-      ownerName: row.owner_name || '',
-    });
-  }
-  return map;
 }
 
 /** The operations board: every order, newest first, optionally filtered by status. */

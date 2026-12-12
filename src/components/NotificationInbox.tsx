@@ -3,7 +3,7 @@ import { Bell, Loader2, MailOpen, Package, X } from 'lucide-react';
 import { api, type AppNotification, type NotificationCategory } from '../services/api';
 import type { Order } from '../types';
 import { formatNotificationTime, NOTIFICATION_FILTERS } from '../lib/notifications';
-import { isFinishedOrder, orderStatusLabel } from '../lib/orderMilestones';
+import { isFinishedOrder, isSaleNotification, orderStatusLabel } from '../lib/orderMilestones';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { NotificationIcon } from './NotificationIcon';
 
@@ -19,6 +19,8 @@ interface NotificationInboxProps {
   /** The signed-in buyer's orders, shown with their live status above the notifications. */
   orders?: Order[];
   onOpenOrder?: (order: Order) => void;
+  /** Opens the inbox where a seller packs and tracks what they sold. */
+  onOpenSale?: () => void;
 }
 
 /**
@@ -32,6 +34,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
   onRead,
   orders = [],
   onOpenOrder,
+  onOpenSale,
 }) => {
   const [filter, setFilter] = useState<NotificationCategory>('all');
   const [rows, setRows] = useState<AppNotification[]>([]);
@@ -150,6 +153,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
   };
 
   const handleRowClick = (notification: AppNotification) => {
+    if (isSaleNotification(notification)) onOpenSale?.();
     if (notification.read_at) return;
     const readAt = new Date().toISOString();
     setRows((previous) =>
@@ -336,7 +340,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                 No {filter === 'all' ? '' : `${filter} `}notifications yet
               </p>
               <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                Order updates, payment receipts and service bookings will appear here.
+                Your sales, order updates and service bookings will appear here.
               </p>
             </div>
           ) : (

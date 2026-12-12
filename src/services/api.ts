@@ -214,6 +214,11 @@ export interface MerchantSaleRow {
   quantity: number;
   totalSLE: number;
   createdAt: string;
+  /** Delivery and payment details, present in the seller's inbox. */
+  phone?: string;
+  streetAddress?: string;
+  destinationName?: string;
+  awaitingPayment?: boolean;
   /** The same milestone list the buyer's tracker shows. */
   timeline: TrackingTimeline;
 }
