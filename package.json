@@ -34,7 +34,7 @@
     "test:delivery-key": "tsx --test tests/deliveryKeyEscrow.test.ts",
     "test:browser": "node tests/browser/run.mjs",
     "test:browser:build": "vite build --config tests/browser/vite.config.ts",
-    "test": "tsx --test tests/*.test.ts",
+    "test": "tsx --experimental-test-module-mocks --test tests/*.test.ts",
     "sync:github": "git fetch origin main && git merge origin/main --no-edit"
   },
   "dependencies": {
