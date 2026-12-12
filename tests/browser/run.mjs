@@ -156,8 +156,21 @@ const merchantSubmission = {
   updated_at: new Date(now - 60 * 60 * 1000).toISOString(),
 };
 
-/** Merchant APIs shared by the merchant page and the shopper tracker page. */
-function merchantApiMock() {
+/** Someone with no store who listed one product, and had it approved. */
+const listingSubmission = {
+  ...merchantSubmission,
+  id: 'sub-browser-listing',
+  kind: 'product',
+  name: 'Browser Test Item',
+  slug: 'browser-test-item',
+  created_store_id: 'prod-browser-listing',
+};
+
+/**
+ * Merchant APIs shared by the merchant page and the shopper tracker page. With
+ * `singleListing` the seller has no store, only one listed product.
+ */
+function merchantApiMock({ singleListing = false } = {}) {
   const state = {
     status: 'placed',
     riderName: '',
@@ -219,11 +232,31 @@ function merchantApiMock() {
     quantity: 1,
     totalSLE: 15000,
     createdAt,
+    phone: '076000002',
+    streetAddress: '5 Listing Road, by the mosque',
+    destinationName: 'Freetown (Central / CBD)',
+    awaitingPayment: false,
     timeline: timeline(),
   });
   const awaiting = () => (['placed', 'packed'].includes(state.status) ? [sale()] : []);
   const notificationReads = new Set(['ntf-system']);
   const notificationRows = () => [
+    ...(singleListing
+      ? [
+          {
+            id: 'ntf-sale',
+            user_id: 'user_browser_merchant',
+            type: 'order_new',
+            title: 'You made a sale',
+            body: 'Browser Buyer bought Browser Test Item × 1. Pack it, then update the tracking from your inbox.',
+            link: '/?inbox=1',
+            entity_type: 'sale',
+            entity_id: 'ord-browser-1',
+            read_at: notificationReads.has('ntf-sale') ? new Date(now).toISOString() : null,
+            created_at: new Date(now - 2 * 60 * 1000).toISOString(),
+          },
+        ]
+      : []),
     {
       id: 'ntf-order',
       user_id: 'user_browser_merchant',
@@ -324,9 +357,12 @@ function merchantApiMock() {
         });
       }
       if (path === '/api/stores/submissions/mine') {
-        return route.fulfill({ json: { success: true, count: 1, data: [merchantSubmission] } });
+        return route.fulfill({
+          json: { success: true, count: 1, data: [singleListing ? listingSubmission : merchantSubmission] },
+        });
       }
       if (path === '/api/stores') {
+        if (singleListing) return route.fulfill({ json: { success: true, count: 0, data: [] } });
         return route.fulfill({ json: { success: true, count: 1, data: [merchantDirectoryStore] } });
       }
       if (path === '/api/merchant/order-inbox') {
@@ -571,6 +607,7 @@ const browser = await chromium.launch({
 
 async function open(viewport, isMobile, initScript) {
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport,
     isMobile,
     hasTouch: isMobile,
@@ -972,6 +1009,7 @@ async function openDark() {
 async function openRider() {
   const mock = riderApiMock();
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
     permissions: ['geolocation'],
@@ -1048,6 +1086,7 @@ async function openRider() {
 async function openMerchant() {
   const mock = merchantApiMock();
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
   });
@@ -1073,12 +1112,12 @@ async function openMerchant() {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await chooseIntent(page, 'Sell on ABU');
 
-    const inbox = page.getByRole('button', { name: /Application inbox/i }).first();
+    const inbox = page.getByRole('button', { name: /^Inbox/ }).first();
     await inbox.waitFor({ state: 'visible' });
     await page.waitForFunction(
       () =>
         document
-          .querySelector('button[aria-label^="Application inbox"]')
+          .querySelector('button[aria-label^="Inbox"]')
           ?.getAttribute('aria-label')
           ?.includes('unread'),
       null,
@@ -1093,7 +1132,7 @@ async function openMerchant() {
     check('merchant: inbox names the ordered item', inboxText.includes('Browser Test Item'));
     await page.screenshot({ path: `${OUT}/merchant-inbox.png` });
 
-    await page.getByRole('button', { name: /Process order/i }).click();
+    await page.getByRole('button', { name: /Open in my store/i }).click();
     await page.getByText('ABU Merchant & Trade Hub').waitFor({ state: 'visible' });
     await page.getByRole('button', { name: /Mark packed/i }).waitFor({ state: 'visible' });
     check('merchant: process order opens the awaiting order', true);
@@ -1149,7 +1188,7 @@ async function openMerchant() {
     await page.getByRole('button', { name: /Track Order Shipment/i }).click();
     await page.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
     await page.getByRole('button', { name: 'Track', exact: true }).click();
-    await page.getByText('In Transit · On Schedule', { exact: false }).first().waitFor({ state: 'visible' });
+    await page.getByText('In Transit', { exact: false }).first().waitFor({ state: 'visible' });
     await page.locator('.leaflet-container').first().waitFor({ state: 'visible' });
     await page.locator('.abu-rider-marker').first().waitFor({ state: 'visible' });
     check('tracking: Leaflet live map renders for an in-transit parcel', true);
@@ -1238,6 +1277,7 @@ async function openMerchant() {
 
   // The shopper tracker is a separate, signed-out visit using the same mocked order.
   const trackContext = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
   });
@@ -1251,7 +1291,7 @@ async function openMerchant() {
     await trackPage.getByRole('button', { name: /Track Order Shipment/i }).click();
     await trackPage.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
     await trackPage.getByRole('button', { name: 'Track', exact: true }).click();
-    await trackPage.getByText('In Transit · On Schedule', { exact: false }).first().waitFor({ state: 'visible' });
+    await trackPage.getByText('In Transit', { exact: false }).first().waitFor({ state: 'visible' });
     check('tracking: handover shows the parcel in transit', true);
     check(
       'tracking: names the courier from the handover',
@@ -1318,6 +1358,7 @@ async function openAdminDisputes() {
     },
   ];
   const context = await browser.newContext({
+    serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
     reducedMotion: 'reduce',
   });
@@ -1441,7 +1482,97 @@ async function openAdminDisputes() {
   }
 }
 
+/**
+ * A seller with no store, only one listed product: the sale reaches the home page, the
+ * header and the inbox, and the seller moves the tracking forward from the inbox.
+ */
+async function openSingleListingSeller(viewport, label) {
+  const mock = merchantApiMock({ singleListing: true });
+  const context = await browser.newContext({
+    serviceWorkers: 'block',
+    viewport,
+    isMobile: viewport.width < 768,
+    hasTouch: viewport.width < 768,
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  await page.addInitScript(() => {
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_merchant',
+      fullName: 'Browser Merchant',
+      primaryEmailAddress: { emailAddress: 'browser.merchant@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  await mock.install(page);
+  page.on('pageerror', (err) => consoleErrors.push(`${label} pageerror: ${err.message}`));
+  page.on('response', (res) => {
+    if (res.status() >= 400) consoleErrors.push(`${label} http ${res.status()} ${res.url()}`);
+  });
+  const dialog = () => page.getByRole('dialog').filter({ has: page.getByRole('heading', { name: 'Inbox' }) });
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await chooseIntent(page, 'Shop products');
+
+    const strip = page.getByRole('button', { name: /You have a new order to pack/i });
+    await strip.waitFor({ state: 'visible' });
+    check(`${label}: the home page tells a one-product seller about the sale`, true);
+    check(
+      `${label}: the header inbox shows it unread`,
+      await visible(page, page.locator('button[aria-label^="Inbox,"]')),
+    );
+    await page.screenshot({ path: `${OUT}/${label}-home-sale.png` });
+
+    await strip.click();
+    await dialog().waitFor({ state: 'visible' });
+    const text = await dialog().innerText();
+    check(`${label}: the inbox names what was sold`, text.includes('Browser Test Item'));
+    check(`${label}: the inbox says where to deliver`, text.includes('5 Listing Road, by the mosque'));
+    check(`${label}: the inbox gives the buyer's phone`, text.includes('076000002'));
+    check(
+      `${label}: no store button for someone without a store`,
+      !(await visible(page, page.getByRole('button', { name: /Open in my store/i }))),
+    );
+    await page.screenshot({ path: `${OUT}/${label}-inbox-sale.png` });
+
+    await dialog().getByRole('button', { name: 'Mark as packed' }).click();
+    await dialog().getByRole('button', { name: 'Send it out' }).waitFor({ state: 'visible' });
+    check(`${label}: packing reaches the tracking`, mock.state.patches.at(-1)?.status === 'packed');
+
+    await dialog().getByRole('button', { name: 'Send it out' }).click();
+    await dialog().getByLabel('Courier name').fill('Musa Browser Courier');
+    await dialog().getByLabel('Courier phone').fill('076123456');
+    await page.screenshot({ path: `${OUT}/${label}-inbox-courier.png` });
+    await dialog().getByRole('button', { name: /on the way/i }).click();
+    await dialog().getByRole('button', { name: 'Mark as delivered' }).waitFor({ state: 'visible' });
+    const sent = mock.state.patches.at(-1) || {};
+    check(`${label}: sending it out reaches the tracking`, sent.status === 'dispatched');
+    check(`${label}: the courier is saved for the buyer`, sent.riderName === 'Musa Browser Courier' && sent.riderPhone === '076123456');
+
+    await dialog().getByRole('button', { name: 'Mark as delivered' }).click();
+    await dialog().getByText('Order delivered', { exact: false }).first().waitFor({ state: 'visible' });
+    check(`${label}: delivery reaches the tracking`, mock.state.patches.at(-1)?.status === 'delivered');
+    const { scrollWidth, innerWidth } = await overflow(page);
+    check(`${label}: nothing runs off the side`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-inbox-delivered.png` });
+
+    // The sale email's button opens the inbox straight away.
+    await page.goto(`${BASE}/?inbox=1`, { waitUntil: 'domcontentloaded' });
+    await dialog().waitFor({ state: 'visible' });
+    check(`${label}: the email link opens the inbox`, true);
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
+  await openSingleListingSeller({ width: 390, height: 844 }, 'listing-phone');
+  await openSingleListingSeller({ width: 1440, height: 900 }, 'listing-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();
