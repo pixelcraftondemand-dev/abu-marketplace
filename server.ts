@@ -10,6 +10,7 @@ import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, ServiceBooking, LocationNode, Order } from './src/types.js';
 import { afterReply } from './server/background.js';
+import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
 import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
 import { productMatchesQuery, productSearchScore } from './src/lib/search.js';
 import { categorizeProduct } from './src/lib/autoCategory.js';
@@ -202,6 +203,9 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
+
+// The operations watch goes first so it also sees the requests the checks below refuse.
+installOpsWatch(app);
 
 // Security headers (CSP, HSTS, permissions), CSRF-style origin checks,
 // proxy trust and HTTPS enforcement live in server/security.ts
@@ -2303,7 +2307,15 @@ app.get('/api/cron/dealguard', async (req: Request, res: Response) => {
     return res.status(401).json({ success: false, error: 'Unauthorized' });
   }
   const summary = await sweepDealGuard();
+  // The daily run also makes sure the operations watch checks in at least once a day.
+  await ops.sweep(true).catch((err) => console.error('[ops] daily check failed:', err?.message || err));
   res.json({ success: true, data: summary });
+});
+
+// The operations center (admin only): alerts, shut-out addresses and the watch units.
+installOpsRoutes(app, async (req, res) => {
+  const actor = await currentActor(req);
+  return allowAdmin(actor, res) ? actor!.email || actor!.id : null;
 });
 
 /** Tells the checkout which payment methods it may offer. */

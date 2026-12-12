@@ -1,5 +1,6 @@
 import { chromium } from 'playwright-core';
 import fs from 'node:fs';
+import { openOperationsCenter } from './operationsCenter.mjs';
 
 const BASE = process.env.BASE_URL || 'http://localhost:4173';
 const OUT = process.env.BROWSER_CHECK_OUT || '.browser-check-artifacts';
@@ -1614,6 +1615,10 @@ async function openSingleListingSeller(viewport, label) {
 }
 
 try {
+  const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
+  await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
+  await openOperationsCenter(ops, { width: 1440, height: 900 }, 'ops-desktop');
+  await openOperationsCenter(ops, { width: 1440, height: 900 }, 'ops-dark', 'dark');
   await openSingleListingSeller({ width: 390, height: 844 }, 'listing-phone');
   await openSingleListingSeller({ width: 1440, height: 900 }, 'listing-desktop');
   await openDesktop();

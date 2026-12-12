@@ -204,6 +204,33 @@ export interface TrackingTimeline {
   updatedAt: string | null;
 }
 
+/** The operations center as the server describes it (admin only). */
+export interface OpsOverview {
+  lastCheckAt: string | null;
+  schedule: string;
+  totals: { openAlerts: number; urgent: number; blockedNow: number; refused24h: number };
+  units: Array<{ id: string; name: string; watches: string; openAlerts: number; seen24h: number }>;
+  activity: Array<{ label: string; count: number }>;
+  alerts: Array<{
+    id: string;
+    unitName: string;
+    severity: 'low' | 'medium' | 'high' | 'critical';
+    title: string;
+    detail: string;
+    advice: string;
+    subject: string;
+    status: 'open' | 'closed';
+    hits: number;
+    first_at: string;
+    last_at: string;
+    closed_at: string | null;
+    closed_by: string | null;
+    note: string | null;
+  }>;
+  blocks: Array<{ ip: string; reason: string; until: string; created_by: string; created_at: string }>;
+  actions: Array<{ admin: string; action: string; target: string | null; detail: string; created_at: string }>;
+}
+
 export interface MerchantSaleRow {
   orderId: string;
   trackingNumber: string;
@@ -1039,6 +1066,37 @@ export const api = {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not record the delivery problem');
     return data.data;
+  },
+
+  /** Admin: the operations center. Every name and description in it comes from the server. */
+  async opsCenter(
+    action?:
+      | { type: 'check' }
+      | { type: 'resolve'; id: string; note: string }
+      | { type: 'block'; ip: string; hours: number; reason: string }
+      | { type: 'unblock'; ip: string },
+  ): Promise<OpsOverview | null> {
+    const json = { 'Content-Type': 'application/json' };
+    const res = !action
+      ? await authFetch('/api/admin/ops')
+      : action.type === 'check'
+        ? await authFetch('/api/admin/ops/check', { method: 'POST' })
+        : action.type === 'resolve'
+          ? await authFetch(`/api/admin/ops/alerts/${encodeURIComponent(action.id)}/close`, {
+              method: 'POST',
+              headers: json,
+              body: JSON.stringify({ note: action.note }),
+            })
+          : action.type === 'block'
+            ? await authFetch('/api/admin/ops/blocks', {
+                method: 'POST',
+                headers: json,
+                body: JSON.stringify({ ip: action.ip, hours: action.hours, reason: action.reason }),
+              })
+            : await authFetch(`/api/admin/ops/blocks/${encodeURIComponent(action.ip)}`, { method: 'DELETE' });
+    if (!res.ok) return throwApiError(res, 'Could not load this. Please try again.');
+    const data = await res.json();
+    return !action || action.type === 'check' ? (data.data as OpsOverview) : null;
   },
 
   /** Admin: the operations board of every order and its handover state. */

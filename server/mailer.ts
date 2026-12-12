@@ -37,7 +37,8 @@ export type StoreMailKind =
   | 'order_confirmation'
   | 'merchant_new_order'
   | 'order_dispatched'
-  | 'order_delivered';
+  | 'order_delivered'
+  | 'ops_alert';
 
 // The verified Resend sending domain, so the default sender is deliverable.
 const FROM =
@@ -759,4 +760,40 @@ export function buildOrderStatusEmail(input: OrderStatusMailInput): BuiltEmail {
 export async function sendOrderStatusUpdate(input: OrderStatusMailInput): Promise<MailResult> {
   const email = buildOrderStatusEmail(input);
   return deliver(input.to, email.subject, input.status === 'dispatched' ? 'order_dispatched' : 'order_delivered', email.html, email.text);
+}
+
+export interface OpsAlertMailInput {
+  to: string;
+  unitName: string;
+  severity: string;
+  title: string;
+  detail: string;
+  advice: string;
+}
+
+/** Tells the owner about an urgent alert from the operations watch. Admin mailboxes only. */
+export function buildOpsAlertEmail(input: OpsAlertMailInput): BuiltEmail {
+  const urgent = input.severity === 'critical' ? 'Urgent' : 'Important';
+  const subject = `${urgent}: ${input.title}`;
+  const html = layout(
+    escapeHtml(input.title),
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">${escapeHtml(input.detail)}</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6"><strong>What to do:</strong> ${escapeHtml(input.advice)}</p>
+     <p style="margin:0 0 16px;font-size:13px;color:#475569">Raised by ${escapeHtml(input.unitName)}.</p>
+     <a href="${escapeHtml(publicAppBase())}"
+        style="display:inline-block;background:#0B3B60;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
+       Open ABU, then Admin, then Operations
+     </a>`,
+    'You are receiving this because you are an ABU admin.',
+    'Operations',
+  );
+  const text =
+    `${input.title}\n\n${input.detail}\n\nWhat to do: ${input.advice}\n\n` +
+    `Raised by ${input.unitName}. Open ABU, then Admin, then Operations: ${publicAppBase()}\n`;
+  return { subject, html, text };
+}
+
+export async function sendOpsAlert(input: OpsAlertMailInput): Promise<MailResult> {
+  const email = buildOpsAlertEmail(input);
+  return deliver(input.to, email.subject, 'ops_alert', email.html, email.text);
 }

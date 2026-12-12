@@ -217,16 +217,25 @@ const OWNER_ADMIN_EMAILS = ['fouadbabasiekamara@gmail.com'];
 export function isAdmin(actor: Actor | null): boolean {
   if (!actor) return false;
   if (actor.role === 'admin') return true;
-  // ADMIN_EMAIL (singular) is the name older deployments carried; keep both working so
-  // an allow-listed operator is not locked out by the spelling of one variable.
-  const allowList = [
-    ...OWNER_ADMIN_EMAILS,
-    ...(process.env.ADMIN_EMAILS || '').split(','),
-    ...(process.env.ADMIN_EMAIL || '').split(','),
-  ]
-    .map((value) => value.trim().toLowerCase())
-    .filter(Boolean);
-  return !!actor.email && allowList.includes(actor.email.toLowerCase());
+  return !!actor.email && adminEmails().includes(actor.email.toLowerCase());
+}
+
+/**
+ * The owner and every allow-listed admin address. ADMIN_EMAIL (singular) is the name older
+ * deployments carried; both work so an operator is not locked out by one variable's spelling.
+ */
+export function adminEmails(): string[] {
+  return [
+    ...new Set(
+      [
+        ...OWNER_ADMIN_EMAILS,
+        ...(process.env.ADMIN_EMAILS || '').split(','),
+        ...(process.env.ADMIN_EMAIL || '').split(','),
+      ]
+        .map((value) => value.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  ];
 }
 
 function slugify(value: string): string {
