@@ -93,7 +93,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
                 <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {store.locationHub} · {store.productCount === 0
-                    ? 'No live listings yet'
+                    ? 'Opening soon, nothing for sale yet'
                     : `${store.productCount} item${store.productCount === 1 ? '' : 's'}`}
                 </span>
               </div>

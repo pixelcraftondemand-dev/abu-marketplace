@@ -3,6 +3,7 @@ import { Bell, ChevronRight, Loader2, MailOpen } from 'lucide-react';
 import type { AppNotification } from '../services/api';
 import { formatNotificationTime } from '../lib/notifications';
 import { isSaleNotification } from '../lib/orderMilestones';
+import { isEmptyStoreReminder } from '../lib/emptyStore';
 import { NotificationIcon } from './NotificationIcon';
 
 export interface NotificationBellProps {
@@ -14,6 +15,8 @@ export interface NotificationBellProps {
   onRead: (id: string) => Promise<void>;
   /** Opens the inbox where a seller packs and tracks what they sold. */
   onOpenSale?: () => void;
+  /** The "your store has nothing for sale" reminder opens a new product form. */
+  onOpenAddProduct?: () => void;
 }
 
 /**
@@ -28,6 +31,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
   onMarkAllRead,
   onRead,
   onOpenSale,
+  onOpenAddProduct,
 }) => {
   const [isOpen, setIsOpen] = useState(false);
   const [isMarkingAll, setIsMarkingAll] = useState(false);
@@ -149,6 +153,10 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                           if (onOpenSale && isSaleNotification(notification)) {
                             close();
                             onOpenSale();
+                          }
+                          if (onOpenAddProduct && isEmptyStoreReminder(notification)) {
+                            close();
+                            onOpenAddProduct();
                           }
                         }}
                         className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/5 ${

@@ -483,6 +483,21 @@ export async function activeMerchantProducts(): Promise<MerchantProductRow[]> {
   return (data || []) as MerchantProductRow[];
 }
 
+/**
+ * How many products each store has on sale. Unlike the catalog read, a failure throws:
+ * a reminder that a store is empty must never go out because a read failed.
+ */
+export async function liveProductCountsByStore(): Promise<Map<string, number>> {
+  if (!isSupabaseConfigured()) throw new Error('The database is not configured');
+  const { data, error } = await supabaseAdmin.from('products').select('store_id').eq('is_active', true);
+  if (error) throw new Error(`Could not count store products: ${error.message}`);
+  const counts = new Map<string, number>();
+  for (const row of (data || []) as Array<{ store_id: string | null }>) {
+    if (row.store_id) counts.set(row.store_id, (counts.get(row.store_id) || 0) + 1);
+  }
+  return counts;
+}
+
 export async function createMerchantProduct(
   store: MerchantStoreRow,
   ownerId: string,

@@ -25,6 +25,7 @@ import {
 import {
   approveSubmission,
   approvedListings,
+  approvedStoreRows,
   approvedStores,
   createListingSubmission,
   createSubmission,
@@ -33,6 +34,7 @@ import {
   listSubmissions,
   previewApprovalEmail,
   rejectSubmission,
+  submissionToStore,
   updateApprovalNote,
   warmApprovedCache,
   type SubmissionStatus,
@@ -46,6 +48,7 @@ import {
   markNotificationRead,
   markAllNotificationsRead,
   getUnreadNotificationCount,
+  notificationHistory,
   notifyBuyerOfMilestone,
   parseNotificationCategory,
 } from './server/notifications.js';
@@ -68,6 +71,7 @@ import {
 } from './server/riderTracking.js';
 import {
   activeMerchantProducts,
+  liveProductCountsByStore,
   approvedStoreForOwner,
   approvedStoreMap,
   createMerchantProduct,
@@ -125,11 +129,13 @@ import {
 } from './server/orderSchema.js';
 import {
   recentMail,
+  sendEmptyStoreReminder,
   sendMerchantNewOrder,
   sendOrderConfirmation,
   sendOrderStatusUpdate,
 } from './server/mailer.js';
 import { recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
+import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
 import {
   AiToolsError,
   PRO_PLAN,
@@ -2309,8 +2315,54 @@ app.get('/api/cron/dealguard', async (req: Request, res: Response) => {
   const summary = await sweepDealGuard();
   // The daily run also makes sure the operations watch checks in at least once a day.
   await ops.sweep(true).catch((err) => console.error('[ops] daily check failed:', err?.message || err));
-  res.json({ success: true, data: summary });
+  const emptyStores = await sweepEmptyStores();
+  res.json({ success: true, data: summary, emptyStores });
 });
+
+/**
+ * Daily: reminds owners of live stores with nothing for sale to add a product (at most
+ * three times; see server/emptyStores.ts). EMPTY_STORE_REMINDERS=off turns it off.
+ */
+async function sweepEmptyStores(): Promise<EmptyStoreSummary | { skipped: string }> {
+  if (process.env.EMPTY_STORE_REMINDERS === 'off') return { skipped: 'turned off' };
+  if (!isSupabaseConfigured()) return { skipped: 'no database' };
+  try {
+    return await remindEmptyStores({
+      stores: async () => {
+        // Both reads throw on failure, so a hiccup never makes a stocked store look empty.
+        // The public catalog count is added on top for listings filed under the store name.
+        const [rows, counts, live] = await Promise.all([approvedStoreRows(), liveProductCountsByStore(), allStores()]);
+        const listed = new Map(live.map((store) => [store.slug, store.productCount ?? 0]));
+        return rows.map((row) => {
+          const store = submissionToStore(row);
+          return {
+            storeId: store.id,
+            storeName: row.name,
+            slug: row.slug,
+            ownerId: row.owner_id,
+            ownerEmail: row.owner_email,
+            ownerName: row.owner_name,
+            approvedAt: row.reviewed_at || row.created_at,
+            productCount: Math.max(counts.get(store.id) || 0, listed.get(row.slug) || 0),
+          };
+        });
+      },
+      remindersSent: (ownerId, storeId) => notificationHistory(ownerId, EMPTY_STORE_REMINDER, storeId),
+      record: async (ownerId, storeId, title, body) =>
+        Boolean(
+          await createNotification(ownerId, 'system', title, body, {
+            link: '/?add-product=1',
+            entityType: EMPTY_STORE_REMINDER,
+            entityId: storeId,
+          }),
+        ),
+      sendEmail: sendEmptyStoreReminder,
+    });
+  } catch (error) {
+    console.error('[empty-stores] sweep failed:', error instanceof Error ? error.message : error);
+    return { skipped: 'could not read stores' };
+  }
+}
 
 // The operations center (admin only): alerts, shut-out addresses and the watch units.
 installOpsRoutes(app, async (req, res) => {

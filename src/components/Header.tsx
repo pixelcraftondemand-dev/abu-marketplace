@@ -52,6 +52,7 @@ interface HeaderProps {
     unreadCount: number;
     items: AppNotification[];
     onOpenSale?: () => void;
+    onOpenAddProduct?: () => void;
     isLoading: boolean;
     onOpenAll: () => void;
     onMarkAllRead: () => Promise<void>;

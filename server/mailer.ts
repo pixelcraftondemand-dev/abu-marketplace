@@ -2,6 +2,8 @@
 import 'dotenv/config';
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
+import type { EmptyStoreReminderInput } from './emptyStores.js';
+import { ADD_PRODUCT_PARAM } from '../src/lib/emptyStore.js';
 import {
   listingShareMessage,
   productShareLink,
@@ -38,6 +40,7 @@ export type StoreMailKind =
   | 'merchant_new_order'
   | 'order_dispatched'
   | 'order_delivered'
+  | 'store_empty_reminder'
   | 'ops_alert';
 
 // The verified Resend sending domain, so the default sender is deliverable.
@@ -315,6 +318,67 @@ export function buildStoreApprovalEmail(input: StoreMailInput): BuiltEmail {
     (shareMessage ? `\nOnce your first products are in, share your store on WhatsApp: ${whatsappShareUrl(shareMessage)}\n` : '');
 
   return { subject, html, text };
+}
+
+/**
+ * A live store with nothing for sale. One button opens the store dashboard on a new
+ * product form; the owner is told how many reminders there are, so it never feels endless.
+ */
+export function buildEmptyStoreReminderEmail(input: EmptyStoreReminderInput): BuiltEmail {
+  const who = escapeHtml(input.ownerName || 'there');
+  const store = escapeHtml(input.storeName);
+  const addUrl = `${publicAppBase()}/?${ADD_PRODUCT_PARAM}=1`;
+  const storeUrl = storeShareLink(input.storeSlug);
+  const approved = input.approvedAt ? new Date(input.approvedAt) : null;
+  const since = approved && !Number.isNaN(approved.getTime())
+    ? ` since ${approved.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Freetown' })}`
+    : '';
+  const last = input.reminderNumber >= input.totalReminders;
+  const subject = `${input.storeName} is live, but has nothing for sale yet`;
+  const html = layout(
+    'Add your first product',
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       <strong>${store}</strong> has been live on ${BRAND}${since}, but it has no products yet,
+       so buyers who visit cannot order anything.
+     </p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Adding one takes a few minutes: a clear photo, the price in leones and how many you have.
+       It goes on sale as soon as you save it.
+     </p>
+     <p style="margin:0 0 16px;font-size:14px;line-height:1.6">
+       <a href="${escapeHtml(addUrl)}"
+          style="display:inline-block;background:#0B3B60;color:#ffffff;text-decoration:none;padding:10px 18px;border-radius:8px;font-weight:600">
+         Add your first product
+       </a>
+     </p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Then send your store to your customers on WhatsApp from your store dashboard. Your
+       store's address is
+       <a href="${escapeHtml(storeUrl)}" style="color:#0B3B60;font-weight:600;word-break:break-all">${escapeHtml(storeUrl)}</a>.
+     </p>
+     <p style="margin:0;font-size:13px;line-height:1.6;color:#5A6872">
+       Need help? Call or WhatsApp us on ${SUPPORT_PHONE}.
+     </p>`,
+    last
+      ? 'This is the last reminder we will send about this.'
+      : `Reminder ${input.reminderNumber} of ${input.totalReminders}. They stop as soon as your store has a product.`,
+  );
+  const text =
+    `Hello ${input.ownerName || 'there'},\n\n` +
+    `${input.storeName} has been live on ${BRAND}${since}, but it has no products yet, so buyers who visit cannot order anything.\n\n` +
+    `Adding one takes a few minutes: a clear photo, the price in leones and how many you have.\n` +
+    `Add your first product: ${addUrl}\n\n` +
+    `Your store: ${storeUrl}\nNeed help? Call or WhatsApp us on ${SUPPORT_PHONE}.\n\n` +
+    (last
+      ? 'This is the last reminder we will send about this.\n'
+      : `Reminder ${input.reminderNumber} of ${input.totalReminders}. They stop as soon as your store has a product.\n`);
+  return { subject, html, text };
+}
+
+export async function sendEmptyStoreReminder(input: EmptyStoreReminderInput): Promise<MailResult> {
+  const { subject, html, text } = buildEmptyStoreReminderEmail(input);
+  return deliver(input.to, subject, 'store_empty_reminder', html, text);
 }
 
 /** Acceptance: the store is live and the merchant may start listing products. */

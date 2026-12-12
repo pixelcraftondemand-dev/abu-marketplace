@@ -171,7 +171,7 @@ const listingSubmission = {
  * Merchant APIs shared by the merchant page and the shopper tracker page. With
  * `singleListing` the seller has no store, only one listed product.
  */
-function merchantApiMock({ singleListing = false } = {}) {
+function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
   const state = {
     status: 'placed',
     riderName: '',
@@ -241,7 +241,22 @@ function merchantApiMock({ singleListing = false } = {}) {
   });
   const awaiting = () => (['placed', 'packed'].includes(state.status) ? [sale()] : []);
   const notificationReads = new Set(['ntf-system']);
-  const notificationRows = () => [
+  const notificationRows = () => emptyStore
+    ? [
+        {
+          id: 'ntf-empty-store',
+          user_id: 'user_browser_merchant',
+          type: 'system',
+          title: 'Your store has nothing for sale yet',
+          body: 'Browser Merchant Store is live, but buyers cannot order until you add a product.',
+          link: '/?add-product=1',
+          entity_type: 'store_empty_reminder',
+          entity_id: 'store-browser',
+          read_at: notificationReads.has('ntf-empty-store') ? new Date(now).toISOString() : null,
+          created_at: new Date(now - 5 * 60 * 1000).toISOString(),
+        },
+      ]
+    : [
     ...(singleListing
       ? [
           {
@@ -306,7 +321,7 @@ function merchantApiMock({ singleListing = false } = {}) {
   };
   const overview = () => ({
     store: merchantStore,
-    products: singleListing
+    products: singleListing || emptyStore
       ? []
       : [{
           id: 'prod-browser-store-radio',
@@ -318,7 +333,19 @@ function merchantApiMock({ singleListing = false } = {}) {
           image: '',
           description: '',
         }],
-    sales: {
+    sales: emptyStore
+      ? {
+          revenueSLE: 0,
+          unitsSold: 0,
+          orderCount: 0,
+          revenueLast30SLE: 0,
+          unitsLast30: 0,
+          ordersLast30: 0,
+          recentOrders: [],
+          awaitingDispatch: [],
+          awaitingDispatchCount: 0,
+        }
+      : {
       revenueSLE: 15000,
       unitsSold: 1,
       orderCount: 1,
@@ -378,6 +405,7 @@ function merchantApiMock({ singleListing = false } = {}) {
         return route.fulfill({ json: { success: true, count: 1, data: [merchantDirectoryStore] } });
       }
       if (path === '/api/merchant/order-inbox') {
+        if (emptyStore) return route.fulfill({ json: { success: true, count: 0, data: [] } });
         return route.fulfill({ json: { success: true, count: 1, data: [sale()] } });
       }
       if (path === '/api/notifications' && method === 'GET') {
@@ -1614,11 +1642,94 @@ async function openSingleListingSeller(viewport, label) {
   }
 }
 
+/**
+ * A store owner whose store is live with nothing for sale: the banner, the reminder email's
+ * link and the reminder notification all open the dashboard on a new product form.
+ */
+async function openEmptyStoreOwner(viewport, label) {
+  const mock = merchantApiMock({ emptyStore: true });
+  const context = await browser.newContext({
+    serviceWorkers: 'block',
+    viewport,
+    isMobile: viewport.width < 768,
+    hasTouch: viewport.width < 768,
+    reducedMotion: 'reduce',
+  });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  await page.addInitScript(() => {
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_merchant',
+      fullName: 'Browser Merchant',
+      primaryEmailAddress: { emailAddress: 'browser.merchant@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  await mock.install(page);
+  page.on('pageerror', (err) => consoleErrors.push(`${label} pageerror: ${err.message}`));
+  page.on('response', (res) => {
+    if (res.status() >= 400) consoleErrors.push(`${label} http ${res.status()} ${res.url()}`);
+  });
+  const newProductForm = () => page.getByText('New product', { exact: true });
+  const closeHub = async () => {
+    await page.getByRole('button', { name: 'Close merchant hub' }).click();
+    await newProductForm().waitFor({ state: 'hidden' });
+  };
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await chooseIntent(page, 'Shop products');
+
+    const banner = page.getByText('Browser Merchant Store has nothing for sale yet.');
+    await banner.waitFor({ state: 'visible' });
+    check(`${label}: an empty store's owner sees a reminder on the home page`, true);
+    await page.screenshot({ path: `${OUT}/${label}-banner.png` });
+
+    await page.getByRole('button', { name: 'Add a product', exact: true }).click();
+    await newProductForm().waitFor({ state: 'visible' });
+    check(`${label}: "Add a product" opens a new product form`, true);
+    await page.screenshot({ path: `${OUT}/${label}-new-product.png` });
+    await closeHub();
+
+    // The reminder email's button.
+    await page.goto(`${BASE}/?add-product=1`, { waitUntil: 'domcontentloaded' });
+    await newProductForm().waitFor({ state: 'visible' });
+    check(`${label}: the reminder email's link opens a new product form`, true);
+    check(`${label}: the link is cleared from the address`, !page.url().includes('add-product'));
+    await closeHub();
+
+    // The reminder under the bell, then in the full notification list.
+    await page.getByRole('button', { name: /^Notifications/ }).first().click();
+    await page.getByRole('button').filter({ hasText: 'Your store has nothing for sale yet' }).first().click();
+    await newProductForm().waitFor({ state: 'visible' });
+    check(`${label}: tapping the reminder under the bell opens a new product form`, true);
+    await closeHub();
+
+    await page.getByRole('button', { name: /^Notifications/ }).first().click();
+    await page.getByRole('button', { name: /View all notifications/ }).click();
+    const list = page.getByRole('dialog', { name: 'Notifications' });
+    await list.getByText('Your store has nothing for sale yet').click();
+    await newProductForm().waitFor({ state: 'visible' });
+    check(`${label}: tapping it in the full notification list opens a new product form`, true);
+    await closeHub();
+
+    await page.getByRole('button', { name: 'Hide this reminder' }).click();
+    check(`${label}: the owner can hide the banner`, !(await visible(page, banner)));
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
   await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
   await openOperationsCenter(ops, { width: 1440, height: 900 }, 'ops-desktop');
   await openOperationsCenter(ops, { width: 1440, height: 900 }, 'ops-dark', 'dark');
+  await openEmptyStoreOwner({ width: 390, height: 844 }, 'empty-store-phone');
+  await openEmptyStoreOwner({ width: 1440, height: 900 }, 'empty-store-desktop');
   await openSingleListingSeller({ width: 390, height: 844 }, 'listing-phone');
   await openSingleListingSeller({ width: 1440, height: 900 }, 'listing-desktop');
   await openDesktop();

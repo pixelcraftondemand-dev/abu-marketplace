@@ -4,6 +4,7 @@ import { api, type AppNotification, type NotificationCategory } from '../service
 import type { Order } from '../types';
 import { formatNotificationTime, NOTIFICATION_FILTERS } from '../lib/notifications';
 import { isFinishedOrder, isSaleNotification, orderStatusLabel } from '../lib/orderMilestones';
+import { isEmptyStoreReminder } from '../lib/emptyStore';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { NotificationIcon } from './NotificationIcon';
 
@@ -21,6 +22,8 @@ interface NotificationInboxProps {
   onOpenOrder?: (order: Order) => void;
   /** Opens the inbox where a seller packs and tracks what they sold. */
   onOpenSale?: () => void;
+  /** The "your store has nothing for sale" reminder opens a new product form. */
+  onOpenAddProduct?: () => void;
 }
 
 /**
@@ -35,6 +38,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
   orders = [],
   onOpenOrder,
   onOpenSale,
+  onOpenAddProduct,
 }) => {
   const [filter, setFilter] = useState<NotificationCategory>('all');
   const [rows, setRows] = useState<AppNotification[]>([]);
@@ -154,6 +158,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
 
   const handleRowClick = (notification: AppNotification) => {
     if (isSaleNotification(notification)) onOpenSale?.();
+    if (isEmptyStoreReminder(notification)) onOpenAddProduct?.();
     if (notification.read_at) return;
     const readAt = new Date().toISOString();
     setRows((previous) =>

@@ -113,6 +113,10 @@ type DashboardTab = 'overview' | 'products' | 'settings';
 interface MerchantDashboardProps {
   currentUserEmail?: string;
   onOpenStorefront?: (slug: string) => void;
+  /** Open on the Products tab with a new product form, e.g. from an "add a product" reminder. */
+  startAdding?: boolean;
+  /** Reports how many products the store has whenever the dashboard reads them. */
+  onProductCount?: (count: number) => void;
 }
 
 /**
@@ -122,8 +126,17 @@ interface MerchantDashboardProps {
 export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   currentUserEmail,
   onOpenStorefront,
+  startAdding = false,
+  onProductCount,
 }) => {
-  const [tab, setTab] = useState<DashboardTab>('overview');
+  const [tab, setTab] = useState<DashboardTab>(startAdding ? 'products' : 'overview');
+  // Asks the products tab to open a new product form once, then clears.
+  const [addRequested, setAddRequested] = useState(startAdding);
+  useEffect(() => {
+    if (!startAdding) return;
+    setTab('products');
+    setAddRequested(true);
+  }, [startAdding]);
   const [overview, setOverview] = useState<MerchantOverview | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
@@ -235,6 +248,12 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
     () => products.filter((product) => product.isActive && product.stockCount <= 3),
     [products],
   );
+
+  // Products on sale, which is what buyers (and the "nothing for sale" reminder) go by.
+  const onSaleCount = overview ? products.filter((product) => product.isActive).length : null;
+  useEffect(() => {
+    if (onSaleCount !== null) onProductCount?.(onSaleCount);
+  }, [onSaleCount, onProductCount]);
 
   const awaitingCount = sales?.awaitingDispatchCount ?? 0;
   const shownOrders =
@@ -398,6 +417,27 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           </button>
         ))}
       </div>
+
+      {tab === 'overview' && sales && onSaleCount === 0 && (
+        <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50">
+          <p className="text-xs font-extrabold">Your store has nothing for sale yet</p>
+          <p className="mt-1 text-[11px] leading-relaxed">
+            Buyers can visit {store.name}, but they cannot order until you add a product. It takes a few
+            minutes: a clear photo, the price and how many you have.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setTab('products');
+              setAddRequested(true);
+            }}
+            className="mt-2 inline-flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 text-[11px] font-bold text-white hover:bg-[#002541] dark:bg-[#00875A]"
+          >
+            <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+            {products.length === 0 ? 'Add your first product' : 'Add a product'}
+          </button>
+        </div>
+      )}
 
       {tab === 'overview' && sales && (
         <div className="space-y-3">
@@ -667,6 +707,8 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       {tab === 'products' && (
         <ProductsPanel
           products={products}
+          startAdding={addRequested}
+          onStartedAdding={() => setAddRequested(false)}
           onSaved={async (message) => {
             flash(message);
             await load();
@@ -845,7 +887,10 @@ async function dataUrlToImageFile(dataUrl: string): Promise<File> {
 const ProductsPanel: React.FC<{
   products: MerchantProduct[];
   onSaved: (message: string) => Promise<void>;
-}> = ({ products, onSaved }) => {
+  /** Open the new product form straight away. */
+  startAdding?: boolean;
+  onStartedAdding?: () => void;
+}> = ({ products, onSaved, startAdding = false, onStartedAdding }) => {
   const [editing, setEditing] = useState<MerchantProduct | 'new' | null>(null);
   const [draft, setDraft] = useState<MerchantProductInput>(emptyProduct('Phones & Tablets'));
   const [busy, setBusy] = useState(false);
@@ -945,6 +990,13 @@ const ProductsPanel: React.FC<{
     setDraft(emptyProduct('Others'));
     setEditing('new');
   };
+  useEffect(() => {
+    if (!startAdding) return;
+    openNew();
+    onStartedAdding?.();
+    // openNew only resets the draft; running it for this request alone is the point.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [startAdding]);
 
   const openEdit = (product: MerchantProduct) => {
     setError('');

@@ -69,6 +69,7 @@ import {
 } from './lib/applicationInbox';
 import { buildOrderInbox } from './lib/orderInbox';
 import { isOrderMilestoneNotification, isSaleNotification } from './lib/orderMilestones';
+import { ADD_PRODUCT_PARAM } from './lib/emptyStore';
 import { mergeInboxMessages } from './lib/inbox';
 
 import { 
@@ -113,7 +114,8 @@ import {
   Hammer,
   Bike,
   BookOpen,
-  ShoppingBag
+  ShoppingBag,
+  PackagePlus
 } from 'lucide-react';
 
 // Panels most shoppers never open load on first use instead of in the main bundle.
@@ -977,6 +979,41 @@ export default function App() {
     );
   };
 
+  // A live store with nothing on sale. The dashboard's own count is fresher than the public
+  // store list, which is cached for a short while after a product is saved.
+  const [ownStoreOnSale, setOwnStoreOnSale] = useState<number | null>(null);
+  const [startAddingProduct, setStartAddingProduct] = useState(false);
+  const [emptyStoreBannerHidden, setEmptyStoreBannerHidden] = useState(false);
+  const storeIsEmpty = Boolean(userStore) && (ownStoreOnSale ?? userStore?.productCount ?? 1) === 0;
+
+  /** Opens the store dashboard on a new product form, from a reminder or the banner. */
+  const openAddProduct = () => {
+    if (intent !== 'seller') handleChooseIntent('seller');
+    setStartAddingProduct(true);
+    setMerchantHubTab('dashboard');
+    if (!activeUser) {
+      setPendingMerchantHub(true);
+      handleOpenAuth('login');
+      return;
+    }
+    setIsMerchantHubOpen(true);
+  };
+
+  // The empty-store reminder email links here with ?add-product=1.
+  const [wantsAddProduct, setWantsAddProduct] = useState(
+    () => new URLSearchParams(window.location.search).get(ADD_PRODUCT_PARAM) === '1',
+  );
+  useEffect(() => {
+    if (!wantsAddProduct || !clerkLoaded) return;
+    setWantsAddProduct(false);
+    const url = new URL(window.location.href);
+    url.searchParams.delete(ADD_PRODUCT_PARAM);
+    window.history.replaceState({}, '', url);
+    openAddProduct();
+    // Runs once for the address the owner arrived on, after sign-in state is known.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsAddProduct, clerkLoaded]);
+
   /** Seller tools stay hidden outside the Selling experience, so guide the visitor there. */
   const handleSellerOnlyHint = () => {
     showToast('Switch to the Selling experience to open the seller hub');
@@ -1272,6 +1309,7 @@ export default function App() {
                 onMarkAllRead: notifications.markAllRead,
                 onRead: notifications.markRead,
                 onOpenSale: openInbox,
+                onOpenAddProduct: openAddProduct,
               }
             : undefined
         }
@@ -1306,6 +1344,33 @@ export default function App() {
         </div>
       )}
 
+      {activeUser && userStore && storeIsEmpty && newSalesCount === 0 && !emptyStoreBannerHidden && (
+        <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
+          <div className="flex min-h-12 w-full items-center gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50">
+            <PackagePlus className="h-5 w-5 shrink-0" aria-hidden="true" />
+            <p className="min-w-0 flex-1 text-sm">
+              <span className="font-bold">{userStore.name} has nothing for sale yet.</span>{' '}
+              Buyers cannot order until you add a product.
+            </p>
+            <button
+              type="button"
+              onClick={openAddProduct}
+              className="shrink-0 rounded bg-[#0B3B60] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#002541] dark:bg-[#00875A] cursor-pointer"
+            >
+              Add a product
+            </button>
+            <button
+              type="button"
+              onClick={() => setEmptyStoreBannerHidden(true)}
+              aria-label="Hide this reminder"
+              className="shrink-0 rounded p-1 text-amber-900 hover:bg-amber-100 dark:text-amber-100 dark:hover:bg-amber-900/40 cursor-pointer"
+            >
+              <X className="h-4 w-4" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* VIEW: BLUE-COLLAR SERVICES */}
       {activeView === 'services' && (
         <DeferredView>
@@ -1322,7 +1387,10 @@ export default function App() {
       {activeView === 'stores' && (
         <DeferredView>
         <StoresDirectoryView
-          stores={stores}
+          // Stores with something to buy first; the newest-first order holds within each group.
+          stores={[...stores].sort(
+            (a, b) => Number((b.productCount ?? 0) > 0) - Number((a.productCount ?? 0) > 0),
+          )}
           onSelectStore={handleSelectStore}
           onOpenCreateStore={() => handleOpenMerchantHub('store')}
           showCreateStoreCta={intent === 'seller'}
@@ -1619,9 +1687,10 @@ export default function App() {
                 </div>
               </section>
 
-              {/* SECTION: Verified Storefronts (newly approved merchants lead) */}
+              {/* SECTION: Verified Storefronts (newly approved merchants lead). A store
+                  with nothing to buy yet stays in the store directory, not on the home page. */}
               <StoreSpotlight
-                stores={homeStores}
+                stores={homeStores.filter((store) => (store.productCount ?? 0) > 0)}
                 title="Verified Stores & Showrooms"
                 subtitle="Newly approved merchants appear first"
                 onSelectStore={handleSelectStore}
@@ -2388,6 +2457,10 @@ export default function App() {
           setIsNotificationInboxOpen(false);
           openInbox();
         }}
+        onOpenAddProduct={() => {
+          setIsNotificationInboxOpen(false);
+          openAddProduct();
+        }}
       />
 
       {/* Merchant application inbox: receipts and review decisions. */}
@@ -2478,6 +2551,7 @@ export default function App() {
           isOpen={isMerchantHubOpen}
           onClose={() => {
             setIsMerchantHubOpen(false);
+            setStartAddingProduct(false);
             // An approval, or a product saved from the dashboard, may have landed while the
             // hub was open, so pick both the merchant's store and the public catalog up.
             void refreshMyStore();
@@ -2492,6 +2566,8 @@ export default function App() {
           stores={stores}
           onOpenAuth={() => handleOpenAuth('login')}
           initialTab={merchantHubTab}
+          startAddingProduct={startAddingProduct}
+          onStoreProductCount={setOwnStoreOnSale}
           onApplicationsUpdated={handleApplicationsUpdated}
           onViewStorefront={(store) => {
             setIsMerchantHubOpen(false);

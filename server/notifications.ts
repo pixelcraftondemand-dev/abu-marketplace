@@ -98,6 +98,29 @@ export async function createNotification(
   return data as NotificationRow;
 }
 
+/**
+ * How many notifications about one thing a user already has, and when the latest came.
+ * Reminders use it to space themselves out; a failed read throws so nothing is resent.
+ */
+export async function notificationHistory(
+  userId: string,
+  entityType: string,
+  entityId: string,
+): Promise<{ count: number; lastAt: string | null }> {
+  if (!isSupabaseConfigured()) throw new Error('The database is not configured');
+  const { data, error, count } = await supabaseAdmin
+    .from('notifications')
+    .select('created_at', { count: 'exact' })
+    .eq('user_id', userId)
+    .eq('entity_type', entityType)
+    .eq('entity_id', entityId)
+    .order('created_at', { ascending: false })
+    .limit(1);
+  if (error) throw new Error(`Could not read notifications: ${error.message}`);
+  const rows = (data || []) as Array<{ created_at: string }>;
+  return { count: count ?? rows.length, lastAt: rows[0]?.created_at ?? null };
+}
+
 export type OrderMilestone = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
 
 /**

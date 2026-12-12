@@ -170,13 +170,13 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                 <div title="Orders reported by this merchant on ABU">
                   <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Merchant orders</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-200 tabular-nums">
-                    {store.totalSales}+
+                    {store.totalSales > 0 ? `${store.totalSales}+` : 'None yet'}
                   </span>
                 </div>
                 <div title="Products this store currently lists on its own storefront">
                   <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Live listings</span>
                   <span className="font-bold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums">
-                    {store.productCount === 0 ? 'None yet' : `${store.productCount} item${store.productCount === 1 ? '' : 's'}`}
+                    {store.productCount === 0 ? 'Opening soon' : `${store.productCount} item${store.productCount === 1 ? '' : 's'}`}
                   </span>
                 </div>
               </div>

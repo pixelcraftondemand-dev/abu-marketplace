@@ -238,6 +238,10 @@ interface MerchantHubModalProps {
   onApplicationsUpdated?: (applications: StoreSubmission[]) => void;
   /** Opens the merchant's public storefront from the dashboard. */
   onViewStorefront?: (store: VendorStore) => void;
+  /** Open the dashboard on a new product form. */
+  startAddingProduct?: boolean;
+  /** How many products the owner's store has on sale, read fresh by the dashboard. */
+  onStoreProductCount?: (count: number) => void;
 }
 
 export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
@@ -252,6 +256,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   initialTab,
   onApplicationsUpdated,
   onViewStorefront,
+  startAddingProduct = false,
+  onStoreProductCount,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'store' | 'single_product' | 'service' | 'applications' | 'analytics' | 'dashboard' | undefined
@@ -1033,6 +1039,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
           {activeTab === 'dashboard' && approvedStoreApplication && (
             <MerchantDashboard
               currentUserEmail={currentUser?.email}
+              startAdding={startAddingProduct}
+              onProductCount={onStoreProductCount}
               onOpenStorefront={(slug) => {
                 const live = stores.find((store) => store.slug.toLowerCase() === slug.toLowerCase());
                 if (live && onViewStorefront) {

@@ -722,6 +722,13 @@ export async function approvedListings<T extends Product | BlueCollarService>(
   }
 }
 
+/** Approved store applications with their owners, read fresh; a failure throws. */
+export async function approvedStoreRows(seams?: SubmissionSeams): Promise<SubmissionRow[]> {
+  const { data, error } = await storeFor(seams).listApproved('store');
+  if (error) throw new Error(`Could not load approved stores: ${error}`);
+  return data || [];
+}
+
 /** Every approved submission, newest first — these are live stores. */
 export async function approvedStores(seams?: SubmissionSeams): Promise<VendorStore[]> {
   if (!seams?.store && !isSupabaseConfigured()) return [];
