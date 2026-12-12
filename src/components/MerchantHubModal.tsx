@@ -782,14 +782,13 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     setStoreError('');
     setSuccessMessage('');
     const price = parseFloat(singlePrice) || 100;
-    const originalPrice = Math.round(price * 1.2);
 
     const productPayload: Partial<Product> = {
       title: singleTitle.trim(),
       category: singleCategory,
       priceSLE: price,
-      originalPriceSLE: originalPrice,
-      discountPercent: 15,
+      originalPriceSLE: price,
+      discountPercent: 0,
       stockCount: 1,
       // No photo means no photo: a stock image of a different item (a cooker for
       // towels, shoes for a shirt) misleads the shopper. The card shows the branded

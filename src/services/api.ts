@@ -431,6 +431,18 @@ export const api = {
     }
   },
 
+  /** One public listing, for a shared link. Null when it is gone or cannot be reached. */
+  async getProduct(id: string): Promise<Product | null> {
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(id)}`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return (data?.data as Product) ?? null;
+    } catch {
+      return null;
+    }
+  },
+
   // 2. Add product (Merchant Hub: Store or Single Item)
   async createProduct(productData: Partial<Product>): Promise<Product> {
     const res = await authFetch('/api/products', {

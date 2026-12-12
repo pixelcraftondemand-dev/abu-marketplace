@@ -244,7 +244,7 @@ export function toPublicProduct(
     }) as Product['category'],
     priceSLE: price,
     originalPriceSLE: numberOr(row.original_price_sle, price),
-    rating: 5,
+    rating: 0,
     reviewCount: 0,
     soldCount: 0,
     stockCount: numberOr(row.stock_count),

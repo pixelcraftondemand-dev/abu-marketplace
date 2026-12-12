@@ -105,7 +105,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
         />
 
         {/* Discount Badge if available */}
-        {product.discountPercent && product.discountPercent > 0 && (
+        {(product.discountPercent ?? 0) > 0 && (
           <div className="absolute top-2 left-2 bg-gradient-to-r from-[#D84315] to-[#e2542a] text-white text-[10px] font-extrabold px-2 py-0.5 rounded-full shadow-sm">
             -{product.discountPercent}%
           </div>

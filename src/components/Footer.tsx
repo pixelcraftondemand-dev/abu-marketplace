@@ -68,9 +68,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <ShieldCheck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-white text-xs">Verified Merchants</h4>
+              <h4 className="font-bold text-white text-xs">Reviewed Sellers</h4>
               <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
-                Tested products inspected before delivery.
+                Every seller is checked by ABU before they go live.
               </p>
             </div>
           </div>
@@ -90,9 +90,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <RotateCcw className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-white text-xs">Buyer Protection</h4>
+              <h4 className="font-bold text-white text-xs">Check Before You Pay</h4>
               <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
-                Inspection guarantee on arrival.
+                Look over your order when it arrives, then pay.
               </p>
             </div>
           </div>

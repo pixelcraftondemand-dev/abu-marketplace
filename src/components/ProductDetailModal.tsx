@@ -56,11 +56,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     const priceFormatted = new Intl.NumberFormat('en-US').format(product.priceSLE);
     const shareOrigin = PRODUCTION_ORIGIN
       || (typeof window !== 'undefined' ? window.location.origin : 'https://abumarketplace.shop');
-    const sharePath = typeof window !== 'undefined' ? window.location.pathname : '/';
-    const shareUrl = `${shareOrigin}${sharePath}?product=${encodeURIComponent(product.id)}`;
+    // /p/<id> gives WhatsApp and Facebook a preview with this product's photo and price.
+    const shareUrl = `${shareOrigin}/p/${encodeURIComponent(product.id)}`;
 
     const shareTitle = `${product.title} - ABU Marketplace`;
-    const shareMessage = `Check out "${product.title}" on ABU Marketplace for SLE ${priceFormatted}!\nImmediate delivery available across Sierra Leone:\n${shareUrl}`;
+    const shareMessage = `Check out "${product.title}" on ABU Marketplace for SLE ${priceFormatted}!\nPay when it is delivered in Sierra Leone:\n${shareUrl}`;
 
     // 1. Try Web Share API (native on mobile devices - Android/iOS WhatsApp chooser)
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
@@ -193,17 +193,18 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <span>{product.sellerName}</span>
                 </div>
                 <div className="text-[11px] text-[#42474e] dark:text-slate-300">
-                  {product.sellerLocation} · {product.sellerRating} ★ Merchant Score
+                  {product.sellerLocation}
+                  {product.sellerRating > 0 && <> · {product.sellerRating} ★ from buyers</>}
                 </div>
                 <div className="text-[10px] text-[#5A6872] dark:text-slate-400">
-                  Verified = identity, contact details and stock reviewed by ABU.
+                  ABU checked this seller before the listing went live.
                 </div>
               </div>
                               <span
-                title="ABU has reviewed this seller's identity, contact details and listed stock."
+                title="ABU checked this seller's application before the listing went live."
                 className="text-[11px] font-bold text-[#00875A] dark:text-emerald-300 bg-white dark:bg-[#0E1720] px-2 py-1 rounded border border-[#00875A]/20 dark:border-emerald-500/30"
               >
-                Verified merchant
+                Reviewed seller
               </span>
             </div>
           </div>
@@ -216,20 +217,28 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 {product.title}
               </h1>
 
-              {/* Rating & Sold Volume */}
+              {/* Rating and sales, only once there are real ones */}
               <div className="flex items-center gap-2 text-xs text-[#5A6872] dark:text-slate-400 mb-3">
-                <div className="flex items-center text-[#d97706] font-bold">
-                  <Star className="w-4 h-4 fill-[#d97706] mr-1" />
-                  <span>{product.rating.toFixed(1)}</span>
-                </div>
-                <span>·</span>
-                <span className="tabular-nums font-medium text-[#1A242D] dark:text-slate-200">
-                  {product.reviewCount} reviews
-                </span>
-                <span>·</span>
-                <span className="text-[#00875A] dark:text-[#8df7c1] font-semibold">
-                  {product.soldCount}+ fulfilled
-                </span>
+                {product.reviewCount > 0 ? (
+                  <>
+                    <div className="flex items-center text-[#d97706] font-bold">
+                      <Star className="w-4 h-4 fill-[#d97706] mr-1" />
+                      <span>{product.rating.toFixed(1)}</span>
+                    </div>
+                    <span>·</span>
+                    <span className="tabular-nums font-medium text-[#1A242D] dark:text-slate-200">
+                      {product.reviewCount} {product.reviewCount === 1 ? 'review' : 'reviews'}
+                    </span>
+                  </>
+                ) : (
+                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">New listing · No reviews yet</span>
+                )}
+                {product.soldCount > 0 && (
+                  <>
+                    <span>·</span>
+                    <span className="text-[#00875A] dark:text-[#8df7c1] font-semibold">{product.soldCount} sold</span>
+                  </>
+                )}
               </div>
 
               {/* Pricing Box */}

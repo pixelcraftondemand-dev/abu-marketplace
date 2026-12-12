@@ -157,6 +157,13 @@ const VIEW_PATHS: Record<string, string> = {
   credits: '/credits',
 };
 
+/** The product a shared link points at: /p/<id>, or the older ?product=<id>. */
+function sharedProductIdFrom(location: Location): string | null {
+  const match = location.pathname.match(/^\/p\/([^/]+)\/?$/);
+  if (match) return decodeURIComponent(match[1]);
+  return new URLSearchParams(location.search).get('product');
+}
+
 /** Both the canonical paths and the older aliases resolve to the same view. */
 const viewFromPath = (path: string): ViewMode | null => {
   if (path === '/' || path === '/marketplace') return 'marketplace';
@@ -844,6 +851,30 @@ export default function App() {
     }, 3000);
   };
 
+  // A product link shared on WhatsApp (/p/<id>, or the older ?product=<id>) opens that
+  // product, instead of leaving the visitor on the home page to hunt for it.
+  useEffect(() => {
+    const id = sharedProductIdFrom(window.location);
+    if (!id) return;
+    void api.getProduct(id).then((product) => {
+      if (product) {
+        setSelectedProduct(product);
+        return;
+      }
+      window.history.replaceState({}, '', '/');
+      showToast('That listing is no longer on ABU. Here is what is for sale now.');
+    });
+    // Runs once, for the address the visitor arrived on.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const closeProduct = () => {
+    setSelectedProduct(null);
+    // Closing a shared product returns the address to the shop, so a reload does not
+    // reopen it and the next share starts from a clean link.
+    if (sharedProductIdFrom(window.location)) window.history.replaceState({}, '', '/');
+  };
+
   // The delivery destination picks itself: a saved choice from an earlier visit wins,
   // otherwise the browser position is matched to the nearest delivery hub. Both outcomes
   // are stored, so the shopper is never asked twice and a manual pick is never overridden.
@@ -1252,7 +1283,7 @@ export default function App() {
       <AuthHealthBanner isAdmin={isAdmin || user?.publicMetadata?.role === 'admin'} />
 
       {/* Primary Semantic H1 for SEO Ranking (#1 for ABU, abu, Marketplace) */}
-      <h1 className="sr-only">ABU Marketplace (abu) — Sierra Leone&apos;s #1 Online Marketplace</h1>
+      <h1 className="sr-only">ABU Marketplace: buy, sell and hire in Sierra Leone</h1>
 
       {/* Everything below the header is the page's main landmark. */}
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20 focus:outline-none">
@@ -1564,10 +1595,10 @@ export default function App() {
               <section className="w-full">
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
-                    Top Picks & Best Sellers
+                    Latest on ABU
                   </h2>
                   <button
-                    onClick={() => setSortBy('sold')}
+                    onClick={() => setSortBy('featured')}
                     className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                   >
                     View All
@@ -1598,154 +1629,164 @@ export default function App() {
               />
 
               {/* SECTION 2: Fashion & Footwear (West African Couture & Leather) */}
-              <section className="w-full">
-                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <Sparkles className="w-4 h-4 text-[#D84315] shrink-0" />
-                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                      Fashion & Footwear Spotlight
-                    </h2>
+              {fashionProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Sparkles className="w-4 h-4 text-[#D84315] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Fashion & Footwear Spotlight
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Fashion & Footwear')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({fashionProducts.length})
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setSelectedCategory('Fashion & Footwear')}
-                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    View All ({fashionProducts.length})
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
-                  {fashionProducts.slice(0, 6).map((prod) => (
-                    <ProductCard
-                      key={prod.id}
-                      product={prod}
-                      onSelect={(p) => setSelectedProduct(p)}
-                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
-                      isWishlisted={isWishlisted(prod)}
-                      onToggleWishlist={handleToggleWishlist}
-                    />
-                  ))}
-                </div>
-              </section>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {fashionProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* SECTION 3: Solar & Power Backup */}
-              <section className="w-full">
-                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <Sun className="w-4 h-4 text-[#FF6600] shrink-0" />
-                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                      Solar & Power Backup Systems
-                    </h2>
+              {solarProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Sun className="w-4 h-4 text-[#FF6600] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Solar & Power Backup Systems
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Solar & Power')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({solarProducts.length})
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setSelectedCategory('Solar & Power')}
-                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    View All ({solarProducts.length})
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
-                  {solarProducts.slice(0, 6).map((prod) => (
-                    <ProductCard
-                      key={prod.id}
-                      product={prod}
-                      onSelect={(p) => setSelectedProduct(p)}
-                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
-                      isWishlisted={isWishlisted(prod)}
-                      onToggleWishlist={handleToggleWishlist}
-                    />
-                  ))}
-                </div>
-              </section>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {solarProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* SECTION 4: Phones & Technology */}
-              <section className="w-full">
-                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <Smartphone className="w-4 h-4 text-[#00875A] shrink-0" />
-                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                      Phones & Mobile Tech
-                    </h2>
+              {phoneProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Smartphone className="w-4 h-4 text-[#00875A] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Phones & Mobile Tech
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Phones & Tablets')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({phoneProducts.length})
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setSelectedCategory('Phones & Tablets')}
-                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    View All ({phoneProducts.length})
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
-                  {phoneProducts.slice(0, 6).map((prod) => (
-                    <ProductCard
-                      key={prod.id}
-                      product={prod}
-                      onSelect={(p) => setSelectedProduct(p)}
-                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
-                      isWishlisted={isWishlisted(prod)}
-                      onToggleWishlist={handleToggleWishlist}
-                    />
-                  ))}
-                </div>
-              </section>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {phoneProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* SECTION 5: Audio & Gear */}
-              <section className="w-full">
-                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <Headphones className="w-4 h-4 text-[#7A1CAC] shrink-0" />
-                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                      Electronics & Audio Gear
-                    </h2>
+              {techProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <Headphones className="w-4 h-4 text-[#7A1CAC] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Electronics & Audio Gear
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Electronics & Audio')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({techProducts.length})
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setSelectedCategory('Electronics & Audio')}
-                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    View All ({techProducts.length})
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
-                  {techProducts.slice(0, 6).map((prod) => (
-                    <ProductCard
-                      key={prod.id}
-                      product={prod}
-                      onSelect={(p) => setSelectedProduct(p)}
-                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
-                      isWishlisted={isWishlisted(prod)}
-                      onToggleWishlist={handleToggleWishlist}
-                    />
-                  ))}
-                </div>
-              </section>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {techProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* SECTION 6: Home & Kitchen Living */}
-              <section className="w-full">
-                <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
-                  <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                    <UtensilsCrossed className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
-                    <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                      Home & Kitchen Living
-                    </h2>
+              {homeProducts.length > 0 && (
+                <section className="w-full">
+                  <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
+                    <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
+                      <UtensilsCrossed className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
+                      <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
+                        Home & Kitchen Living
+                      </h2>
+                    </div>
+                    <button
+                      onClick={() => setSelectedCategory('Home & Living')}
+                      className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
+                    >
+                      View All ({homeProducts.length})
+                    </button>
                   </div>
-                  <button
-                    onClick={() => setSelectedCategory('Home & Living')}
-                    className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
-                  >
-                    View All ({homeProducts.length})
-                  </button>
-                </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
-                  {homeProducts.slice(0, 6).map((prod) => (
-                    <ProductCard
-                      key={prod.id}
-                      product={prod}
-                      onSelect={(p) => setSelectedProduct(p)}
-                      onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
-                      isWishlisted={isWishlisted(prod)}
-                      onToggleWishlist={handleToggleWishlist}
-                    />
-                  ))}
-                </div>
-              </section>
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                    {homeProducts.slice(0, 6).map((prod) => (
+                      <ProductCard
+                        key={prod.id}
+                        product={prod}
+                        onSelect={(p) => setSelectedProduct(p)}
+                        onAddToCart={(p, e) => handleAddToCart(p, 1, e)}
+                        isWishlisted={isWishlisted(prod)}
+                        onToggleWishlist={handleToggleWishlist}
+                      />
+                    ))}
+                  </div>
+                </section>
+              )}
 
               {/* SECTION: Groceries & Non-Perishable Foods */}
               {groceryProducts.length > 0 && (
@@ -2274,7 +2315,7 @@ export default function App() {
       {selectedProduct && (
         <ProductDetailModal
           product={selectedProduct}
-          onClose={() => setSelectedProduct(null)}
+          onClose={closeProduct}
           onAddToCart={(prod, qty, variant) => handleAddToCart(prod, qty, undefined, variant)}
           onFastBuy={handleFastBuy}
           currentLocation={currentLocation}

@@ -97,6 +97,7 @@ import {
   type FulfillmentStatus,
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
+import { honestListing, withProductPreview } from './server/listings.js';
 import {
   AnbarrPayError,
   anbarrConfigFromEnv,
@@ -700,7 +701,7 @@ app.get('/api/products', async (req: Request, res: Response) => {
   }
 
   cachePublicly(res);
-  res.json({ success: true, count: result.length, data: result });
+  res.json({ success: true, count: result.length, data: result.map(honestListing) });
 });
 
 app.get('/api/products/:id', async (req: Request, res: Response) => {
@@ -713,7 +714,44 @@ app.get('/api/products/:id', async (req: Request, res: Response) => {
     return res.status(404).json({ success: false, error: 'Product not found' });
   }
   cachePublicly(res);
-  res.json({ success: true, data: product });
+  res.json({ success: true, data: honestListing(product) });
+});
+
+/**
+ * A shared product link (/p/:id). WhatsApp and Facebook read the link preview from the
+ * page itself, so this serves the normal app page with that product's name, price and
+ * photo in the preview tags. The app then opens the product from the address.
+ */
+let appPageCache: { html: string; at: number } | null = null;
+async function appPage(req: Request): Promise<string | null> {
+  if (appPageCache && Date.now() - appPageCache.at < 5 * 60 * 1000) return appPageCache.html;
+  let html: string | null = null;
+  const built = path.resolve(__dirname, 'dist', 'index.html');
+  if (fs.existsSync(built)) {
+    html = fs.readFileSync(built, 'utf8');
+  } else if (process.env.VERCEL) {
+    // On Vercel the page is a static file next to this function, not inside it.
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const res = await fetch(`https://${host}/index.html`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+    html = res?.ok ? await res.text() : null;
+  }
+  if (html) appPageCache = { html, at: Date.now() };
+  return html;
+}
+
+app.get('/p/:id', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const html = await appPage(req);
+    // In development Vite serves the page itself.
+    if (!html) return next();
+    const [approved, merchant] = await Promise.all([approvedListings<Product>('product'), merchantCatalog()]);
+    const product = [...merchant, ...approved, ...products].find((p) => p.id === req.params.id);
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
+    res.type('html').send(product ? withProductPreview(html, honestListing(product), 'https://abumarketplace.shop') : html);
+  } catch (err) {
+    console.error('[share] product page failed:', err);
+    next();
+  }
 });
 
 // Add new product (Merchant Hub)
@@ -742,10 +780,10 @@ app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Re
       description: cleanDescription,
     }) as Product['category'],
     priceSLE: price,
-    originalPriceSLE: Math.round(price * 1.25),
-    discountPercent: 20,
-    rating: 5.0,
-    reviewCount: 1,
+    originalPriceSLE: price,
+    discountPercent: 0,
+    rating: 0,
+    reviewCount: 0,
     soldCount: 0,
     stockCount: sanitizeNumber(stockCount, 5, 100000),
     // Never attach a stock photo of a different product; the UI shows a category
