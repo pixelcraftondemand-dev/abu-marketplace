@@ -58,8 +58,6 @@ import {
   STORE_LOGO_TYPES,
   prepareStoreLogo,
 } from '../lib/logoImage';
-import { useMarket } from '../lib/market';
-import { COUNTRIES, CURRENCIES, countryInfo, countryName, currencyOf, type CountryCode } from '../lib/westAfrica';
 
 /** Why a chosen file cannot be used as a store logo, or null when it can be. */
 export const describeLogoFileProblem = (file: File): string | null => {
@@ -375,11 +373,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   const [storeName, setStoreName] = useState('');
   const [storeTagline, setStoreTagline] = useState('');
   const [storeDesc, setStoreDesc] = useState('');
-  // Each country is its own market: a store trades, prices and delivers in one country.
-  const market = useMarket();
-  const [storeCountry, setStoreCountry] = useState<CountryCode>(market.country);
   const [storeHub, setStoreHub] = useState('Freetown Central');
-  const [storeCity, setStoreCity] = useState('');
   const [storeStreet, setStoreStreet] = useState('');
   const [storePhone, setStorePhone] = useState('');
   const [storeLogoUrl, setStoreLogoUrl] = useState('');
@@ -505,7 +499,6 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   const [singleSellerName, setSingleSellerName] = useState('');
   const [singlePhone, setSinglePhone] = useState('');
   const [singleLocation, setSingleLocation] = useState('Aberdeen, Freetown');
-  const [singleCountry, setSingleCountry] = useState<CountryCode>(market.country);
   const [singleDesc, setSingleDesc] = useState('');
   const [singleImage, setSingleImage] = useState('');
   const [singleImageError, setSingleImageError] = useState('');
@@ -739,21 +732,16 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       return;
     }
     setIsSubmitting(true);
-    const inSierraLeone = storeCountry === 'SL';
     const detection = detectCarrier(storePhone);
-    const city = storeCity.trim() || countryInfo(storeCountry).mainCity;
 
-    const storePayload: Partial<VendorStore> & { country: CountryCode } = {
-      country: storeCountry,
+    const storePayload: Partial<VendorStore> = {
       name: storeName.trim(),
-      tagline: storeTagline.trim() || `Verified ${countryName(storeCountry)} merchant store`,
+      tagline: storeTagline.trim() || 'Verified Sierra Leone Merchant Store',
       description: storeDesc.trim() || 'Authorized distributor on ABU Marketplace.',
-      locationHub: inSierraLeone ? storeHub : city,
-      streetAddress: storeStreet.trim() || (inSierraLeone ? 'Freetown' : city),
+      locationHub: storeHub,
+      streetAddress: storeStreet.trim() || 'Freetown',
       phone: storePhone.trim(),
-      // Payouts to Orange Money or Afrimoney exist in Sierra Leone only; elsewhere
-      // buyers pay the seller in cash on delivery.
-      payoutProvider: inSierraLeone ? detection.carrier || 'orange' : 'cash',
+      payoutProvider: detection.carrier || 'orange',
       payoutPhone: storePhone.trim(),
       logo: storeLogoUrl || '/products/flagship_smartphone_device_1791485459581.jpg',
     };
@@ -802,7 +790,6 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     const price = parseFloat(singlePrice) || 100;
 
     const productPayload: Partial<Product> = {
-      country: singleCountry,
       title: singleTitle.trim(),
       category: singleCategory,
       priceSLE: price,
@@ -814,8 +801,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       // category placeholder until the seller adds the real picture.
       image: singleImage.trim(),
       sellerName: singleSellerName.trim() || 'Individual Seller',
-      sellerLocation: singleCountry === 'SL' ? `${singleLocation} (Verified)` : countryInfo(singleCountry).mainCity,
-      description: singleDesc.trim() || `Condition: ${singleCondition}. Direct seller pickup or delivery in ${countryName(singleCountry)}.`,
+      sellerLocation: `${singleLocation} (Verified)`,
+      description: singleDesc.trim() || `Condition: ${singleCondition}. Direct seller pickup or delivery in Sierra Leone.`,
       condition: singleCondition,
       sellerType: 'individual',
       sellerPhone: singlePhone,
@@ -1126,27 +1113,6 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 </div>
               </div>
 
-              <div>
-                <label htmlFor="store-country" className="block font-bold text-[#1A242D] mb-1">
-                  Country you sell in *
-                </label>
-                <select
-                  id="store-country"
-                  value={storeCountry}
-                  onChange={(e) => setStoreCountry(e.target.value as CountryCode)}
-                  className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
-                >
-                  {COUNTRIES.map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.flag} {option.name.en} · prices in {option.currency}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[11px] text-[#5A6872]">
-                  Your store's prices are in this country's currency, and you deliver to buyers there. ABU riders and mobile-money payouts are in Sierra Leone for now; elsewhere buyers pay you on delivery.
-                </p>
-              </div>
-
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="store-name" className="block font-bold text-[#1A242D] mb-1">
@@ -1181,22 +1147,6 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {storeCountry !== 'SL' ? (
-                <div>
-                  <label htmlFor="store-city" className="block font-bold text-[#1A242D] mb-1">
-                    City / Town *
-                  </label>
-                  <input
-                    id="store-city"
-                    type="text"
-                    maxLength={120}
-                    value={storeCity}
-                    onChange={(e) => setStoreCity(e.target.value)}
-                    placeholder={`e.g. ${countryInfo(storeCountry).mainCity}`}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
-                  />
-                </div>
-                ) : (
                 <div>
                   <label htmlFor="store-hub" className="block font-bold text-[#1A242D] mb-1">
                     Fulfillment Hub / City *
@@ -1215,11 +1165,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     <option value="Kenema Hub">Kenema</option>
                   </select>
                 </div>
-                )}
 
                 <div>
                   <label htmlFor="store-phone" className="block font-bold text-[#1A242D] mb-1">
-                    Merchant Contact Phone (+{countryInfo(storeCountry).dialCode}) *
+                    Merchant Contact Phone (+232) *
                   </label>
                   <input
                     id="store-phone"
@@ -1229,7 +1178,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     maxLength={24}
                     value={storePhone}
                     onChange={(e) => setStorePhone(e.target.value)}
-                    placeholder={countryInfo(storeCountry).phoneExample}
+                    placeholder="076 123 456"
                     className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   />
                 </div>
@@ -1297,30 +1246,9 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   required
                   value={singleTitle}
                   onChange={(e) => setSingleTitle(e.target.value)}
-                  placeholder="e.g. iPhone 13 Pro 256GB Dual SIM"
+                  placeholder="e.g. iPhone 13 Pro 256GB Dual SIM (Sierra Leone Ready)"
                   className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                 />
-              </div>
-
-              <div>
-                <label htmlFor="single-country" className="block font-bold text-[#1A242D] mb-1">
-                  Country you sell in *
-                </label>
-                <select
-                  id="single-country"
-                  value={singleCountry}
-                  onChange={(e) => setSingleCountry(e.target.value as CountryCode)}
-                  className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
-                >
-                  {COUNTRIES.map((option) => (
-                    <option key={option.code} value={option.code}>
-                      {option.flag} {option.name.en} · prices in {option.currency}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1 text-[11px] text-[#5A6872]">
-                  The price is in this country's currency, and you deliver the item to the buyer there.
-                </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1343,11 +1271,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Asking Price ({currencyOf(singleCountry)}) *
+                    Asking Price (SLE) *
                   </label>
                   <div className="flex items-stretch">
                     <span className="h-9 px-2 bg-[#eaf5ff] border border-r-0 border-[#DCE1E5] rounded-l text-xs font-bold text-[#0B3B60] flex items-center">
-                      {CURRENCIES[currencyOf(singleCountry)].mark}
+                      SLE
                     </span>
                     <input
                       type="number"

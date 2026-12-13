@@ -71,21 +71,6 @@ import { buildOrderInbox } from './lib/orderInbox';
 import { isOrderMilestoneNotification, isSaleNotification } from './lib/orderMilestones';
 import { ADD_PRODUCT_PARAM } from './lib/emptyStore';
 import { rankServices, suggestQuery } from './lib/search';
-import {
-  ALL_DESTINATIONS,
-  DEFAULT_MARKET,
-  MarketProvider,
-  deliveryLabel,
-  marketForLocation,
-  type MarketContextValue,
-} from './lib/market';
-import {
-  countryName,
-  formatMoney,
-  listingCountry,
-  listingCurrency,
-  sellerDeliveryDestination,
-} from './lib/westAfrica';
 import { mergeInboxMessages } from './lib/inbox';
 
 import { 
@@ -691,26 +676,6 @@ export default function App() {
   const [isProductsLoading, setIsProductsLoading] = useState(true);
   const [services, setServices] = useState<BlueCollarService[]>([]);
   const [currentLocation, setCurrentLocation] = useState<LocationNode>(SIERRA_LEONE_LOCATIONS[0]);
-  // Today's exchange rates and the visitor's country from their connection.
-  const [locale, setLocale] = useState<Awaited<ReturnType<typeof api.getLocale>>>(null);
-  // Where the shopper delivers to decides their market: its country and currency.
-  const market = useMemo<MarketContextValue>(
-    () =>
-      marketForLocation(currentLocation, {
-        language: DEFAULT_MARKET.language,
-        rates: locale?.rates ?? null,
-        ratesAsOf: locale?.ratesAsOf ?? null,
-        ratesSource: locale?.ratesSource ?? null,
-      }),
-    [currentLocation, locale],
-  );
-  // Each country is its own market: the shopper's own country's listings come first,
-  // in the order the catalog already had them.
-  const marketProducts = useMemo(() => {
-    const own = products.filter((product) => listingCountry(product) === market.country);
-    if (own.length === products.length) return products;
-    return [...own, ...products.filter((product) => listingCountry(product) !== market.country)];
-  }, [products, market.country]);
 
   // Storefront filters, the open store's own catalog and the address-bar sync.
   const {
@@ -733,7 +698,7 @@ export default function App() {
     isSectionedHome,
     storefrontSharePath,
   } = useStorefront({
-    products: marketProducts,
+    products,
     stores,
     activeView,
     setActiveView,
@@ -952,33 +917,18 @@ export default function App() {
 
     const savedId = readSavedLocationId();
     const saved = savedId
-      ? ALL_DESTINATIONS.find((location) => location.id === savedId)
+      ? SIERRA_LEONE_LOCATIONS.find((location) => location.id === savedId)
       : undefined;
-    // Rates and the visitor's country load either way; a saved choice still wins.
-    const localeRequest = api.getLocale().then((result) => {
-      setLocale(result);
-      return result;
-    });
     if (saved) {
       setCurrentLocation(saved);
       return;
     }
 
-    void localeRequest.then((result) => {
-      // A visitor connecting from another West African country starts in that market.
-      if (result?.country && result.country !== 'SL') {
-        const destination = sellerDeliveryDestination(result.country);
-        setCurrentLocation(destination);
-        saveLocationId(destination.id);
-        showToast(`Shopping in ${countryName(result.country)} — change it anytime from the location picker.`);
-        return;
-      }
-      void detectDeliveryLocation(SIERRA_LEONE_LOCATIONS).then((detected) => {
-        if (!detected) return;
-        setCurrentLocation(detected);
-        saveLocationId(detected.id);
-        showToast(`Delivering to ${detected.name.split('(')[0].trim()} — change it anytime from the location picker.`);
-      });
+    void detectDeliveryLocation(SIERRA_LEONE_LOCATIONS).then((detected) => {
+      if (!detected) return;
+      setCurrentLocation(detected);
+      saveLocationId(detected.id);
+      showToast(`Delivering to ${detected.name.split('(')[0].trim()} — change it anytime from the location picker.`);
     });
   }, []);
 
@@ -1161,24 +1111,24 @@ export default function App() {
   // Every live listing belongs on the homepage. Products in a category without its own
   // section ("Others" or an older label) are collected here so they cannot go missing.
   const moreProducts = useMemo(
-    () => marketProducts.filter((p) => !HOMEPAGE_SECTION_CATEGORIES.includes(p.category)),
-    [marketProducts],
+    () => products.filter((p) => !HOMEPAGE_SECTION_CATEGORIES.includes(p.category)),
+    [products],
   );
 
-  const fashionProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Fashion & Footwear'), [marketProducts]);
-  const solarProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Solar & Power'), [marketProducts]);
-  const phoneProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Phones & Tablets'), [marketProducts]);
-  const homeProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Home & Living'), [marketProducts]);
-  const techProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Electronics & Audio'), [marketProducts]);
-  const groceryProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Groceries & Non-Perishables'), [marketProducts]);
-  const furnitureProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Home & Office Furniture'), [marketProducts]);
-  const applianceProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Appliances & Utensils'), [marketProducts]);
-  const beautyProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Beauty, Perfumes & Hygiene'), [marketProducts]);
-  const babyProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Baby & Kids Toys'), [marketProducts]);
-  const sportsProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Sports Gears & Jerseys'), [marketProducts]);
-  const toolsProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Power Tools & Safety Gear'), [marketProducts]);
-  const vehicleProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Vehicles & E-Bikes'), [marketProducts]);
-  const booksArtProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Books, Art & Stationery'), [marketProducts]);
+  const fashionProducts = useMemo(() => products.filter((p) => p.category === 'Fashion & Footwear'), [products]);
+  const solarProducts = useMemo(() => products.filter((p) => p.category === 'Solar & Power'), [products]);
+  const phoneProducts = useMemo(() => products.filter((p) => p.category === 'Phones & Tablets'), [products]);
+  const homeProducts = useMemo(() => products.filter((p) => p.category === 'Home & Living'), [products]);
+  const techProducts = useMemo(() => products.filter((p) => p.category === 'Electronics & Audio'), [products]);
+  const groceryProducts = useMemo(() => products.filter((p) => p.category === 'Groceries & Non-Perishables'), [products]);
+  const furnitureProducts = useMemo(() => products.filter((p) => p.category === 'Home & Office Furniture'), [products]);
+  const applianceProducts = useMemo(() => products.filter((p) => p.category === 'Appliances & Utensils'), [products]);
+  const beautyProducts = useMemo(() => products.filter((p) => p.category === 'Beauty, Perfumes & Hygiene'), [products]);
+  const babyProducts = useMemo(() => products.filter((p) => p.category === 'Baby & Kids Toys'), [products]);
+  const sportsProducts = useMemo(() => products.filter((p) => p.category === 'Sports Gears & Jerseys'), [products]);
+  const toolsProducts = useMemo(() => products.filter((p) => p.category === 'Power Tools & Safety Gear'), [products]);
+  const vehicleProducts = useMemo(() => products.filter((p) => p.category === 'Vehicles & E-Bikes'), [products]);
+  const booksArtProducts = useMemo(() => products.filter((p) => p.category === 'Books, Art & Stationery'), [products]);
 
   const handleLogout = () => {
     void signOut();
@@ -1190,20 +1140,6 @@ export default function App() {
   };
 
   // Cart Handlers
-  /**
-   * One country per basket: an order is delivered inside its sellers' country and paid
-   * in its currency, so items from two countries cannot share a checkout.
-   */
-  const fitsCartCountry = (product: Product): boolean => {
-    const basketCountry = cartItems.length ? listingCountry(cartItems[0].product) : null;
-    const itemCountry = listingCountry(product);
-    if (!basketCountry || basketCountry === itemCountry) return true;
-    showToast(
-      `Your basket has items from ${countryName(basketCountry)}. Orders are delivered inside one country, so check out or empty it before adding items from ${countryName(itemCountry)}.`,
-    );
-    return false;
-  };
-
   const handleAddToCart = (
     product: Product,
     quantity: number = 1,
@@ -1219,7 +1155,6 @@ export default function App() {
       showToast(`Choose a ${options.label.toLowerCase()} before adding to cart`);
       return;
     }
-    if (!fitsCartCountry(product)) return;
     addLine(product, quantity, variant);
     showToast(
       `Added "${product.title.slice(0, 24)}..."${variant ? ` (${variant})` : ''} to cart`,
@@ -1238,7 +1173,6 @@ export default function App() {
       showToast(`Choose a ${options.label.toLowerCase()} before ordering`);
       return;
     }
-    if (!fitsCartCountry(product)) return;
     // Instant checkout tops up the cart instead of replacing it, so anything the shopper
     // added earlier is still in the order they are about to place.
     addLine(product, quantity, variant);
@@ -1365,7 +1299,6 @@ export default function App() {
   };
 
   return (
-    <MarketProvider value={market}>
     <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#091118] text-[#1A242D] dark:text-[#F1F5F9] flex flex-col font-sans antialiased relative transition-colors duration-200 w-full max-w-full overflow-x-hidden pb-16 md:pb-0">
       {/* First focusable element on the page: jumps keyboard visitors past the
           header and its controls and into the content. */}
@@ -1772,7 +1705,7 @@ export default function App() {
                   </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
-                  {marketProducts.slice(0, 6).map((prod, idx) => (
+                  {products.slice(0, 6).map((prod, idx) => (
                     <ProductCard
                       key={prod.id}
                       product={prod}
@@ -2306,7 +2239,7 @@ export default function App() {
                           {srv.providerName}
                         </h4>
                         <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                          Consultation: <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{formatMoney(srv.calloutFeeSLE, listingCurrency(srv))}</strong> · {srv.locationHub}
+                          Consultation: <strong className="text-[#0B3B60] dark:text-[#38BDF8]">SLE {srv.calloutFeeSLE}</strong> · {srv.locationHub}
                         </div>
                       </div>
 
@@ -2481,7 +2414,7 @@ export default function App() {
               {totalCartCount} item{totalCartCount > 1 ? 's' : ''} in cart
             </div>
             <div className="text-xs sm:text-sm font-extrabold tabular-nums text-white">
-              {formatMoney(totalCartAmount, cartItems.length ? listingCurrency(cartItems[0].product) : market.currency)}
+              SLE {new Intl.NumberFormat('en-US').format(totalCartAmount)}
             </div>
           </div>
 
@@ -2733,11 +2666,7 @@ export default function App() {
           onSelectLocation={(loc) => {
             setCurrentLocation(loc);
             saveLocationId(loc.id);
-            showToast(
-              loc.country
-                ? `Shopping in ${countryName(loc.country)}: sellers there deliver and you pay on delivery`
-                : `Delivery destination set to ${loc.name}`,
-            );
+            showToast(`Delivery destination set to ${loc.name}`);
           }}
           onClose={() => setIsLocationPickerOpen(false)}
         />
@@ -2847,6 +2776,5 @@ export default function App() {
         </div>
       )}
     </div>
-    </MarketProvider>
   );
 }

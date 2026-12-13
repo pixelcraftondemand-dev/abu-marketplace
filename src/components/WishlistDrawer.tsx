@@ -1,7 +1,6 @@
 import React from 'react';
 import { X, Heart, ShoppingCart, Trash2, ArrowRight } from 'lucide-react';
 import { Product } from '../types';
-import { formatMoney, listingCurrency } from '../lib/westAfrica';
 
 interface WishlistDrawerProps {
   isOpen: boolean;
@@ -85,7 +84,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                     {prod.sellerLocation}
                   </div>
                   <div className="text-xs font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums mt-0.5">
-                    {formatMoney(prod.priceSLE, listingCurrency(prod))}
+                    SLE {new Intl.NumberFormat('en-US').format(prod.priceSLE)}
                   </div>
                 </div>
 

@@ -1,6 +1,5 @@
 import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
-import type { CountryCode, ExchangeRates } from '../lib/westAfrica';
 
 type ClerkTokenOptions = { skipCache?: boolean };
 
@@ -174,8 +173,6 @@ export interface MerchantStoreProfile {
   status: string;
   reviewNote: string | null;
   reviewedAt: string | null;
-  /** Where the store trades; its prices are in this country's currency. */
-  country?: CountryCode;
 }
 
 export type FulfillmentStatus =
@@ -483,27 +480,6 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'Failed to create product');
     const data = await res.json();
     return data.data;
-  },
-
-  /**
-   * The visitor's West African country (from their connection, when it is one of the
-   * 16) and today's exchange rates. Null when the server cannot be reached: the shop
-   * then keeps its defaults and shows no estimates.
-   */
-  async getLocale(): Promise<{
-    country: CountryCode | null;
-    rates: ExchangeRates;
-    ratesAsOf: string;
-    ratesSource: 'exchangerate-api' | 'reference';
-  } | null> {
-    try {
-      const res = await fetch('/api/locale');
-      if (!res.ok) return null;
-      const body = await res.json();
-      return body?.data ?? null;
-    } catch {
-      return null;
-    }
   },
 
   // 3. Fetch Locations

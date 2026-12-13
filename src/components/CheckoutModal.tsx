@@ -15,15 +15,6 @@ import {
 import { CartItem, LocationNode, MobileMoneyProvider, Order, OrderPaymentView, UserProfile } from '../types';
 import { MobileMoneyPayment } from './MobileMoneyPayment';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
-import { destinationForBasket, useMarket } from '../lib/market';
-import {
-  countryInfo,
-  countryName,
-  destinationCountry,
-  formatMoney,
-  hasAbuDelivery,
-  listingCurrency,
-} from '../lib/westAfrica';
 import { ApiError, api } from '../services/api';
 import {
   DeliveryErrors,
@@ -64,10 +55,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const [step, setStep] = useState<'details' | 'payment' | 'awaiting_payment'>('details');
   const [recipientName, setRecipientName] = useState(currentUser?.name || '');
   const [rawPhone, setRawPhone] = useState(currentUser?.whatsappNumber || '');
-  const [selectedLocation, setSelectedLocation] = useState<LocationNode>(() =>
-    destinationForBasket(cartItems, currentLocation),
-  );
-  const market = useMarket();
+  const [selectedLocation, setSelectedLocation] = useState<LocationNode>(currentLocation);
   const [streetAddress, setStreetAddress] = useState('');
   const [landmark, setLandmark] = useState('');
   // Optional: guests have no account email, and a missing address must never block a sale.
@@ -111,13 +99,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   // the shopper's retry is still the same submission.
   React.useEffect(() => {
     if (isOpen) setOrderError('');
-  }, [isOpen]);
-
-  // The order goes to the basket's country: the shopper's chosen area when they shop
-  // there, otherwise that country's delivery (picked again whenever the checkout opens).
-  React.useEffect(() => {
-    if (isOpen) setSelectedLocation(destinationForBasket(cartItems, currentLocation));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -171,15 +152,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     );
   }
 
-  // Each country is its own market: the order's country sets the currency, the phone
-  // format and whether ABU riders and mobile money are available.
-  const orderCountry = destinationCountry(selectedLocation.id);
-  const orderInfo = countryInfo(orderCountry);
-  const abuDelivers = hasAbuDelivery(orderCountry);
-  const currency = cartItems.length ? listingCurrency(cartItems[0].product) : market.currency;
-  const money = (amount: number) => formatMoney(amount, currency, market.language);
-  const offersMobileMoney = mobileMoney && abuDelivers;
-  const detected = abuDelivers ? detectCarrier(rawPhone) : { carrier: null } as ReturnType<typeof detectCarrier>;
+  const detected = detectCarrier(rawPhone);
 
   const subtotal = cartItems.reduce(
     (sum, item) => sum + item.product.priceSLE * item.quantity,
@@ -200,15 +173,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
   /** Delivery details are mandatory: a blank form must not reach the payment step. */
   const handleContinueToPayment = () => {
-    const errors = validateDeliveryDetails(
-      {
-        recipientName,
-        phone: rawPhone,
-        streetAddress,
-        landmark,
-      },
-      orderCountry,
-    );
+    const errors = validateDeliveryDetails({
+      recipientName,
+      phone: rawPhone,
+      streetAddress,
+      landmark,
+    });
     setFieldErrors(errors);
     if (hasDeliveryErrors(errors)) return;
 
@@ -241,13 +211,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     try {
       const backendOrder = await api.createOrder({
         items: cartItems,
-        recipientName: recipientName.trim() || 'ABU Customer',
+        recipientName: recipientName.trim() || 'Sierra Leone Customer',
         phone: rawPhone,
         destinationId: selectedLocation.id,
-        streetAddress: streetAddress.trim() || orderInfo.mainCity,
+        streetAddress: streetAddress.trim() || 'Freetown Center',
         landmark: landmark.trim(),
         email: email.trim() || undefined,
-        paymentMethod: abuDelivers ? paymentMethod : 'cash',
+        paymentMethod,
         idempotencyKey: idempotencyKey || undefined,
         paymentPhone: paymentMethod === 'cash' ? undefined : (payerPhone || rawPhone),
       });
@@ -289,7 +259,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 ABU Marketplace Secure Checkout
               </h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                {countryName(orderCountry)} · {currency} · {offersMobileMoney ? 'Orange Money · Afrimoney · Pay on Delivery' : 'Pay on Delivery'}
+                Sierra Leone Leones (SLE) · {mobileMoney ? 'Orange Money · Afrimoney · Pay on Delivery' : 'Pay on Delivery'}
               </p>
             </div>
           </div>
@@ -416,13 +386,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                   <div className="flex items-stretch">
                     <span className="h-10 px-2.5 bg-[#eaf5ff] dark:bg-[#152738] border border-r-0 border-[#DCE1E5] dark:border-[#1E2E3D] rounded-l text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] flex items-center shrink-0">
-                      +{orderInfo.dialCode}
+                      +232
                     </span>
                     <input
                       type="text"
                       value={rawPhone}
                       onChange={(e) => handlePhoneChange(e.target.value)}
-                      placeholder={abuDelivers ? 'Enter mobile number' : `e.g. ${orderInfo.phoneExample}`}
+                      placeholder="Enter mobile number"
                       inputMode="tel"
                       aria-invalid={Boolean(fieldErrors.phone)}
                       aria-describedby={fieldErrors.phone ? 'checkout-error-phone' : undefined}
@@ -469,21 +439,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 )}
               </div>
 
-              {/* Outside Sierra Leone the seller delivers inside their own country */}
-              {!abuDelivers && (
-                <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#f5faff] dark:bg-[#0E1720] p-3 text-xs text-[#33414D] dark:text-slate-300">
-                  <p className="font-bold text-[#1A242D] dark:text-slate-100 mb-0.5">
-                    {orderInfo.flag} Delivered by the seller in {countryName(orderCountry)}
-                  </p>
-                  <p>
-                    You pay on delivery, after you have seen the item. The seller contacts you to
-                    agree the delivery time and cost.
-                  </p>
-                </div>
-              )}
-
               {/* Delivery Destination Hub */}
-              {abuDelivers && (
               <div>
                 <label className="block text-xs font-bold text-[#1A242D] dark:text-slate-200 mb-1">
                   Destination Province & City
@@ -500,12 +456,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 >
                   {SIERRA_LEONE_LOCATIONS.map((loc) => (
                     <option key={loc.id} value={loc.id} className="bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-slate-100">
-                      {loc.name} ({loc.province}) — {loc.transitTime} — {formatMoney(loc.deliveryFeeSLE, 'SLE')}
+                      {loc.name} ({loc.province}) — {loc.transitTime} — SLE {loc.deliveryFeeSLE}
                     </option>
                   ))}
                 </select>
               </div>
-              )}
 
               {/* Street Address & Landmark */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -561,7 +516,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <div className="font-bold text-[#1A242D] dark:text-slate-200 mb-2 flex items-center justify-between">
                   <span>Cart Items ({cartItems.length}):</span>
                   <span className="text-[#0B3B60] dark:text-[#38BDF8]">
-                    Subtotal: {money(subtotal)}
+                    Subtotal: SLE {new Intl.NumberFormat('en-US').format(subtotal)}
                   </span>
                 </div>
                 <div className="space-y-1 text-[#5A6872] dark:text-slate-400 max-h-24 overflow-y-auto">
@@ -571,7 +526,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         {quantity}x {product.title}{variant ? ` (${variant})` : ''}
                       </span>
                       <span className="tabular-nums font-semibold text-[#1A242D] dark:text-slate-200">
-                        {money(product.priceSLE * quantity)}
+                        SLE {new Intl.NumberFormat('en-US').format(product.priceSLE * quantity)}
                       </span>
                     </div>
                   ))}
@@ -584,7 +539,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
                 <span>Continue to Payment Method</span>
-                <span>(Total: {money(totalAmount)})</span>
+                <span>(Total: SLE {new Intl.NumberFormat('en-US').format(totalAmount)})</span>
               </button>
             </div>
           )}
@@ -597,9 +552,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     Select Payment Method
                   </h3>
                   <p className="text-xs text-[#5A6872]">
-                    {!abuDelivers
-                      ? `Pay the seller when your order arrives. Mobile money works in Sierra Leone only for now.`
-                      : offersMobileMoney
+                    {mobileMoney
                       ? 'Pay now with mobile money, or pay the rider in cash when your order arrives.'
                       : 'Pay the rider in cash when your order arrives.'}
                   </p>
@@ -649,8 +602,8 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   </div>
                 </label>
 
-                {/* 2. Mobile money through Anbarr Pay: Sierra Leone only */}
-                {abuDelivers && (['orange', 'afrimoney'] as const).map((method) => {
+                {/* 2. Mobile money through Anbarr Pay */}
+                {(['orange', 'afrimoney'] as const).map((method) => {
                   const brand = method === 'orange'
                     ? { name: 'Orange Money', short: 'OM', color: '#FF6600' }
                     : { name: 'Afrimoney', short: 'AM', color: '#7A1CAC' };
@@ -728,19 +681,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
                   <span>Items Subtotal:</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-100 tabular-nums">
-                    {money(subtotal)}
+                    SLE {new Intl.NumberFormat('en-US').format(subtotal)}
                   </span>
                 </div>
                 <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
-                  <span>{abuDelivers ? `Fulfillment to ${selectedLocation.name}:` : `Delivery in ${countryName(orderCountry)}:`}</span>
+                  <span>Fulfillment to {selectedLocation.name}:</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-100 tabular-nums">
-                    {abuDelivers ? money(deliveryFee) : 'Agreed with the seller'}
+                    SLE {deliveryFee}
                   </span>
                 </div>
                 <div className="flex justify-between text-sm font-extrabold text-[#0B3B60] dark:text-[#38BDF8] pt-1.5 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
-                  <span>Total Due ({currency}):</span>
+                  <span>Total Due (SLE):</span>
                   <span className="text-base tabular-nums">
-                    {money(totalAmount)}
+                    SLE {new Intl.NumberFormat('en-US').format(totalAmount)}
                   </span>
                 </div>
               </div>
@@ -757,7 +710,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     ? 'Placing Order...'
                     : paymentMethod === 'cash'
                     ? 'Confirm Order with Pay on Delivery'
-                    : `Pay ${money(totalAmount)} with ${
+                    : `Pay SLE ${new Intl.NumberFormat('en-US').format(totalAmount)} with ${
                         paymentMethod === 'orange' ? 'Orange Money' : 'Afrimoney'
                       }`}
                 </span>

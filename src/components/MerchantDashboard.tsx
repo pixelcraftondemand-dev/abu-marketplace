@@ -45,7 +45,6 @@ import {
   whatsappShareUrl,
 } from '../lib/share';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
-import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
 
 /** A failed dashboard call said this to the merchant, with sign-in kept separate from outages. */
 function describeFailure(error: unknown, action: string): string {
@@ -60,8 +59,7 @@ function describeFailure(error: unknown, action: string): string {
   return message || `Could not ${action}.`;
 }
 
-/** An amount in the store's own currency (Leones for a Sierra Leone store). */
-const moneyIn = (value: number, currency: CurrencyCode = 'SLE') => formatMoney(Number(value || 0), currency);
+const money = (value: number) => `SLE ${Number(value || 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 
 /** Colour per fulfilment stage, so a parcel's progress reads at a glance. */
 const FULFILMENT_STYLES: Record<string, string> = {
@@ -243,8 +241,6 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   };
 
   const store = overview?.store ?? null;
-  const storeCurrency = currencyOf(store?.country ?? 'SL');
-  const money = (value: number) => moneyIn(value, storeCurrency);
   const products = overview?.products ?? [];
   const sales = overview?.sales ?? null;
 
@@ -711,7 +707,6 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       {tab === 'products' && (
         <ProductsPanel
           products={products}
-          currency={storeCurrency}
           startAdding={addRequested}
           onStartedAdding={() => setAddRequested(false)}
           onSaved={async (message) => {
@@ -891,14 +886,11 @@ async function dataUrlToImageFile(dataUrl: string): Promise<File> {
 
 const ProductsPanel: React.FC<{
   products: MerchantProduct[];
-  /** The store's currency: product prices are entered and shown in it. */
-  currency?: CurrencyCode;
   onSaved: (message: string) => Promise<void>;
   /** Open the new product form straight away. */
   startAdding?: boolean;
   onStartedAdding?: () => void;
-}> = ({ products, currency = 'SLE', onSaved, startAdding = false, onStartedAdding }) => {
-  const money = (value: number) => moneyIn(value, currency);
+}> = ({ products, onSaved, startAdding = false, onStartedAdding }) => {
   const [editing, setEditing] = useState<MerchantProduct | 'new' | null>(null);
   const [draft, setDraft] = useState<MerchantProductInput>(emptyProduct('Phones & Tablets'));
   const [busy, setBusy] = useState(false);
@@ -1128,7 +1120,7 @@ const ProductsPanel: React.FC<{
               )}
             </div>
             <div>
-              <label className="mb-1 block font-bold">Price ({currency}) *</label>
+              <label className="mb-1 block font-bold">Price (SLE) *</label>
               <input
                 required
                 type="number"

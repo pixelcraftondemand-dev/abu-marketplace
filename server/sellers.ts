@@ -1,6 +1,5 @@
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 import { createNotification, type NotificationType } from './notifications.js';
-import { currencyOf, destinationCountry, formatMoneyText, type CurrencyCode } from '../src/lib/westAfrica.js';
 
 /**
  * Anyone with something on sale: a store, or a person who listed a single product.
@@ -82,23 +81,17 @@ export interface SaleLine {
   unitPriceSLE: number;
 }
 
-/** An order total in the order's currency (Leones unless the order says otherwise). */
-const money = (value: number, currency: CurrencyCode = 'SLE') => formatMoneyText(Math.round(value * 100) / 100, currency);
+const money = (value: number) =>
+  `SLE ${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(Math.round(value * 100) / 100)}`;
 
 /** The message a seller reads, for their own lines only. */
 export function saleMessage(
   event: SaleEvent,
   lines: SaleLine[],
-  order: {
-    trackingNumber: string;
-    recipientName?: string;
-    destinationName?: string;
-    awaitingPayment?: boolean;
-    currency?: CurrencyCode;
-  },
+  order: { trackingNumber: string; recipientName?: string; destinationName?: string; awaitingPayment?: boolean },
 ): { type: NotificationType; title: string; body: string } {
   const items = lines.map((line) => `${line.quantity} × ${line.title}`).join(', ');
-  const total = money(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0), order.currency);
+  const total = money(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0));
   if (event === 'paid') {
     return {
       type: 'order_paid_in_escrow',
@@ -145,7 +138,6 @@ export async function notifySellers(
     recipientName?: string;
     destinationName?: string;
     awaitingPayment?: boolean;
-    currency?: CurrencyCode;
   },
   lines: SaleLine[],
 ): Promise<Array<{ seller: Seller; lines: SaleLine[] }>> {
@@ -176,19 +168,14 @@ export async function notifySellers(
 export async function notifySellersOfStoredOrder(event: SaleEvent, orderId: string): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const [{ data: order, error: orderError }, { data: items, error: itemsError }] = await Promise.all([
-    supabaseAdmin.from('orders').select('id, tracking_number, recipient_name, destination_id').eq('id', orderId).maybeSingle(),
+    supabaseAdmin.from('orders').select('id, tracking_number, recipient_name').eq('id', orderId).maybeSingle(),
     supabaseAdmin.from('order_items').select('store_id, title, quantity, unit_price_sle').eq('order_id', orderId),
   ]);
   if (orderError || itemsError) throw new Error((orderError || itemsError)!.message);
   if (!order) return;
   await notifySellers(
     event,
-    {
-      id: order.id,
-      trackingNumber: order.tracking_number,
-      recipientName: order.recipient_name,
-      currency: currencyOf(destinationCountry(order.destination_id)),
-    },
+    { id: order.id, trackingNumber: order.tracking_number, recipientName: order.recipient_name },
     ((items || []) as Array<{ store_id: string | null; title: string; quantity: number; unit_price_sle: number | string }>).map(
       (item) => ({
         sellerId: item.store_id,

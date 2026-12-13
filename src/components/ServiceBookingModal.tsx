@@ -13,7 +13,6 @@ import {
 import { BlueCollarService, MobileMoneyProvider, UserProfile } from '../types';
 import { detectCarrier } from '../data/mockData';
 import { api } from '../services/api';
-import { formatMoney, listingCurrency } from '../lib/westAfrica';
 
 interface ServiceBookingModalProps {
   service: BlueCollarService | null;
@@ -182,7 +181,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
           <div className="text-right">
             <span className="text-[10px] text-[#5A6872] uppercase block">Consultation Fee</span>
             <span className="font-extrabold text-[#0B3B60] text-sm tabular-nums">
-              {formatMoney(service.calloutFeeSLE, listingCurrency(service))}
+              SLE {service.calloutFeeSLE}
             </span>
           </div>
         </div>
@@ -306,7 +305,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               <span>Diagnostic consultation fee:</span>
             </span>
             <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs">
-              {formatMoney(service.calloutFeeSLE, listingCurrency(service))}
+              SLE {service.calloutFeeSLE}
             </span>
           </div>
 
@@ -317,7 +316,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
           >
             <Zap className="w-4 h-4 text-[#8df7c1]" />
             <span>
-              {isSubmitting ? 'Confirming with Technician...' : `Book Consultation (${formatMoney(service.calloutFeeSLE, listingCurrency(service))})`}
+              {isSubmitting ? 'Confirming with Technician...' : `Book Consultation (SLE ${service.calloutFeeSLE})`}
             </span>
           </button>
         </form>

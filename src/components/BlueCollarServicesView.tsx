@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { BlueCollarService, TradeCategory } from '../types';
 import { rankServices } from '../lib/search';
-import { formatMoney, listingCurrency } from '../lib/westAfrica';
 
 interface BlueCollarServicesViewProps {
   services: BlueCollarService[];
@@ -75,7 +74,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
             Hire Certified Blue-Collar Technicians & Artisans
           </h2>
           <p className="text-xs sm:text-sm text-[#d0e4ff] mt-1 max-w-2xl leading-relaxed">
-            Connect directly with tested solar installers, residential electricians, AC mechanics, master plumbers, and auto diagnostic technicians on ABU Marketplace. Transparent consultation rates in local currency.
+            Connect directly with tested solar installers, residential electricians, AC mechanics, master plumbers, and auto diagnostic technicians on ABU Marketplace. Transparent consultation rates in SLE.
           </p>
         </div>
 
@@ -227,7 +226,10 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
               <div className="flex items-baseline justify-between mb-3">
                 <span className="text-xs text-[#5A6872] dark:text-slate-400">Consultation / Inspection:</span>
                 <div className="font-extrabold text-[#1A242D] dark:text-[#F1F5F9] text-base tabular-nums flex items-baseline">
-                  <span>{formatMoney(service.calloutFeeSLE, listingCurrency(service))}</span>
+                  <span className="text-[11px] font-semibold text-[#1A242D] dark:text-slate-200 mr-0.5">
+                    SLE
+                  </span>
+                  <span>{service.calloutFeeSLE}</span>
                 </div>
               </div>
 

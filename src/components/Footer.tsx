@@ -14,8 +14,6 @@ import {
 import { InstallApp } from './InstallApp';
 import { AbuLogo } from './AbuLogo';
 import { SITE_CONTACT } from '../lib/contact';
-import { useMarket } from '../lib/market';
-import { CURRENCIES, countryName } from '../lib/westAfrica';
 
 interface FooterProps {
   onOpenLocationPicker: () => void;
@@ -42,7 +40,6 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenCMS,
   onOpenStoreApprovals,
 }) => {
-  const market = useMarket();
   return (
     <footer className="relative bg-[#002541] text-white pt-8 pb-8 border-t border-[#144b77] mt-12 w-full max-w-full overflow-hidden">
       {/* A single warm-to-cool hairline marks where the storefront ends and the
@@ -119,25 +116,14 @@ export const Footer: React.FC<FooterProps> = ({
               </div>
             </div>
             <p className="text-xs text-[#7fa6d0] leading-relaxed max-w-md">
-              Digital commerce and artisan trade across West Africa, starting from Sierra Leone. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers in 16 countries.
+              The premier digital commerce & artisan trade platform for Sierra Leone. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers across every province.
             </p>
-            <div className="inline-flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-[11px] text-[#7fa6d0]">Your currency:</span>
-              <button
-                type="button"
-                onClick={onOpenLocationPicker}
-                className="bg-[#082d49] px-2 py-0.5 rounded text-white font-bold border border-[#144b77] text-[11px] hover:border-[#8df7c1] cursor-pointer"
-              >
-                {market.currency} · {CURRENCIES[market.currency].name.en} ({countryName(market.country)})
-              </button>
+            <div className="inline-flex items-center gap-2 pt-1">
+              <span className="text-[11px] text-[#7fa6d0]">Default Currency:</span>
+              <span className="bg-[#082d49] px-2 py-0.5 rounded text-white font-bold border border-[#144b77] text-[11px]">
+                SLE · Sierra Leone Leones
+              </span>
             </div>
-            <p className="text-[10px] text-[#7fa6d0] leading-relaxed max-w-md">
-              Sellers set prices in their own currency. Estimates in yours use daily{' '}
-              <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
-                rates by ExchangeRate-API
-              </a>
-              {market.ratesSource === 'reference' ? ' (reference rates while the feed is unavailable)' : ''}; you pay the seller's price.
-            </p>
           </div>
 
           {/* Column 2: Merchant & Buyer Services (3 cols) */}

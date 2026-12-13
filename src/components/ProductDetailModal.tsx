@@ -18,8 +18,6 @@ import {
 import { Product, LocationNode, MobileMoneyProvider } from '../types';
 import { getProductOptions } from '../lib/productOptions';
 import { SHARE_ORIGIN } from '../lib/share';
-import { useListingPrice, useMarket } from '../lib/market';
-import { CURRENCIES, countryName, formatAmount, formatMoney } from '../lib/westAfrica';
 
 // A shared product link must point at the public site, not at whatever host the
 // sharer happens to be browsing (a preview or proxy URL). In development the local
@@ -54,30 +52,24 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [selectedVariant, setSelectedVariant] = useState('');
   const options = getProductOptions(product);
   const needsVariant = Boolean(options && !selectedVariant);
-  const market = useMarket();
-  const price = useListingPrice(product);
-  const mark = CURRENCIES[price.currency];
-  // The item is delivered in its seller's country, which may not be the shopper's.
-  const deliveredIn = countryName(price.country);
-  const shopperIsThere = price.country === market.country;
 
   // Web Share API with WhatsApp and Clipboard Fallback
   const handleShareProduct = async () => {
-    const priceFormatted = formatMoney(product.priceSLE, price.currency);
+    const priceFormatted = new Intl.NumberFormat('en-US').format(product.priceSLE);
     const shareOrigin = PRODUCTION_ORIGIN
       || (typeof window !== 'undefined' ? window.location.origin : 'https://abumarketplace.shop');
     // /p/<id> gives WhatsApp and Facebook a preview with this product's photo and price.
     const shareUrl = `${shareOrigin}/p/${encodeURIComponent(product.id)}`;
 
     const shareTitle = `${product.title} - ABU Marketplace`;
-    const shareMessage = `Check out "${product.title}" on ABU Marketplace for ${priceFormatted}!\nPay when it is delivered in ${deliveredIn}:\n${shareUrl}`;
+    const shareMessage = `Check out "${product.title}" on ABU Marketplace for SLE ${priceFormatted}!\nPay when it is delivered in Sierra Leone:\n${shareUrl}`;
 
     // 1. Try Web Share API (native on mobile devices - Android/iOS WhatsApp chooser)
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: shareTitle,
-          text: `Check out "${product.title}" on ABU Marketplace for ${priceFormatted}!`,
+          text: `Check out "${product.title}" on ABU Marketplace for SLE ${priceFormatted}!`,
           url: shareUrl,
         });
         setShareSuccess(true);
@@ -255,22 +247,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               <div className="bg-[#f8fafc] dark:bg-[#0D151D] p-3.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] mb-4">
                 <div className="flex items-baseline gap-2">
                   <div className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tracking-tight tabular-nums flex items-baseline">
-                    {!mark.markAfter && (
-                      <span className="text-xs font-bold text-[#5A6872] dark:text-slate-400 mr-1">{mark.mark}</span>
-                    )}
-                    <span className="text-2xl sm:text-3xl">
-                      {formatAmount(product.priceSLE, market.language)}
+                    <span className="text-xs font-bold text-[#5A6872] dark:text-slate-400 mr-1">
+                      SLE
                     </span>
-                    {mark.markAfter && (
-                      <span className="text-xs font-bold text-[#5A6872] dark:text-slate-400 ml-1">{mark.mark}</span>
-                    )}
+                    <span className="text-2xl sm:text-3xl">
+                      {new Intl.NumberFormat('en-US').format(product.priceSLE)}
+                    </span>
                   </div>
                 </div>
-                {price.estimate && (
-                  <p className="text-xs text-[#5A6872] dark:text-slate-400 mt-0.5">
-                    {price.estimate} in {CURRENCIES[market.currency].name.en}, at today's rate. You pay in {CURRENCIES[price.currency].name.en}.
-                  </p>
-                )}
 
                 {/* Stock info */}
                 <div className="mt-1.5 flex items-center gap-1.5 text-xs text-[#00875A] dark:text-emerald-400 font-medium">
@@ -279,23 +263,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
               </div>
 
-              {/* Delivery outside the shopper's market, or outside Sierra Leone */}
-              {(!shopperIsThere || price.country !== 'SL') && (
-                <div className="bg-white dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] mb-4 text-xs space-y-1">
-                  <div className="flex items-center gap-1.5 font-bold text-[#1A242D] dark:text-slate-100">
-                    <Truck className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8]" />
-                    <span>Delivered in {deliveredIn}</span>
-                  </div>
-                  <p className="text-[#5A6872] dark:text-slate-400">
-                    {price.country === 'SL'
-                      ? 'ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.'
-                      : `The seller delivers inside ${deliveredIn}. You pay on delivery, and the seller agrees the delivery cost with you.`}
-                  </p>
-                </div>
-              )}
-
               {/* Delivery Estimation Box */}
-              {shopperIsThere && price.country === 'SL' && (
               <div className="bg-white dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] mb-4 text-xs">
                 <div className="flex items-center justify-between mb-1.5">
                   <div className="flex items-center gap-1.5 font-bold text-[#1A242D] dark:text-slate-100">
@@ -311,13 +279,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
                 <div className="text-[#5A6872] dark:text-slate-400 flex items-center justify-between">
                   <span>Transit Time: <strong className="text-[#1A242D] dark:text-slate-200">{currentLocation.transitTime}</strong></span>
-                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">Fee: {formatMoney(currentLocation.deliveryFeeSLE, 'SLE')}</span>
+                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">Fee: SLE {currentLocation.deliveryFeeSLE}</span>
                 </div>
                 <div className="text-[11px] text-[#00875A] dark:text-[#8df7c1] mt-1 font-medium">
                   Dispatched via {currentLocation.hubName}
                 </div>
               </div>
-              )}
 
               {/* Required Size / Variant */}
               {options && (
@@ -388,7 +355,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 className="w-full h-10 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>Add to Cart ({formatMoney(product.priceSLE * quantity, price.currency, market.language)})</span>
+                <span>Add to Cart (SLE {new Intl.NumberFormat('en-US').format(product.priceSLE * quantity)})</span>
               </button>
 
               {/* Pay on Delivery Instant Checkout */}

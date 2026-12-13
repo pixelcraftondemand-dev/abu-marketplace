@@ -15,13 +15,6 @@ import { createHash, randomInt } from 'node:crypto';
 import type { LocationNode, Order, Product } from '../src/types.js';
 import { hasDeliveryErrors, validateDeliveryDetails } from '../src/lib/checkoutValidation.js';
 import { sanitizeLongText, sanitizeNumber, sanitizePhone, sanitizeText } from './security.js';
-import {
-  countryName,
-  currencyOf,
-  destinationCountry,
-  hasAbuDelivery,
-  listingCountry,
-} from '../src/lib/westAfrica.js';
 
 /** A checkout request the shopper can fix (bad address, missing stock, sold-out item). */
 export class OrderRequestError extends Error {
@@ -192,13 +185,9 @@ export function toApiOrder(
   const destination =
     locations.find((location) => location.id === row.destination_id) || locations[0];
   const placedAt = new Date(row.created_at);
-  // The destination says which country the order is delivered in, and so its currency.
-  const country = destinationCountry(row.destination_id);
   return {
     id: row.id,
     trackingNumber: row.tracking_number,
-    country,
-    currency: currencyOf(country),
     items: itemRows.map((item) => ({
       quantity: Number(item.quantity) || 1,
       product: {
@@ -215,9 +204,7 @@ export function toApiOrder(
         // branded placeholder instead of showing another product's picture.
         image: '',
         sellerName: 'ABU Verified Merchant',
-        sellerLocation: countryName(country),
-        country,
-        currency: currencyOf(country),
+        sellerLocation: 'Sierra Leone',
         isVerifiedSeller: true,
         sellerRating: 0,
         description: '',
@@ -280,15 +267,12 @@ export async function placeOrder(
 
   // The browser validates these before payment; repeating the check here means an order
   // can never be created with a blank name, unreachable phone or no street address.
-  const deliveryErrors = validateDeliveryDetails(
-    {
-      recipientName: String(input.recipientName ?? ''),
-      phone: String(input.phone ?? ''),
-      streetAddress: String(input.streetAddress ?? ''),
-      landmark: String(input.landmark ?? ''),
-    },
-    destinationCountry(String(input.destinationId ?? '')),
-  );
+  const deliveryErrors = validateDeliveryDetails({
+    recipientName: String(input.recipientName ?? ''),
+    phone: String(input.phone ?? ''),
+    streetAddress: String(input.streetAddress ?? ''),
+    landmark: String(input.landmark ?? ''),
+  });
   if (hasDeliveryErrors(deliveryErrors)) {
     throw new OrderRequestError(
       'Please complete the delivery details before placing the order.',
@@ -333,35 +317,14 @@ export async function placeOrder(
     throw new OrderRequestError('Choose a delivery destination.', 400, 'INVALID_DESTINATION');
   }
 
-  // Each country is its own market: an order is delivered inside the sellers' country, in
-  // its currency, so every item has to come from the country the order goes to.
-  const orderCountry = destinationCountry(destination.id);
-  const elsewhere = lines.find((line) => listingCountry(line.product) !== orderCountry);
-  if (elsewhere) {
-    const sellerCountry = countryName(listingCountry(elsewhere.product));
-    throw new OrderRequestError(
-      `"${elsewhere.product.title}" is sold in ${sellerCountry}, and orders are delivered inside the seller's country. Choose a delivery address in ${sellerCountry}, or order it separately.`,
-      400,
-      'WRONG_COUNTRY',
-    );
-  }
-
   const subtotal = round(lines.reduce((sum, line) => sum + line.product.priceSLE * line.quantity, 0));
   const deliveryFee = destination.deliveryFeeSLE;
   const total = round(subtotal + deliveryFee);
   const paymentMethod = ALLOWED_PAYMENT_METHODS.includes(String(input.paymentMethod ?? ''))
     ? String(input.paymentMethod)
     : 'cash';
-  // Anbarr Pay's mobile money and ABU's riders are in Sierra Leone only for now.
-  if (!hasAbuDelivery(orderCountry) && paymentMethod !== 'cash') {
-    throw new OrderRequestError(
-      `Mobile money works in Sierra Leone only for now. In ${countryName(orderCountry)}, choose pay on delivery.`,
-      400,
-      'PAYMENT_UNAVAILABLE',
-    );
-  }
   const phone = sanitizePhone(input.phone) || '';
-  const recipientName = sanitizeText(input.recipientName, 120) || 'ABU Customer';
+  const recipientName = sanitizeText(input.recipientName, 120) || 'Sierra Leone Customer';
   const streetAddress = sanitizeLongText(input.streetAddress, 200) || 'Central';
   const landmark = sanitizeText(input.landmark, 120);
 
@@ -439,8 +402,6 @@ export async function placeOrder(
   const order: Order = {
     id: persisted.id,
     trackingNumber: persisted.trackingNumber,
-    country: orderCountry,
-    currency: currencyOf(orderCountry),
     items: lines.map((line) => ({ product: line.product, quantity: line.quantity })),
     subtotalSLE: subtotal,
     deliveryFeeSLE: deliveryFee,

@@ -2,8 +2,6 @@ import React from 'react';
 import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, MapPin } from 'lucide-react';
 import { CartItem, LocationNode } from '../types';
 import { cartItemKey } from '../lib/productOptions';
-import { destinationForBasket, useMarket } from '../lib/market';
-import { countryName, destinationCountry, formatMoney, listingCurrency } from '../lib/westAfrica';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -25,20 +23,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onProceedToCheckout,
   currentLocation,
 }) => {
-  const market = useMarket();
   if (!isOpen) return null;
 
-  // The basket is delivered in its items' country and priced in its currency.
-  const destination = destinationForBasket(items, currentLocation);
-  const destinationIn = destinationCountry(destination.id);
-  const sellerDelivers = destinationIn !== 'SL';
-  const currency = items.length ? listingCurrency(items[0].product) : market.currency;
-  const money = (amount: number) => formatMoney(amount, currency, market.language);
   const subtotal = items.reduce(
     (sum, item) => sum + item.product.priceSLE * item.quantity,
     0
   );
-  const totalWithDelivery = subtotal > 0 ? subtotal + destination.deliveryFeeSLE : 0;
+  const totalWithDelivery = subtotal > 0 ? subtotal + currentLocation.deliveryFeeSLE : 0;
 
   return (
     <div className="fixed inset-0 z-50 overflow-hidden bg-[#002541]/60 dark:bg-black/75 backdrop-blur-xs flex justify-end animate-in fade-in duration-200">
@@ -111,7 +102,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {variant ? `Size: ${variant} · ` : ''}{product.sellerLocation}
                   </div>
                   <div className="text-xs font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums mt-0.5">
-                    {money(product.priceSLE)}
+                    SLE {new Intl.NumberFormat('en-US').format(product.priceSLE)}
                   </div>
                 </div>
 
@@ -155,15 +146,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <div className="flex items-center justify-between text-xs text-[#5A6872] dark:text-slate-400 bg-white dark:bg-[#0E1720] p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
               <div className="flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-[#00875A] dark:text-[#8df7c1]" />
-                <span className="truncate max-w-[180px]">
-                  {sellerDelivers ? 'Delivered by the seller in ' : 'Delivery to: '}
-                  <strong className="text-[#1A242D] dark:text-slate-200">
-                    {sellerDelivers ? countryName(destinationIn) : destination.name}
-                  </strong>
-                </span>
+                <span className="truncate max-w-[180px]">Delivery to: <strong className="text-[#1A242D] dark:text-slate-200">{currentLocation.name}</strong></span>
               </div>
               <span className="font-semibold text-[#1A242D] dark:text-slate-200">
-                {sellerDelivers ? 'Agreed with seller' : money(destination.deliveryFeeSLE)}
+                SLE {currentLocation.deliveryFeeSLE}
               </span>
             </div>
 
@@ -172,19 +158,19 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
                 <span>Items Subtotal:</span>
                 <span className="font-semibold text-[#1A242D] dark:text-slate-200 tabular-nums">
-                  {money(subtotal)}
+                  SLE {new Intl.NumberFormat('en-US').format(subtotal)}
                 </span>
               </div>
               <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
                 <span>Logistics & Handling:</span>
                 <span className="font-semibold text-[#1A242D] dark:text-slate-200 tabular-nums">
-                  {sellerDelivers ? 'Agreed with seller' : money(destination.deliveryFeeSLE)}
+                  SLE {currentLocation.deliveryFeeSLE}
                 </span>
               </div>
               <div className="flex justify-between text-sm font-extrabold text-[#0B3B60] dark:text-[#38BDF8] pt-1 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
                 <span>Total Amount:</span>
                 <span className="text-base tabular-nums">
-                  {money(totalWithDelivery)}
+                  SLE {new Intl.NumberFormat('en-US').format(totalWithDelivery)}
                 </span>
               </div>
             </div>

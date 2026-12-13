@@ -2,7 +2,6 @@ import React from 'react';
 import { CheckCircle2, PackageCheck, MapPin, Phone, ArrowRight, X } from 'lucide-react';
 import { Order } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
-import { formatMoney, isCurrencyCode } from '../lib/westAfrica';
 
 interface OrderConfirmationModalProps {
   order: Order | null;
@@ -67,7 +66,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
                 {order.paymentMethod === 'cash' ? 'Amount Due on Delivery:' : 'Total:'}
               </span>
               <span className="font-extrabold text-sm text-[#0B3B60] tabular-nums">
-                {formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')}
+                SLE {new Intl.NumberFormat('en-US').format(order.totalSLE)}
               </span>
             </div>
           </div>
@@ -98,7 +97,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
 
             {/* WhatsApp Receipt & Direct Updates */}
             <a
-              href={`https://wa.me/${SITE_CONTACT.whatsappNumber}?text=${encodeURIComponent(`Hello ABU Marketplace! I just placed order ${order.trackingNumber} for ${order.recipientName}. Total: ${formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')} (Cash on Delivery). Please send dispatch updates to my WhatsApp!`)}`}
+              href={`https://wa.me/${SITE_CONTACT.whatsappNumber}?text=${encodeURIComponent(`Hello ABU Marketplace! I just placed order ${order.trackingNumber} for ${order.recipientName}. Total: SLE ${order.totalSLE} (Cash on Delivery). Please send dispatch updates to my WhatsApp!`)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full h-10 bg-[#25D366] hover:bg-[#1EBE5D] text-[#002541] rounded font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
