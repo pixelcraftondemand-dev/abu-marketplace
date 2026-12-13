@@ -3,10 +3,13 @@ import test from 'node:test';
 import {
   productMatchesQuery,
   productSearchScore,
+  rankProducts,
+  rankServices,
   storeMatchesQuery,
+  suggestQuery,
   textMatchesQuery,
 } from '../src/lib/search.ts';
-import type { Product, VendorStore } from '../src/types.ts';
+import type { BlueCollarService, Product, VendorStore } from '../src/types.ts';
 
 const makeProduct = (overrides: Partial<Product>): Product => ({
   id: 'prod-test',
@@ -115,4 +118,103 @@ test('products without a rice-related word are excluded by the catalog filter', 
   );
   // Phones are never a rice result now that "price" no longer counts as a match.
   assert.equal(matches.some((product) => product.category === 'Phones & Tablets'), false);
+});
+
+test('accents and capitals do not matter', () => {
+  const telephone = makeProduct({ id: 'prod-fr-phone', title: 'Téléphone portable Tecno', category: 'Phones & Tablets' });
+  assert.equal(productMatchesQuery(telephone, 'telephone'), true);
+  assert.equal(productMatchesQuery(telephone, 'TÉLÉPHONE'), true);
+  assert.equal(textMatchesQuery("Abidjan, Côte d'Ivoire", 'cote divoire'), true);
+});
+
+test('plurals find singular listings and the other way round', () => {
+  assert.equal(productMatchesQuery(phone, 'smartphones'), true);
+  const battery = makeProduct({ id: 'prod-battery', title: 'Deep-cycle Solar Battery 200Ah' });
+  assert.equal(productMatchesQuery(battery, 'batteries'), true);
+  const shoes = makeProduct({ id: 'prod-shoes', title: 'Leather Shoes' });
+  assert.equal(productMatchesQuery(shoes, 'shoe'), true);
+});
+
+test('one slip in a longer word is forgiven, but short words must be right', () => {
+  const samsung = makeProduct({ id: 'prod-samsung', title: 'Samsung Galaxy A15' });
+  assert.equal(productMatchesQuery(samsung, 'samsng'), true);
+  assert.equal(productMatchesQuery(samsung, 'smasung'), true);
+  const tv = makeProduct({ id: 'prod-tv', title: 'Smart Television 43 inch' });
+  assert.equal(productMatchesQuery(tv, 'televison'), true);
+  assert.equal(productMatchesQuery(tv, 'telev'), true);
+  // "rice" and "price" are one letter apart; a four-letter word gets no typo allowance.
+  assert.equal(productMatchesQuery(phone, 'rice'), false);
+  assert.equal(productMatchesQuery(riceProduct, 'nice'), false);
+});
+
+test('English, French and Portuguese words for the same thing find each other', () => {
+  assert.equal(productMatchesQuery(riceProduct, 'riz'), true);
+  assert.equal(productMatchesQuery(riceProduct, 'arroz'), true);
+  const fridge = makeProduct({ id: 'prod-fridge', title: 'Double Door Fridge 300L' });
+  assert.equal(productMatchesQuery(fridge, 'frigo'), true);
+  assert.equal(productMatchesQuery(fridge, 'réfrigérateur'), true);
+  const lpg = makeProduct({ id: 'prod-lpg', title: '12 kg LPG cylinder' });
+  assert.equal(productMatchesQuery(lpg, 'gaz'), true);
+  assert.equal(productMatchesQuery(lpg, 'cooking gas'), false, 'every word still has to match');
+  assert.equal(productMatchesQuery(lpg, 'gas'), true);
+});
+
+test('a general word finds the specific kind, but not the reverse', () => {
+  const iphone = makeProduct({ id: 'prod-iphone', title: 'iPhone 13 Pro 128GB' });
+  assert.equal(productMatchesQuery(iphone, 'phone'), true);
+  assert.equal(productMatchesQuery(phone, 'iphone'), false);
+});
+
+test('exact matches rank above synonym and typo matches', () => {
+  const rice = makeProduct({ id: 'a', title: 'Rice 25kg' });
+  const riz = makeProduct({ id: 'b', title: 'Riz parfumé 25kg' });
+  assert.deepEqual(
+    rankProducts([riz, rice], 'rice').map((product) => product.id),
+    ['a', 'b'],
+  );
+  const samsung = makeProduct({ id: 'c', title: 'Samsung Galaxy' });
+  const samsungCase = makeProduct({ id: 'd', title: 'Phone case', description: 'Fits samsung handsets' });
+  assert.deepEqual(rankProducts([samsungCase, samsung], 'samsung').map((p) => p.id), ['c', 'd']);
+});
+
+test('rankProducts drops non-matches and keeps catalog order for equal scores', () => {
+  const first = makeProduct({ id: 'first', title: 'Solar Panel 200W' });
+  const second = makeProduct({ id: 'second', title: 'Solar Panel 300W' });
+  assert.deepEqual(rankProducts([first, kaftan, second], 'solar panel').map((p) => p.id), ['first', 'second']);
+  assert.equal(rankProducts([first, kaftan], '').length, 2, 'no query keeps every product');
+});
+
+test('a search with no results offers the closest catalog spelling', () => {
+  const titles = ['Samsung Galaxy A15', 'Premium Jasmine Rice', 'Solar Inverter 3kVA'];
+  assert.equal(suggestQuery('invrtr', titles), 'inverter');
+  assert.equal(suggestQuery('invertor', titles), null, 'search already forgives this slip');
+  assert.equal(suggestQuery('jasmin rcie', titles), 'jasmin rice', 'only the word that finds nothing changes');
+  assert.equal(suggestQuery('rice', titles), null, 'nothing to correct');
+  assert.equal(suggestQuery('xylophone', titles), null, 'nothing close enough');
+});
+
+test('services are searched by trade, skill and area', () => {
+  const service = {
+    id: 'srv-1',
+    title: 'Inverter & Solar Repairs',
+    tradeCategory: 'Solar & Inverter Technician',
+    providerName: 'Mohamed Kamara',
+    phone: '076000000',
+    payoutProvider: 'orange_money',
+    experienceYears: 6,
+    locationHub: 'Bo',
+    province: 'Southern Province',
+    coverageAreas: ['Bo Town', 'Kenema'],
+    calloutFeeSLE: 150,
+    pricingModel: 'flat_callout',
+    rating: 4.8,
+    completedJobs: 40,
+    isAvailableNow: true,
+    avatar: '/a.png',
+    description: 'Fixes inverters and batteries.',
+    skills: ['Battery banks', 'Wiring'],
+  } as unknown as BlueCollarService;
+  assert.equal(rankServices([service], 'kenema').length, 1);
+  assert.equal(rankServices([service], 'technicien solaire').length, 1);
+  assert.equal(rankServices([service], 'plumber').length, 0);
 });

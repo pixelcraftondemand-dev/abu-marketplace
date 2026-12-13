@@ -1,11 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../services/api';
 import { categorizeProduct } from '../lib/autoCategory';
-import {
-  productMatchesQuery,
-  productSearchScore,
-  storeMatchesQuery,
-} from '../lib/search';
+import { rankProducts, rankStores } from '../lib/search';
 import type { Category, Product, VendorStore, ViewMode } from '../types';
 
 export type StoreSort = 'featured' | 'price-asc' | 'price-desc' | 'rating' | 'sold';
@@ -123,6 +119,8 @@ export function useStorefront({
     initialFilters?.category ?? 'All',
   );
   const [searchQuery, setSearchQuery] = useState(initialFilters?.q ?? '');
+  // Filtering follows the typed text a beat behind, so the box never stutters on a slow phone.
+  const deferredQuery = useDeferredValue(searchQuery);
   const [selectedStoreFilter, setSelectedStoreFilter] = useState<VendorStore | null>(null);
   // A selected storefront renders its own catalog from the store API, so items are not
   // guessed from the seller name on marketplace products.
@@ -244,8 +242,10 @@ export function useStorefront({
   // list only fills in while that read is in flight or unavailable.
   const filteredProducts = useMemo(() => {
     const source = selectedStoreFilter ? storefrontItems : products;
-    return source
-      .filter((p) => {
+    // A search scores each product once and leads with the closest match; an explicit
+    // sort below still wins over relevance.
+    const searched = deferredQuery.trim() ? rankProducts(source, deferredQuery) : source;
+    const filtered = searched.filter((p) => {
         // Store filter if set. Approved stores list their items against their own id or
         // full shop name, so compare both instead of a truncated name prefix.
         if (selectedStoreFilter && !belongsToStore(p, selectedStoreFilter)) return false;
@@ -253,31 +253,26 @@ export function useStorefront({
         if (selectedCategory !== 'All' && p.category !== selectedCategory) {
           return false;
         }
-        // Search query: whole-word matching keeps "rice" from finding "price".
-        if (searchQuery.trim() && !productMatchesQuery(p, searchQuery)) return false;
         // Verified only
         if (onlyVerified && !p.isVerifiedSeller) return false;
         // In stock only
         if (inStockOnly && p.stockCount <= 0) return false;
 
         return true;
-      })
-      .sort((a, b) => {
-        // An active search leads with the closest match; an explicit sort still wins.
-        if (searchQuery.trim() && sortBy === 'featured') {
-          return productSearchScore(b, searchQuery) - productSearchScore(a, searchQuery);
-        }
-        if (sortBy === 'price-asc') return a.priceSLE - b.priceSLE;
-        if (sortBy === 'price-desc') return b.priceSLE - a.priceSLE;
-        if (sortBy === 'rating') return b.rating - a.rating;
-        if (sortBy === 'sold') return b.soldCount - a.soldCount;
-        return 0;
       });
+    if (sortBy === 'featured') return filtered;
+    return [...filtered].sort((a, b) => {
+      if (sortBy === 'price-asc') return a.priceSLE - b.priceSLE;
+      if (sortBy === 'price-desc') return b.priceSLE - a.priceSLE;
+      if (sortBy === 'rating') return b.rating - a.rating;
+      if (sortBy === 'sold') return b.soldCount - a.soldCount;
+      return 0;
+    });
   }, [
     products,
-    storeCatalog,
+    storefrontItems,
     selectedCategory,
-    searchQuery,
+    deferredQuery,
     onlyVerified,
     inStockOnly,
     sortBy,
@@ -286,11 +281,10 @@ export function useStorefront({
 
   // Search covers the store directory too: an approved store may not have listed a
   // product yet, so its shop name has to be findable on its own.
-  const matchingStores = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
-    if (!q) return [];
-    return stores.filter((store) => storeMatchesQuery(store, q));
-  }, [stores, searchQuery]);
+  const matchingStores = useMemo(
+    () => (deferredQuery.trim() ? rankStores(stores, deferredQuery) : []),
+    [stores, deferredQuery],
+  );
 
   // Categories actually stocked by the selected storefront, so its filter can never
   // dead-end on a category the shop does not sell.

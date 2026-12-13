@@ -158,6 +158,7 @@ export const Header: React.FC<HeaderProps> = ({
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder="Search products, stores and services…"
+                aria-label="Search products, stores and services"
                 className="w-full h-10 pl-10 pr-24 bg-white/95 text-[#12202C] placeholder-[#6B7B88] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white focus:outline-none transition-all shadow-[0_2px_10px_-4px_rgba(0,0,0,0.35)] dark:bg-[#0B2134] dark:text-[#F1F5F9] dark:placeholder-[#94A3B8] dark:focus:border-[#8df7c1]/70 dark:focus:bg-[#0E2A42]"
               />
               {searchQuery && (
@@ -333,6 +334,7 @@ export const Header: React.FC<HeaderProps> = ({
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="What are you looking for on ABU?"
+              aria-label="Search products, stores and services"
               className="w-full h-9 pl-9 pr-18 bg-[#F4F6F8] text-[#1A242D] placeholder-[#73777f] text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white focus:outline-none transition-all shadow-2xs"
             />
             {searchQuery && (

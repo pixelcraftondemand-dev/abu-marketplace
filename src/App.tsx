@@ -70,6 +70,7 @@ import {
 import { buildOrderInbox } from './lib/orderInbox';
 import { isOrderMilestoneNotification, isSaleNotification } from './lib/orderMilestones';
 import { ADD_PRODUCT_PARAM } from './lib/emptyStore';
+import { rankServices, suggestQuery } from './lib/search';
 import { mergeInboxMessages } from './lib/inbox';
 
 import { 
@@ -704,6 +705,35 @@ export default function App() {
     viewPath: VIEW_PATHS[activeView] ?? '/',
   });
 
+  // The header bar promises products, stores and services, so a search lists matching
+  // technicians too, and a search on another page brings the visitor to the results.
+  const matchingServices = useMemo(
+    () => (searchQuery.trim() ? rankServices(services, searchQuery) : []),
+    [services, searchQuery],
+  );
+  const [servicesSearchSeed, setServicesSearchSeed] = useState('');
+  const handleHeaderSearch = useCallback(
+    (query: string) => {
+      setSearchQuery(query);
+      if (query.trim() && activeView !== 'marketplace') setActiveView('marketplace');
+    },
+    [activeView, setSearchQuery],
+  );
+  const openServicesForSearch = useCallback(() => {
+    setServicesSearchSeed(searchQuery.trim());
+    setActiveView('services');
+  }, [searchQuery]);
+  // When nothing at all matches, offer the closest spelling the catalog actually has.
+  const searchSuggestion = useMemo(() => {
+    if (!searchQuery.trim() || selectedStoreFilter) return null;
+    if (filteredProducts.length > 0 || matchingStores.length > 0 || matchingServices.length > 0) return null;
+    return suggestQuery(searchQuery, [
+      ...products.map((product) => `${product.title} ${product.category}`),
+      ...stores.map((store) => store.name),
+      ...services.map((service) => `${service.title} ${service.tradeCategory}`),
+    ]);
+  }, [searchQuery, selectedStoreFilter, filteredProducts, matchingStores, matchingServices, products, stores, services]);
+
 
   // Cart & Wishlist
   const {
@@ -1286,7 +1316,7 @@ export default function App() {
         onOpenMerchantHub={handleOpenMerchantHub}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
         searchQuery={searchQuery}
-        onSearchChange={setSearchQuery}
+        onSearchChange={handleHeaderSearch}
         selectedCategory={selectedCategory}
         onSelectCategory={setSelectedCategory}
         activeView={activeView}
@@ -1379,6 +1409,8 @@ export default function App() {
           onBookService={(srv) => setSelectedServiceToBook(srv)}
           onOpenRegisterModal={() => handleOpenMerchantHub('service')}
           showRegisterCta={intent === 'seller'}
+          initialQuery={servicesSearchSeed}
+          key={servicesSearchSeed}
         />
         </DeferredView>
       )}
@@ -2240,6 +2272,44 @@ export default function App() {
                 </div>
               )}
 
+              {/* Technicians matching the search: the header bar searches services too */}
+              {!selectedStoreFilter && searchQuery.trim() && matchingServices.length > 0 && (
+                <section
+                  aria-label={`Services matching ${searchQuery.trim()}`}
+                  className="mb-4 rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] bg-white dark:bg-[#0F1B26] p-3 sm:p-4 shadow-[var(--shadow-card)]"
+                >
+                  <div className="flex items-center justify-between gap-2 mb-2">
+                    <h3 className="text-sm font-bold text-[#12202C] dark:text-[#F1F5F9] flex items-center gap-1.5">
+                      <Wrench className="w-4 h-4 text-[#00875A]" aria-hidden="true" />
+                      Services matching “{searchQuery.trim()}”
+                    </h3>
+                    <button
+                      type="button"
+                      onClick={openServicesForSearch}
+                      className="text-xs font-semibold text-[#0B3B60] dark:text-[#38BDF8] hover:underline cursor-pointer shrink-0"
+                    >
+                      See all {matchingServices.length}
+                    </button>
+                  </div>
+                  <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                    {matchingServices.slice(0, 4).map((service) => (
+                      <li key={service.id}>
+                        <button
+                          type="button"
+                          onClick={openServicesForSearch}
+                          className="w-full text-left rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] px-3 py-2 hover:border-[#00875A] cursor-pointer"
+                        >
+                          <span className="block text-xs font-bold text-[#12202C] dark:text-[#F1F5F9] truncate">{service.title}</span>
+                          <span className="block text-[11px] text-[#5B6B78] dark:text-slate-400 truncate">
+                            {service.providerName} · {service.locationHub}
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
               {/* Filter feedback row */}
               <div className="flex items-center justify-between mb-3 text-xs text-[#5A6872] dark:text-slate-400">
                 <div>
@@ -2280,11 +2350,24 @@ export default function App() {
                 <div className="bg-white dark:bg-[#0F1B26] rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-12 text-center my-4 shadow-[var(--shadow-card)]">
                   <PackageSearch className="w-12 h-12 text-gray-300 dark:text-slate-600 mx-auto mb-2" />
                   <h3 className="font-bold text-sm text-[#12202C] dark:text-[#F1F5F9] mb-1">
-                    {matchingStores.length > 0 ? 'No products match this search' : 'No items found matching criteria'}
+                    {matchingStores.length > 0 || matchingServices.length > 0 ? 'No products match this search' : 'No items found matching criteria'}
                   </h3>
                   {matchingStores.length > 0 && (
                     <p className="text-xs text-[#5B6B78] dark:text-slate-400">
                       The matching stores above are live — visit one to see what they offer.
+                    </p>
+                  )}
+                  {searchSuggestion && (
+                    <p className="text-xs text-[#5B6B78] dark:text-slate-400 mt-1">
+                      Did you mean{' '}
+                      <button
+                        type="button"
+                        onClick={() => setSearchQuery(searchSuggestion)}
+                        className="font-bold text-[#0B3B60] dark:text-[#38BDF8] underline cursor-pointer"
+                      >
+                        {searchSuggestion}
+                      </button>
+                      ?
                     </p>
                   )}
                   <button

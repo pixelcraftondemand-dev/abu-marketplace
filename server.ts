@@ -12,7 +12,7 @@ import type { Product, VendorStore, BlueCollarService, ServiceBooking, LocationN
 import { afterReply } from './server/background.js';
 import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
 import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
-import { productMatchesQuery, productSearchScore } from './src/lib/search.js';
+import { rankProducts } from './src/lib/search.js';
 import { categorizeProduct } from './src/lib/autoCategory.js';
 
 import {
@@ -703,11 +703,9 @@ app.get('/api/products', async (req: Request, res: Response) => {
   }
 
   if (search && typeof search === 'string') {
-    // Whole-word matching, so a search for "rice" does not return products that only
-    // contain it inside another word such as "price".
-    result = result
-      .filter((p) => productMatchesQuery(p, search))
-      .sort((a, b) => productSearchScore(b, search) - productSearchScore(a, search));
+    // The shop's own search rules: whole words ("rice" never finds "price"), accents,
+    // plurals, small typos and French/Portuguese words; closest match first.
+    result = rankProducts(result, search);
   }
 
   cachePublicly(res);

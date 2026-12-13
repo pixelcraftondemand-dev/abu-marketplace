@@ -13,6 +13,7 @@ import {
   Phone
 } from 'lucide-react';
 import { BlueCollarService, TradeCategory } from '../types';
+import { rankServices } from '../lib/search';
 
 interface BlueCollarServicesViewProps {
   services: BlueCollarService[];
@@ -20,6 +21,8 @@ interface BlueCollarServicesViewProps {
   onOpenRegisterModal: () => void;
   /** Registering as an artisan is a selling tool, shown only in the Selling experience. */
   showRegisterCta?: boolean;
+  /** A search carried over from the header bar, so the list opens already filtered. */
+  initialQuery?: string;
 }
 
 export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
@@ -27,9 +30,10 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
   onBookService,
   onOpenRegisterModal,
   showRegisterCta = true,
+  initialQuery = '',
 }) => {
   const [selectedTrade, setSelectedTrade] = useState<string>('All');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(initialQuery);
   const [availableOnly, setAvailableOnly] = useState(false);
 
   const trades: (TradeCategory | 'All')[] = [
@@ -42,20 +46,13 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
     'Phone & Laptop Repair',
   ];
 
-  const filtered = services.filter((srv) => {
+  // Same search rules as the product catalog, closest match first.
+  const filtered = rankServices(services, searchQuery).filter((srv) => {
     if (selectedTrade !== 'All' && srv.tradeCategory !== selectedTrade) {
       return false;
     }
     if (availableOnly && !srv.isAvailableNow) {
       return false;
-    }
-    if (searchQuery.trim()) {
-      const q = searchQuery.toLowerCase();
-      const matchTitle = srv.title.toLowerCase().includes(q);
-      const matchName = srv.providerName.toLowerCase().includes(q);
-      const matchSkills = srv.skills.some((s) => s.toLowerCase().includes(q));
-      const matchLoc = srv.locationHub.toLowerCase().includes(q);
-      if (!matchTitle && !matchName && !matchSkills && !matchLoc) return false;
     }
     return true;
   });

@@ -21,6 +21,7 @@ import {
 import type { ListingImage, ListingKind, PropertyListing } from '../types';
 import { PROPERTY_LISTINGS, PRICE_UNIT_LABELS } from '../data/propertyListings';
 import { ListingMedia } from './ListingArtwork';
+import { fieldsMatchQuery } from '../lib/search';
 import { getListingImages, resolveListingImageUrl } from '../data/listingImages';
 
 interface PropertyVehiclesViewProps {
@@ -404,26 +405,27 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
   );
 
   const filtered = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     const results = listings.filter((listing) => {
       if (kind !== 'all' && listing.kind !== kind) return false;
       if (district !== 'All' && !listing.district.toLowerCase().includes(district.toLowerCase())) return false;
       if (verifiedDocsOnly && !allDocsVerified(listing)) return false;
-      if (q) {
-        const haystack = [
-          listing.title,
-          listing.subtitle,
-          listing.district,
-          listing.area,
-          listing.province,
-          listing.ownerName,
-          listing.capacityLabel,
-          ...listing.features,
-          ...Object.values(listing.highlights),
-        ]
-          .join(' ')
-          .toLowerCase();
-        if (!haystack.includes(q)) return false;
+      // Same search rules as the product catalog: whole words, accents, plurals, typos.
+      if (
+        q &&
+        !fieldsMatchQuery(
+          [
+            { text: `${listing.title} ${listing.subtitle}`, weight: 4 },
+            { text: `${listing.district} ${listing.area} ${listing.province}`, weight: 3 },
+            {
+              text: [listing.ownerName, listing.capacityLabel, ...listing.features, ...Object.values(listing.highlights)].join(' '),
+              weight: 1,
+            },
+          ],
+          q,
+        )
+      ) {
+        return false;
       }
       return true;
     });

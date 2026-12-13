@@ -1723,6 +1723,52 @@ async function openEmptyStoreOwner(viewport, label) {
   }
 }
 
+/**
+ * Header search: typos, accents and French words find the catalog, technicians show
+ * up beside products, a dead-end search offers a spelling, and typing on another page
+ * brings the visitor to the results instead of filtering a hidden catalog.
+ */
+async function openHeaderSearch(viewport, label) {
+  if (!MOCK_API) return;
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  try {
+    await page.goto(`${BASE}/services`, { waitUntil: 'domcontentloaded' });
+    const box = page.getByRole('textbox', { name: 'Search products, stores and services' }).filter({ visible: true }).first();
+    await box.waitFor({ state: 'visible', timeout: 30000 });
+
+    await box.fill('marbel tiles');
+    const marble = page.locator('#catalog-results').getByText('Marble Tiles');
+    await marble.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: typing on the services page opens the results`, new URL(page.url()).pathname === '/');
+    check(`${label}: a typo still finds the product`, await visible(page, marble));
+
+    await box.fill('solaire');
+    const servicesRow = page.getByRole('region', { name: /Services matching solaire/ });
+    await servicesRow.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: a French word finds the matching technician`, await visible(page, servicesRow.getByText('Solar Inverter Installation')));
+    await page.screenshot({ path: `${OUT}/${label}-services-match.png` });
+
+    await box.fill('tlie');
+    const suggestion = page.getByRole('button', { name: 'tiles', exact: true });
+    await suggestion.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: a dead-end search offers the closest spelling`, await visible(page, suggestion));
+    await page.screenshot({ path: `${OUT}/${label}-did-you-mean.png` });
+    if (await visible(page, suggestion)) await suggestion.click();
+    check(`${label}: taking the suggestion fills the box`, (await box.inputValue()) === 'tiles');
+    check(`${label}: and shows the product`, await visible(page, page.locator('#catalog-results').getByText('Marble Tiles')));
+
+    const { scrollWidth, innerWidth } = await overflow(page);
+    check(`${label}: search results fit the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
   await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
@@ -1732,6 +1778,8 @@ try {
   await openEmptyStoreOwner({ width: 1440, height: 900 }, 'empty-store-desktop');
   await openSingleListingSeller({ width: 390, height: 844 }, 'listing-phone');
   await openSingleListingSeller({ width: 1440, height: 900 }, 'listing-desktop');
+  await openHeaderSearch({ width: 390, height: 844 }, 'search-phone');
+  await openHeaderSearch({ width: 1440, height: 900 }, 'search-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();
