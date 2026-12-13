@@ -645,8 +645,9 @@ const browser = await chromium.launch({
   headless: true,
 });
 
-async function open(viewport, isMobile, initScript) {
+async function open(viewport, isMobile, initScript, contextOptions = {}) {
   const context = await browser.newContext({
+    ...contextOptions,
     serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport,
     isMobile,
@@ -1861,6 +1862,72 @@ async function openWestAfricaMarket(viewport, label) {
   }
 }
 
+/**
+ * French and Portuguese: the language picker translates the shop, the choice survives a
+ * reload, country names follow the language, and a French-speaking browser starts in French.
+ */
+async function openShopInFrench(viewport, label) {
+  if (!MOCK_API) return;
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  const shelf = (heading) => page.locator('section').filter({ has: page.getByRole('heading', { name: heading }) }).first();
+  const languageSelect = page.locator('select').filter({ has: page.locator('option[value="pt"]') }).filter({ visible: true }).first();
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await shelf('Latest on ABU').getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: the shop starts in English`, (await page.locator('html').getAttribute('lang')) === 'en');
+
+    await languageSelect.selectOption('fr');
+    const french = shelf('Nouveautés sur ABU');
+    await french.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: choosing Français translates the shelves`, await visible(page, french));
+    check(`${label}: product cards say "Ajouter au panier"`, await visible(page, french.getByRole('button', { name: 'Ajouter au panier' }).first()));
+    check(`${label}: the page is marked as French`, (await page.locator('html').getAttribute('lang')) === 'fr');
+    const cardText = (await french.locator('article').first().innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(`${label}: no English is left on a product card`, !/Add to cart|Delivered in/.test(cardText), cardText.slice(0, 160));
+    const { scrollWidth, innerWidth } = await overflow(page);
+    check(`${label}: the French page fits the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-fr.png` });
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await shelf('Nouveautés sur ABU').waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: the choice is kept after a reload`, await visible(page, shelf('Nouveautés sur ABU')));
+
+    await page.getByRole('button', { name: /Livrer à/ }).filter({ visible: true }).first().click();
+    await page.locator('#market-country').selectOption('SN');
+    await page.getByRole('button', { name: 'Acheter : Sénégal' }).click();
+    const senegal = page.getByRole('button', { name: /Livrer à.*Sénégal/ }).filter({ visible: true }).first();
+    await senegal.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: country names are in French`, await visible(page, senegal));
+
+    await languageSelect.selectOption('pt');
+    const portuguese = shelf('Novidades no ABU');
+    await portuguese.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: choosing Português translates the shelves`, await visible(page, portuguese));
+    check(`${label}: product cards say "Adicionar ao carrinho"`, await visible(page, portuguese.getByRole('button', { name: 'Adicionar ao carrinho' }).first()));
+    await page.screenshot({ path: `${OUT}/${label}-pt.png` });
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+
+  // A visitor whose browser is set to French gets French without choosing.
+  const second = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  }, { locale: 'fr-FR' });
+  try {
+    await second.page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    const heading = second.page.getByRole('heading', { name: 'Nouveautés sur ABU' }).first();
+    await heading.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: a French browser starts in French`, await visible(second.page, heading));
+  } finally {
+    await second.context.close();
+  }
+}
+
 try {
   const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
   await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
@@ -1874,6 +1941,8 @@ try {
   await openHeaderSearch({ width: 1440, height: 900 }, 'search-desktop');
   await openWestAfricaMarket({ width: 390, height: 844 }, 'market-phone');
   await openWestAfricaMarket({ width: 1440, height: 900 }, 'market-desktop');
+  await openShopInFrench({ width: 390, height: 844 }, 'french-phone');
+  await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();

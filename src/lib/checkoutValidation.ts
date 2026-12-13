@@ -7,6 +7,7 @@ import {
   HOME_COUNTRY,
   type CountryCode,
 } from './westAfrica.js';
+import { activeLanguage, t } from './i18n.js';
 
 export interface DeliveryDetails {
   recipientName: string;
@@ -37,28 +38,31 @@ export function validateDeliveryDetails(
   const errors: DeliveryErrors = {};
 
   if (!details.recipientName.trim()) {
-    errors.recipientName = 'Enter the recipient’s full name.';
+    errors.recipientName = t('Enter the recipient’s full name.');
   }
 
   // The number is checked against the country the order is delivered in.
   const phone = nationalPhoneDigits(details.phone, country);
   if (!phone) {
-    errors.phone = 'Enter the recipient’s mobile number.';
+    errors.phone = t('Enter the recipient’s mobile number.');
   } else if (!isValidMobileNumber(details.phone, country)) {
     errors.phone =
       country === HOME_COUNTRY
-        ? 'Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).'
-        : `Enter a ${countryName(country)} mobile number (for example ${countryInfo(country).phoneExample}).`;
+        ? t('Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).')
+        : t('Enter a {country} mobile number (for example {example}).', {
+            country: countryName(country, activeLanguage()),
+            example: countryInfo(country).phoneExample,
+          });
   }
 
   if (!details.streetAddress.trim()) {
-    errors.streetAddress = 'Enter the street, quarter or address for delivery.';
+    errors.streetAddress = t('Enter the street, quarter or address for delivery.');
   }
 
   if (!details.landmark.trim()) {
     errors.landmark = hasAbuDelivery(country)
-      ? 'Add a nearby landmark so the rider can find the address.'
-      : 'Add a nearby landmark so the seller can find the address.';
+      ? t('Add a nearby landmark so the rider can find the address.')
+      : t('Add a nearby landmark so the seller can find the address.');
   }
 
   return errors;

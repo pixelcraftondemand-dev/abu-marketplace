@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { VendorStore } from '../types';
 import { isNewStore } from '../lib/newStores';
+import { t } from '../lib/i18n';
 
 interface StoresDirectoryViewProps {
   stores: VendorStore[];
@@ -37,22 +38,20 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
         <div>
           <div className="flex items-center gap-2 mb-1 flex-wrap">
             <span className="bg-[#00875A] text-white text-[10px] uppercase font-extrabold px-2 py-0.5 rounded tracking-wider">
-              Verified Merchant Network
+              {t('Verified Merchant Network')}
             </span>
             <span className="text-xs text-[#8df7c1] font-semibold">
-              · Physical Showrooms Across Sierra Leone
+              {t('· Physical Showrooms Across Sierra Leone')}
             </span>
           </div>
           <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">
-            Official Merchant Storefronts & Distributors
+            {t('Official Merchant Storefronts & Distributors')}
           </h2>
           <p className="text-xs sm:text-sm text-[#d0e4ff] mt-1 max-w-2xl leading-relaxed">
-            Browse verified electronics importers, solar distributors, home emporiums, and fashion boutiques on ABU Marketplace. Every merchant operates inspected inventory with buyer protection.
+            {t('Browse verified electronics importers, solar distributors, home emporiums, and fashion boutiques on ABU Marketplace. Every merchant operates inspected inventory with buyer protection.')}
           </p>
           <p className="text-[11px] text-[#8df7c1] mt-1.5 max-w-2xl leading-relaxed">
-            Verified means ABU reviewed the merchant&apos;s identity, contact details and physical location. A storefront
-            lists only that merchant&apos;s own managed catalog; products from other verified sellers appear in the main
-            marketplace catalog.
+            {t('Verified means ABU reviewed the merchant\'s identity, contact details and physical location. A storefront lists only that merchant\'s own managed catalog; products from other verified sellers appear in the main marketplace catalog.')}
           </p>
         </div>
 
@@ -62,7 +61,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
             className="bg-[#D84315] hover:bg-[#b12d00] text-white px-4 py-2.5 rounded font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all shrink-0 cursor-pointer w-full sm:w-auto justify-center"
           >
             <Building2 className="w-4 h-4" />
-            <span>Open a Verified Store</span>
+            <span>{t('Open a Verified Store')}</span>
           </button>
         )}
       </div>
@@ -73,30 +72,27 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
           <div className="rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] p-8 text-center shadow-2xs" role="status">
             <Building2 className="w-8 h-8 mx-auto text-[#0B3B60] dark:text-[#38BDF8] animate-pulse" aria-hidden="true" />
             <h3 className="mt-2 text-sm font-extrabold text-[#1A242D] dark:text-[#F1F5F9]">
-              Loading verified storefronts…
+              {t('Loading verified storefronts…')}
             </h3>
             <p className="mt-1 text-xs text-[#5A6872] dark:text-slate-400">
-              Fetching the current approved merchant directory.
+              {t('Fetching the current approved merchant directory.')}
             </p>
           </div>
         ) : (
           <div className="rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] p-8 text-center shadow-2xs">
             <Building2 className="w-8 h-8 mx-auto text-[#0B3B60] dark:text-[#38BDF8]" aria-hidden="true" />
             <h3 className="mt-2 text-sm font-extrabold text-[#1A242D] dark:text-[#F1F5F9]">
-              No approved storefronts yet
+              {t('No approved storefronts yet')}
             </h3>
             <p className="mt-1 text-xs text-[#5A6872] dark:text-slate-400">
-              Newly approved merchants will appear here automatically once an admin reviews their store application.
+              {t('Newly approved merchants will appear here automatically once an admin reviews their store application.')}
             </p>
           </div>
         )
       ) : (
       <>
       <p className="mb-3 rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] px-3 py-2 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
-        Counts are specific to each storefront: “Merchant orders” is what that merchant has reported, and “Live
-        listings” is what it currently has on sale. Rating and review counts on a product come from buyers of that
-        item, so they can differ from a store&apos;s total order count. A store with no live listings is still open for
-        contact and will show its products here once the merchant publishes them.
+        {t('Counts are specific to each storefront: “Merchant orders” is what that merchant has reported, and “Live listings” is what it currently has on sale. Rating and review counts on a product come from buyers of that item, so they can differ from a store\'s total order count. A store with no live listings is still open for contact and will show its products here once the merchant publishes them.')}
       </p>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
         {stores.map((store) => (
@@ -126,7 +122,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                     <CheckCircle2 className="w-4 h-4 text-[#00875A] shrink-0" />
                     {isNewStore(store) && (
                       <span className="shrink-0 rounded bg-[#D84315] px-1.5 py-0.5 text-[9px] font-extrabold uppercase leading-none tracking-wide text-white">
-                        New
+                        {t('New')}
                       </span>
                     )}
                   </div>
@@ -141,7 +137,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                       <span>{store.locationHub}</span>
                     </span>
                     <span>·</span>
-                    <span>Est. {store.establishedYear}</span>
+                    <span>{t('Est.')}{' '}{store.establishedYear}</span>
                   </div>
                 </div>
               </div>
@@ -152,7 +148,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
 
               <div className="bg-[#F5F8FC] dark:bg-[#0A141D] p-3 rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] grid grid-cols-3 gap-2 text-center text-xs mb-3.5">
                 <div>
-                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Rating</span>
+                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">{t('Rating')}</span>
                   {store.reviewsCount > 0 ? (
                     <span className="font-extrabold text-[#d97706] flex items-center justify-center gap-0.5">
                       <Star className="w-3 h-3 fill-[#d97706]" />
@@ -163,20 +159,20 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                     </span>
                   ) : (
                     <span className="text-[11px] font-semibold text-[#5A6872] dark:text-slate-400">
-                      No ratings yet
+                      {t('No ratings yet')}
                     </span>
                   )}
                 </div>
-                <div title="Orders reported by this merchant on ABU">
-                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Merchant orders</span>
+                <div title={t('Orders reported by this merchant on ABU')}>
+                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">{t('Merchant orders')}</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-200 tabular-nums">
-                    {store.totalSales > 0 ? `${store.totalSales}+` : 'None yet'}
+                    {store.totalSales > 0 ? `${store.totalSales}+` : t('None yet')}
                   </span>
                 </div>
-                <div title="Products this store currently lists on its own storefront">
-                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">Live listings</span>
+                <div title={t('Products this store currently lists on its own storefront')}>
+                  <span className="text-[10px] text-[#5A6872] dark:text-slate-400 block">{t('Live listings')}</span>
                   <span className="font-bold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums">
-                    {store.productCount === 0 ? 'Opening soon' : `${store.productCount} item${store.productCount === 1 ? '' : 's'}`}
+                    {store.productCount === 0 ? t('Opening soon') : (store.productCount === 1 ? t('1 item') : t('{count} items', { count: store.productCount }))}
                   </span>
                 </div>
               </div>
@@ -192,7 +188,7 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                 onClick={() => onSelectStore(store)}
                 className="px-3.5 py-2 bg-[#0B3B60] hover:bg-[#00875A] dark:bg-sky-600 dark:hover:bg-sky-700 text-white rounded-full text-xs font-bold flex items-center gap-1.5 transition-colors shadow-sm cursor-pointer"
               >
-                <span>Browse Store Products</span>
+                <span>{t('Browse Store Products')}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
               </button>
             </div>

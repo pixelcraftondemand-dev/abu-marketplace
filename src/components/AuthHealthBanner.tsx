@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { RefreshCw, ShieldAlert, X } from 'lucide-react';
 import { fetchHealth } from '../services/api';
+import { t } from '../lib/i18n';
 
 /**
  * Admin-only readiness notice for Clerk session verification.
@@ -37,7 +38,7 @@ export const AuthHealthBanner: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) =>
       const data = (await res.json()) as Health;
       setClerkError(
         data.clerkVerified === false
-          ? data.clerkError || 'the reason is in the server log'
+          ? data.clerkError || t('the reason is in the server log')
           : null,
       );
     } catch {
@@ -76,14 +77,13 @@ export const AuthHealthBanner: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) =>
         <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
         <div className="min-w-0 flex-1">
           <p className="text-[12px] font-extrabold leading-snug">
-            Clerk sign-in verification is failing
+            {t('Clerk sign-in verification is failing')}
           </p>
           <p className="mt-0.5 text-[11px] leading-relaxed opacity-90">
-            The API could not verify its Clerk secret: {clerkError}. Signed-in actions will
-            fail until CLERK_SECRET_KEY is fixed and the app is redeployed.
+            {t('The API could not verify its Clerk secret:')}{' '}{clerkError}{t('. Signed-in actions will fail until CLERK_SECRET_KEY is fixed and the app is redeployed.')}
           </p>
           <p className="mt-1 text-[10px] font-semibold uppercase tracking-wide opacity-70">
-            Admin-only notice · readiness from /api/health
+            {t('Admin-only notice · readiness from /api/health')}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-1">
@@ -94,12 +94,12 @@ export const AuthHealthBanner: React.FC<{ isAdmin: boolean }> = ({ isAdmin }) =>
             className="inline-flex h-7 items-center gap-1 rounded border border-black/20 px-2 text-[11px] font-bold hover:bg-black/5 disabled:cursor-not-allowed disabled:opacity-50 dark:border-white/25 dark:hover:bg-white/10"
           >
             <RefreshCw className={`h-3 w-3 ${isChecking ? 'animate-spin' : ''}`} aria-hidden="true" />
-            {isChecking ? 'Checking…' : 'Recheck'}
+            {isChecking ? t('Checking…') : t('Recheck')}
           </button>
           <button
             type="button"
             onClick={dismiss}
-            aria-label="Dismiss Clerk verification notice"
+            aria-label={t('Dismiss Clerk verification notice')}
             className="inline-flex h-7 w-7 items-center justify-center rounded border border-transparent hover:bg-black/5 dark:hover:bg-white/10"
           >
             <X className="h-3.5 w-3.5" aria-hidden="true" />

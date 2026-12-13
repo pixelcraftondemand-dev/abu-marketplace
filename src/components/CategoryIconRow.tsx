@@ -18,6 +18,7 @@ import {
   LandPlot
 } from 'lucide-react';
 import { Category, ViewMode } from '../types';
+import { i18nKey, t } from '../lib/i18n';
 
 interface CategoryIconRowProps {
   selectedCategory: Category;
@@ -34,8 +35,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
 }) => {
   const items = [
     {
-      label: 'All Items',
-      sublabel: 'Full Catalog',
+      label: i18nKey('All Items'),
+      sublabel: i18nKey('Full Catalog'),
       icon: LayoutGrid,
       color: '#0B3B60',
       bgColor: 'bg-blue-50 dark:bg-blue-950/40',
@@ -47,8 +48,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'All',
     },
     {
-      label: 'Groceries',
-      sublabel: 'Foods & Drinks',
+      label: i18nKey('Groceries'),
+      sublabel: i18nKey('Foods & Drinks'),
       icon: UtensilsCrossed,
       color: '#059669',
       bgColor: 'bg-emerald-50 dark:bg-emerald-950/40',
@@ -60,8 +61,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Groceries & Non-Perishables',
     },
     {
-      label: 'Furniture & Office',
-      sublabel: 'Desks & Chairs',
+      label: i18nKey('Furniture & Office'),
+      sublabel: i18nKey('Desks & Chairs'),
       icon: Armchair,
       color: '#B45309',
       bgColor: 'bg-amber-50 dark:bg-amber-950/40',
@@ -73,8 +74,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Home & Office Furniture',
     },
     {
-      label: 'Appliances',
-      sublabel: 'Kitchen & Cleaning',
+      label: i18nKey('Appliances'),
+      sublabel: i18nKey('Kitchen & Cleaning'),
       icon: Home,
       color: '#EA580C',
       bgColor: 'bg-orange-50 dark:bg-orange-950/40',
@@ -86,8 +87,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Appliances & Utensils',
     },
     {
-      label: 'Solar & Power',
-      sublabel: 'Inverters & PV',
+      label: i18nKey('Solar & Power'),
+      sublabel: i18nKey('Inverters & PV'),
       icon: Sun,
       color: '#D97706',
       bgColor: 'bg-amber-50 dark:bg-amber-950/40',
@@ -99,8 +100,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Solar & Power',
     },
     {
-      label: 'Phones & Tech',
-      sublabel: 'Tablets & SIM',
+      label: i18nKey('Phones & Tech'),
+      sublabel: i18nKey('Tablets & SIM'),
       icon: Smartphone,
       color: '#0284C7',
       bgColor: 'bg-sky-50 dark:bg-sky-950/40',
@@ -112,8 +113,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Phones & Tablets',
     },
     {
-      label: 'Electronics',
-      sublabel: 'Audio & Sound',
+      label: i18nKey('Electronics'),
+      sublabel: i18nKey('Audio & Sound'),
       icon: Headphones,
       color: '#6366F1',
       bgColor: 'bg-indigo-50 dark:bg-indigo-950/40',
@@ -125,8 +126,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Electronics & Audio',
     },
     {
-      label: 'Beauty & Hygiene',
-      sublabel: 'Perfumes & Care',
+      label: i18nKey('Beauty & Hygiene'),
+      sublabel: i18nKey('Perfumes & Care'),
       icon: Sparkles,
       color: '#EC4899',
       bgColor: 'bg-pink-50 dark:bg-pink-950/40',
@@ -138,8 +139,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Beauty, Perfumes & Hygiene',
     },
     {
-      label: 'Baby & Kids',
-      sublabel: 'Essentials & Toys',
+      label: i18nKey('Baby & Kids'),
+      sublabel: i18nKey('Essentials & Toys'),
       icon: Baby,
       color: '#8B5CF6',
       bgColor: 'bg-purple-50 dark:bg-purple-950/40',
@@ -151,8 +152,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Baby & Kids Toys',
     },
     {
-      label: 'Sports & Jerseys',
-      sublabel: 'Gears & Boots',
+      label: i18nKey('Sports & Jerseys'),
+      sublabel: i18nKey('Gears & Boots'),
       icon: Trophy,
       color: '#10B981',
       bgColor: 'bg-emerald-50 dark:bg-emerald-950/40',
@@ -164,8 +165,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Sports Gears & Jerseys',
     },
     {
-      label: 'Tools & Safety',
-      sublabel: 'Drills & Boots',
+      label: i18nKey('Tools & Safety'),
+      sublabel: i18nKey('Drills & Boots'),
       icon: Hammer,
       color: '#E11D48',
       bgColor: 'bg-rose-50 dark:bg-rose-950/40',
@@ -177,8 +178,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Power Tools & Safety Gear',
     },
     {
-      label: 'Vehicles & E-Bikes',
-      sublabel: 'Bikes & Scooters',
+      label: i18nKey('Vehicles & E-Bikes'),
+      sublabel: i18nKey('Bikes & Scooters'),
       icon: Bike,
       color: '#0D9488',
       bgColor: 'bg-teal-50 dark:bg-teal-950/40',
@@ -190,8 +191,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Vehicles & E-Bikes',
     },
     {
-      label: 'Books, Art & School',
-      sublabel: 'Art & Stationery',
+      label: i18nKey('Books, Art & School'),
+      sublabel: i18nKey('Art & Stationery'),
       icon: BookOpen,
       color: '#4F46E5',
       bgColor: 'bg-indigo-50 dark:bg-indigo-950/40',
@@ -203,8 +204,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Books, Art & Stationery',
     },
     {
-      label: 'Fashion',
-      sublabel: 'Wear & Shoes',
+      label: i18nKey('Fashion'),
+      sublabel: i18nKey('Wear & Shoes'),
       icon: Shirt,
       color: '#9333EA',
       bgColor: 'bg-purple-50 dark:bg-purple-950/40',
@@ -216,8 +217,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'marketplace' && selectedCategory === 'Fashion & Footwear',
     },
     {
-      label: 'Artisans',
-      sublabel: 'Trade Pros',
+      label: i18nKey('Artisans'),
+      sublabel: i18nKey('Trade Pros'),
       icon: Wrench,
       color: '#00875A',
       bgColor: 'bg-emerald-50 dark:bg-emerald-950/40',
@@ -228,8 +229,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'services',
     },
     {
-      label: 'Property',
-      sublabel: 'Stays · Land · Autos',
+      label: i18nKey('Property'),
+      sublabel: i18nKey('Stays · Land · Autos'),
       icon: LandPlot,
       color: '#0B3B60',
       bgColor: 'bg-sky-50 dark:bg-sky-950/40',
@@ -240,8 +241,8 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       isActive: activeView === 'property',
     },
     {
-      label: 'Others',
-      sublabel: 'More & Mixed',
+      label: i18nKey('Others'),
+      sublabel: i18nKey('More & Mixed'),
       icon: LayoutGrid,
       color: '#64748B',
       bgColor: 'bg-slate-50 dark:bg-slate-800/40',
@@ -258,7 +259,7 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
     <div id="category-scroll-container" className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-1 w-full max-w-full overflow-hidden scroll-mt-24">
       <div className="flex items-center justify-between mb-2.5">
         <h3 className="text-[13px] sm:text-[15px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
-          Shop by Category
+          {t('Shop by Category')}
         </h3>
         <button
           onClick={() => {
@@ -267,7 +268,7 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
           }}
           className="text-[11px] sm:text-xs text-[#00875A] hover:text-[#00704A] hover:underline font-bold cursor-pointer shrink-0"
         >
-          View all items &gt;
+          {t('View all items')} &gt;
         </button>
       </div>
 
@@ -304,12 +305,12 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
                     : 'text-slate-700 dark:text-slate-200 group-hover:text-slate-900 dark:group-hover:text-white'
                 }`}
               >
-                {item.label}
+                {t(item.label)}
               </span>
 
               {/* Sublabel */}
               <span className={`text-[9px] truncate block mt-0.5 max-w-full ${item.isActive ? 'text-[#d6f5e8]' : 'text-slate-400 dark:text-slate-400'}`}>
-                {item.sublabel}
+                {t(item.sublabel)}
               </span>
             </button>
           );

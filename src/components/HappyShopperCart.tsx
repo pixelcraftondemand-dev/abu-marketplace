@@ -1,4 +1,5 @@
 import React from 'react';
+import { t } from '../lib/i18n';
 
 interface HappyShopperCartProps {
   className?: string;
@@ -14,7 +15,7 @@ export const HappyShopperCart: React.FC<HappyShopperCartProps> = ({ className = 
     <svg
       viewBox="0 0 156 114"
       role="img"
-      aria-label="Happy shopper dancing and pushing a shopping cart"
+      aria-label={t('Happy shopper dancing and pushing a shopping cart')}
       className={className}
       fill="none"
       xmlns="http://www.w3.org/2000/svg"

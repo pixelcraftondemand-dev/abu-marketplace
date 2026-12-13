@@ -2,6 +2,7 @@ import React from 'react';
 import { ArrowRight, Building2, CheckCircle2, MapPin } from 'lucide-react';
 import { VendorStore } from '../types';
 import { isNewStore } from '../lib/newStores';
+import { t } from '../lib/i18n';
 
 interface StoreSpotlightProps {
   stores: VendorStore[];
@@ -48,7 +49,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
             onClick={onViewAll}
             className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
           >
-            <span>All Stores</span>
+            <span>{t('All Stores')}</span>
             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
           </button>
         )}
@@ -79,10 +80,10 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
                 <h3 className="font-bold text-xs sm:text-sm text-[#1A242D] dark:text-[#F1F5F9] truncate">
                   {store.name}
                 </h3>
-                <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] shrink-0" aria-label="Verified store" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] shrink-0" aria-label={t('Verified store')} />
                 {isNewStore(store) && (
                   <span className="shrink-0 rounded bg-[#D84315] px-1 py-0.5 text-[8px] font-extrabold uppercase leading-none tracking-wide text-white">
-                    New
+                    {t('New')}
                   </span>
                 )}
               </div>
@@ -93,8 +94,8 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
                 <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {store.locationHub} · {store.productCount === 0
-                    ? 'Opening soon, nothing for sale yet'
-                    : `${store.productCount} item${store.productCount === 1 ? '' : 's'}`}
+                    ? t('Opening soon, nothing for sale yet')
+                    : (store.productCount === 1 ? t('1 item') : t('{count} items', { count: store.productCount }))}
                 </span>
               </div>
             </div>
@@ -104,7 +105,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
               onClick={() => onSelectStore(store)}
               className="shrink-0 rounded-full bg-[#0B3B60] hover:bg-[#00875A] dark:bg-sky-600 dark:hover:bg-sky-700 px-3 py-1.5 text-[11px] font-bold text-white transition-colors shadow-sm cursor-pointer"
             >
-              Visit
+              {t('Visit')}
             </button>
           </div>
         ))}

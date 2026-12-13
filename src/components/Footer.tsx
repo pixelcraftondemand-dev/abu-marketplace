@@ -15,7 +15,7 @@ import { InstallApp } from './InstallApp';
 import { AbuLogo } from './AbuLogo';
 import { SITE_CONTACT } from '../lib/contact';
 import { useMarket } from '../lib/market';
-import { CURRENCIES, countryName } from '../lib/westAfrica';
+import { countryLabel, currencyLabel, t } from '../lib/i18n';
 
 interface FooterProps {
   onOpenLocationPicker: () => void;
@@ -61,9 +61,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <Truck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-white text-xs">Provincial Delivery</h4>
+              <h4 className="font-bold text-white text-xs">{t('Provincial Delivery')}</h4>
               <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
-                Daily dispatch across Sierra Leone provinces.
+                {t('Daily dispatch across Sierra Leone provinces.')}
               </p>
             </div>
           </div>
@@ -71,9 +71,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <ShieldCheck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-white text-xs">Reviewed Sellers</h4>
+              <h4 className="font-bold text-white text-xs">{t('Reviewed Sellers')}</h4>
               <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
-                Every seller is checked by ABU before they go live.
+                {t('Every seller is checked by ABU before they go live.')}
               </p>
             </div>
           </div>
@@ -83,9 +83,9 @@ export const Footer: React.FC<FooterProps> = ({
               SLE
             </div>
             <div>
-              <h4 className="font-bold text-white text-xs">Pay on Delivery</h4>
+              <h4 className="font-bold text-white text-xs">{t('Pay on Delivery')}</h4>
               <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
-                Inspect goods before paying cash. No mobile money initially.
+                {t('Inspect goods before paying cash. No mobile money initially.')}
               </p>
             </div>
           </div>
@@ -93,9 +93,9 @@ export const Footer: React.FC<FooterProps> = ({
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <RotateCcw className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-white text-xs">Check Before You Pay</h4>
+              <h4 className="font-bold text-white text-xs">{t('Check Before You Pay')}</h4>
               <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
-                Look over your order when it arrives, then pay.
+                {t('Look over your order when it arrives, then pay.')}
               </p>
             </div>
           </div>
@@ -111,39 +111,39 @@ export const Footer: React.FC<FooterProps> = ({
               <AbuLogo size={36} />
               <div>
                 <span className="font-extrabold text-lg text-white tracking-tight block leading-tight">
-                  ABU Marketplace
+                  {t('ABU Marketplace')}
                 </span>
                 <span className="text-[10px] font-semibold text-[#8df7c1] uppercase tracking-wider">
-                  Sierra Leone
+                  {t('Sierra Leone')}
                 </span>
               </div>
             </div>
             <p className="text-xs text-[#7fa6d0] leading-relaxed max-w-md">
-              Digital commerce and artisan trade across West Africa, starting from Sierra Leone. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers in 16 countries.
+              {t('Digital commerce and artisan trade across West Africa, starting from Sierra Leone. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers in 16 countries.')}
             </p>
             <div className="inline-flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-[11px] text-[#7fa6d0]">Your currency:</span>
+              <span className="text-[11px] text-[#7fa6d0]">{t('Your currency:')}</span>
               <button
                 type="button"
                 onClick={onOpenLocationPicker}
                 className="bg-[#082d49] px-2 py-0.5 rounded text-white font-bold border border-[#144b77] text-[11px] hover:border-[#8df7c1] cursor-pointer"
               >
-                {market.currency} · {CURRENCIES[market.currency].name.en} ({countryName(market.country)})
+                {market.currency} · {currencyLabel(market.currency)} ({countryLabel(market.country)})
               </button>
             </div>
             <p className="text-[10px] text-[#7fa6d0] leading-relaxed max-w-md">
-              Sellers set prices in their own currency. Estimates in yours use daily{' '}
+              {t('Sellers set prices in their own currency. Estimates in yours use daily')}{' '}
               <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
-                rates by ExchangeRate-API
+                {t('rates by ExchangeRate-API')}
               </a>
-              {market.ratesSource === 'reference' ? ' (reference rates while the feed is unavailable)' : ''}; you pay the seller's price.
+              {market.ratesSource === 'reference' ? t(' (reference rates while the feed is unavailable)') : ''}{t('; you pay the seller\'s price.')}
             </p>
           </div>
 
           {/* Column 2: Merchant & Buyer Services (3 cols) */}
           <div className="md:col-span-3 space-y-3">
             <h4 className="font-bold text-white uppercase text-[11px] tracking-wider border-b border-[#144b77] pb-1.5">
-              Services & Portals
+              {t('Services & Portals')}
             </h4>
             <ul className="space-y-2.5 pt-0.5">
               {isAuthenticated && canSellIntent && (
@@ -153,7 +153,7 @@ export const Footer: React.FC<FooterProps> = ({
                     className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                   >
                     <Store className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
-                    <span>Sell & Provide Services</span>
+                    <span>{t('Sell & Provide Services')}</span>
                   </button>
                 </li>
               )}
@@ -163,7 +163,7 @@ export const Footer: React.FC<FooterProps> = ({
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
                   <Truck className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
-                  <span>Track Order Shipment</span>
+                  <span>{t('Track Order Shipment')}</span>
                 </button>
               </li>
               {onOpenRiderQueue && (
@@ -173,7 +173,7 @@ export const Footer: React.FC<FooterProps> = ({
                     className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                   >
                     <Truck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
-                    <span>Rider Dashboard</span>
+                    <span>{t('Rider Dashboard')}</span>
                   </button>
                 </li>
               )}
@@ -183,7 +183,7 @@ export const Footer: React.FC<FooterProps> = ({
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
                   <MapPin className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
-                  <span>Change Delivery Destination</span>
+                  <span>{t('Change Delivery Destination')}</span>
                 </button>
               </li>
               <li>
@@ -192,7 +192,7 @@ export const Footer: React.FC<FooterProps> = ({
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
-                  <span>Terms of Service & Agreement</span>
+                  <span>{t('Terms of Service & Agreement')}</span>
                 </button>
               </li>
               <li>
@@ -201,7 +201,7 @@ export const Footer: React.FC<FooterProps> = ({
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
-                  <span>Privacy & Buyer Protection</span>
+                  <span>{t('Privacy & Buyer Protection')}</span>
                 </button>
               </li>
               {onOpenCMS && (
@@ -209,10 +209,10 @@ export const Footer: React.FC<FooterProps> = ({
                   <button
                     onClick={onOpenCMS}
                     className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors text-amber-300/90 hover:text-amber-200"
-                    title="Open Store & Catalog Management System"
+                    title={t('Open Store & Catalog Management System')}
                   >
                     <Sliders className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                    <span>Store & Catalog CMS Portal</span>
+                    <span>{t('Store & Catalog CMS Portal')}</span>
                   </button>
                 </li>
               )}
@@ -228,7 +228,7 @@ export const Footer: React.FC<FooterProps> = ({
                 className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/60 to-transparent"
               />
               <h4 className="mb-3 border-b border-[#144b77] pb-2 text-[11px] font-bold uppercase tracking-wider text-white">
-                Freetown Studio &amp; Support Desk
+                {t('Freetown Studio & Support Desk')}
               </h4>
 
               <div className="space-y-3 text-[#7fa6d0]">
@@ -241,7 +241,7 @@ export const Footer: React.FC<FooterProps> = ({
                   </span>
                   <span className="min-w-0">
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
-                      Call or order by phone
+                      {t('Call or order by phone')}
                     </span>
                     <span className="block text-sm font-extrabold tracking-tight text-white group-hover:text-[#8df7c1]">
                       {SITE_CONTACT.phoneDisplay}
@@ -264,7 +264,7 @@ export const Footer: React.FC<FooterProps> = ({
                   </span>
                   <span className="min-w-0">
                     <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
-                      Visit the studio
+                      {t('Visit the studio')}
                     </span>
                     <span className="block leading-snug text-white/95">
                       {SITE_CONTACT.street}, {SITE_CONTACT.area}
@@ -285,7 +285,7 @@ export const Footer: React.FC<FooterProps> = ({
                   className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-full border border-[#8df7c1]/35 bg-[#8df7c1]/10 text-[11px] font-bold text-[#d6f5e8] transition-colors hover:border-[#8df7c1]/60 hover:bg-[#8df7c1]/20 hover:text-white"
                 >
                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
-                  Chat on WhatsApp
+                  {t('Chat on WhatsApp')}
                 </a>
               </div>
             </div>
@@ -296,27 +296,27 @@ export const Footer: React.FC<FooterProps> = ({
       {/* Copyright & Legal Bar */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 border-t border-[#144b77] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#7fa6d0]">
         <div className="flex items-center gap-4 flex-wrap">
-          <span>© 2026 ABU Marketplace SL Ltd. All rights reserved.</span>
+          <span>{t('© 2026 ABU Marketplace SL Ltd. All rights reserved.')}</span>
           <span className="hidden sm:inline">•</span>
           <button 
             onClick={() => onOpenLegal && onOpenLegal('terms-of-service')}
             className="hover:text-white hover:underline cursor-pointer"
           >
-            Terms of Service
+            {t('Terms of Service')}
           </button>
           <span>•</span>
           <button 
             onClick={() => onOpenLegal && onOpenLegal('privacy-policy')}
             className="hover:text-white hover:underline cursor-pointer"
           >
-            Privacy Policy
+            {t('Privacy Policy')}
           </button>
           <span>•</span>
           <button 
             onClick={() => onOpenLegal && onOpenLegal('merchant-terms')}
             className="hover:text-white hover:underline cursor-pointer"
           >
-            Merchant Seller Agreement
+            {t('Merchant Seller Agreement')}
           </button>
           {onOpenCMS && (
             <>
@@ -324,9 +324,9 @@ export const Footer: React.FC<FooterProps> = ({
               <button 
                 onClick={onOpenCMS}
                 className="hover:text-amber-300 text-slate-400 hover:underline cursor-pointer flex items-center gap-1"
-                title="Admin Content Management System"
+                title={t('Admin Content Management System')}
               >
-                <span>Admin CMS</span>
+                <span>{t('Admin CMS')}</span>
               </button>
             </>
           )}
@@ -336,15 +336,15 @@ export const Footer: React.FC<FooterProps> = ({
               <button
                 onClick={onOpenStoreApprovals}
                 className="hover:text-amber-300 text-slate-400 hover:underline cursor-pointer flex items-center gap-1"
-                title="Review and approve merchant store applications"
+                title={t('Review and approve merchant store applications')}
               >
-                <span>Store approvals</span>
+                <span>{t('Store approvals')}</span>
               </button>
             </>
           )}
         </div>
         <div className="text-[11px] text-right">
-          Registered under the Laws of Sierra Leone.
+          {t('Registered under the Laws of Sierra Leone.')}
         </div>
       </div>
     </footer>

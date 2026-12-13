@@ -8,6 +8,7 @@ import { isEmptyStoreReminder } from '../lib/emptyStore';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { NotificationIcon } from './NotificationIcon';
 import { formatMoney, isCurrencyCode } from '../lib/westAfrica';
+import { t } from '../lib/i18n';
 
 const PAGE_SIZE = 20;
 /** Quiet re-read while the inbox stays open, so new rows land without a reload. */
@@ -77,7 +78,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
         setUnreadCount(page.unreadCount);
       } catch (err) {
         if (generation !== generationRef.current) return;
-        setError(err instanceof Error ? err.message : 'Could not load your notifications');
+        setError(err instanceof Error ? err.message : t('Could not load your notifications'));
       } finally {
         if (generation === generationRef.current) setIsLoading(false);
       }
@@ -150,7 +151,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
       setUnreadCount(page.unreadCount);
     } catch (err) {
       if (generation === generationRef.current) {
-        setError(err instanceof Error ? err.message : 'Could not load more notifications');
+        setError(err instanceof Error ? err.message : t('Could not load more notifications'));
       }
     } finally {
       setIsLoadingMore(false);
@@ -183,7 +184,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
       setRows((previous) => previous.map((row) => (row.read_at ? row : { ...row, read_at: readAt })));
       setUnreadCount(0);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not mark your notifications as read');
+      setError(err instanceof Error ? err.message : t('Could not mark your notifications as read'));
     } finally {
       setIsMarkingAll(false);
     }
@@ -206,12 +207,12 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
             </span>
             <div className="min-w-0">
               <h1 id="notification-inbox-title" className="truncate text-sm font-black">
-                Notifications
+                {t('Notifications')}
               </h1>
               <p className="text-[11px] text-[#d0e4ff]">
                 {unreadCount > 0
-                  ? `${unreadCount} unread notification${unreadCount === 1 ? '' : 's'}`
-                  : 'You are all caught up'}
+                  ? (unreadCount === 1 ? t('1 unread notification') : t('{count} unread notifications', { count: unreadCount }))
+                  : t('You are all caught up')}
               </p>
             </div>
           </div>
@@ -228,13 +229,13 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                 ) : (
                   <MailOpen className="h-3.5 w-3.5" aria-hidden="true" />
                 )}
-                <span>Mark all read</span>
+                <span>{t('Mark all read')}</span>
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close notifications"
+              aria-label={t('Close notifications')}
               className="rounded-full bg-black/30 p-1.5 text-white hover:bg-black/50"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -243,7 +244,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
         </div>
 
         <div className="mx-auto w-full max-w-3xl px-2 pb-2 sm:px-4">
-          <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label="Notification filters">
+          <div className="flex gap-1 overflow-x-auto" role="tablist" aria-label={t('Notification filters')}>
             {NOTIFICATION_FILTERS.map((option) => {
               const active = filter === option.id;
               return (
@@ -259,7 +260,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                       : 'text-[#d0e4ff] hover:bg-white/10 hover:text-white'
                   }`}
                 >
-                  {option.label}
+                  {t(option.label)}
                 </button>
               );
             })}
@@ -283,10 +284,10 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                   id="inbox-orders-title"
                   className="text-[10px] font-black uppercase tracking-wider text-slate-500 dark:text-slate-400"
                 >
-                  Your orders
+                  {t('Your orders')}
                 </h2>
                 <span className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                  {orders.filter((order) => !isFinishedOrder(order)).length} in progress
+                  {t('{count} in progress', { count: orders.filter((order) => !isFinishedOrder(order)).length })}
                 </span>
               </div>
               <ul className="space-y-2">
@@ -319,11 +320,13 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                             </span>
                           </span>
                           <span className="mt-0.5 block text-[11px] text-slate-700 dark:text-slate-300">
-                            {itemCount} item{itemCount === 1 ? '' : 's'} to {order.destination.name} ·{' '}
+                            {itemCount === 1
+                              ? t('1 item to {destination}', { destination: order.destination.name })
+                              : t('{count} items to {destination}', { count: itemCount, destination: order.destination.name })}{' '}·{' '}
                             {formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')}
                           </span>
                           <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
-                            Placed {formatNotificationTime(order.placedAt)}
+                            {t('Placed {when}', { when: formatNotificationTime(order.placedAt) })}
                           </span>
                         </span>
                       </button>
@@ -337,16 +340,18 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
           {isLoading && rows.length === 0 ? (
             <div className="flex items-center justify-center gap-2 py-16 text-xs text-slate-500 dark:text-slate-400">
               <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-              Loading notifications
+              {t('Loading notifications')}
             </div>
           ) : rows.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-slate-300 bg-white p-8 text-center dark:border-[#1E2E3D] dark:bg-[#0E1720]">
               <Bell className="mx-auto h-8 w-8 text-slate-300 dark:text-slate-500" aria-hidden="true" />
               <p className="mt-2 text-sm font-bold text-slate-800 dark:text-white">
-                No {filter === 'all' ? '' : `${filter} `}notifications yet
+                {filter === 'all'
+                  ? t('No notifications yet')
+                  : t('Nothing in {filter} yet', { filter: t(NOTIFICATION_FILTERS.find((option) => option.id === filter)?.label ?? 'All') })}
               </p>
               <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                Your sales, order updates and service bookings will appear here.
+                {t('Your sales, order updates and service bookings will appear here.')}
               </p>
             </div>
           ) : (
@@ -373,7 +378,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                               {unread && (
                                 <span
                                   className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#00875A] align-middle dark:bg-[#8df7c1]"
-                                  aria-label="Unread"
+                                  aria-label={t('Unread')}
                                 />
                               )}
                             </span>
@@ -396,7 +401,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
 
               <div className="mt-3 flex flex-col items-center gap-2 pb-4">
                 <p className="text-[10px] font-semibold text-slate-500 dark:text-slate-400">
-                  Showing {rows.length} of {total}
+                  {t('Showing {shown} of {total}', { shown: rows.length, total })}
                 </p>
                 {rows.length < total && (
                   <button
@@ -406,7 +411,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                     className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#0B3B60]/25 bg-white px-4 text-xs font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-60 dark:border-[#8df7c1]/30 dark:bg-[#0E1720] dark:text-[#8df7c1] dark:hover:bg-[#122334]"
                   >
                     {isLoadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
-                    Load more
+                    {t('Load more')}
                   </button>
                 )}
               </div>

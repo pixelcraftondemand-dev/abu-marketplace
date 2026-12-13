@@ -9,6 +9,7 @@ import {
   User
 } from 'lucide-react';
 import { Category, UserProfile, LocationNode, ViewMode } from '../types';
+import { t } from '../lib/i18n';
 
 interface MobileBottomBarProps {
   activeView: ViewMode;
@@ -33,7 +34,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
 }) => {
   return (
     <nav
-      aria-label="Mobile Navigation"
+      aria-label={t('Mobile Navigation')}
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#002541]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#0B3B60] shadow-[0_-4px_16px_rgba(0,0,0,0.08)] dark:shadow-[0_-4px_20px_rgba(0,0,0,0.3)] transition-colors duration-200"
       style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0.5rem))' }}
     >
@@ -56,7 +57,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
           aria-current={activeView === 'marketplace' && selectedCategory === 'All' ? 'page' : undefined}
-          aria-label="Shop Catalog"
+          aria-label={t('Shop Catalog')}
         >
           <div className="relative">
             <ShoppingBag className="w-[18px] h-[18px]" strokeWidth={activeView === 'marketplace' && selectedCategory === 'All' ? 2.5 : 2} />
@@ -64,7 +65,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
             )}
           </div>
-          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Shop</span>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">{t('Shop')}</span>
         </button>
 
         {/* 2. Categories */}
@@ -83,7 +84,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
           aria-current={activeView === 'marketplace' && selectedCategory !== 'All' ? 'page' : undefined}
-          aria-label="Browse Categories"
+          aria-label={t('Browse Categories')}
         >
           <div className="relative">
             <LayoutGrid className="w-[18px] h-[18px]" strokeWidth={activeView === 'marketplace' && selectedCategory !== 'All' ? 2.5 : 2} />
@@ -91,7 +92,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
             )}
           </div>
-          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Categories</span>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">{t('Categories')}</span>
         </button>
 
         {/* 3. Property, Land & Vehicles */}
@@ -107,7 +108,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
           aria-current={activeView === 'property' ? 'page' : undefined}
-          aria-label="Property, land and vehicles"
+          aria-label={t('Property, land and vehicles')}
         >
           <div className="relative">
             <LandPlot className="w-[18px] h-[18px]" strokeWidth={activeView === 'property' ? 2.5 : 2} />
@@ -115,7 +116,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
             )}
           </div>
-          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Property</span>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">{t('Property')}</span>
         </button>
 
         {/* 4. Blue-Collar Artisans */}
@@ -131,7 +132,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
           aria-current={activeView === 'services' ? 'page' : undefined}
-          aria-label="Certified Artisans"
+          aria-label={t('Certified Artisans')}
         >
           <div className="relative">
             <Wrench className="w-[18px] h-[18px]" strokeWidth={activeView === 'services' ? 2.5 : 2} />
@@ -139,7 +140,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
             )}
           </div>
-          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Artisans</span>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">{t('Artisans')}</span>
         </button>
 
         {/* 5. Shopping Cart */}
@@ -147,7 +148,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           type="button"
           onClick={onOpenCart}
           className="flex flex-col items-center justify-center min-h-[44px] py-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer relative"
-          aria-label="Shopping Cart"
+          aria-label={t('Shopping Cart')}
         >
           <div className="relative">
             <ShoppingCart className="w-[18px] h-[18px]" strokeWidth={2} />
@@ -157,7 +158,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               </span>
             )}
           </div>
-          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Cart</span>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">{t('Cart')}</span>
         </button>
 
         {/* 6. Showroom Stores */}
@@ -173,7 +174,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
           }`}
           aria-current={activeView === 'stores' ? 'page' : undefined}
-          aria-label="Stores and Showrooms"
+          aria-label={t('Stores and Showrooms')}
         >
           <div className="relative">
             <Building2 className="w-[18px] h-[18px]" strokeWidth={activeView === 'stores' ? 2.5 : 2} />
@@ -181,7 +182,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] dark:bg-[#8df7c1] absolute -bottom-1 left-1/2 -translate-x-1/2" />
             )}
           </div>
-          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">Stores</span>
+          <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">{t('Stores')}</span>
         </button>
 
         {/* 7. Account / Sign In with Live User Avatar */}
@@ -189,7 +190,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           type="button"
           onClick={() => onOpenWhatsAppAuth?.(currentUser ? undefined : 'signin')}
           className="flex flex-col items-center justify-center min-h-[44px] py-1 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white transition-all cursor-pointer relative"
-          aria-label={currentUser ? "User Profile" : "Sign In"}
+          aria-label={currentUser ? t('User Profile') : t('Sign In')}
         >
           {currentUser ? (
             <div className="relative">
@@ -206,7 +207,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
             </div>
           )}
           <span className="text-[9px] font-bold mt-1 leading-none tracking-tight truncate w-full text-center">
-            {currentUser ? currentUser.name.split(' ')[0] : 'Sign In'}
+            {currentUser ? currentUser.name.split(' ')[0] : t('Sign In')}
           </span>
         </button>
       </div>

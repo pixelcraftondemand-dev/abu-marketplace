@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import { api } from '../services/api';
 import { Category } from '../types';
+import { i18nKey, t } from '../lib/i18n';
 
 interface ChatMessage {
   id: string;
@@ -36,12 +37,12 @@ interface ChatbotWidgetProps {
 }
 
 const QUICK_QUESTIONS = [
-  { label: '🏪 Create a Store', query: 'How do I create a store or sell items as a vendor?' },
-  { label: '🚚 Delivery & Transit', query: 'How does delivery and shipping work across Sierra Leone?' },
-  { label: '📦 Track My Order', query: 'How can I track my order status?' },
-  { label: '⚡ Solar Stations', query: 'Tell me about solar generators and backup power equipment.' },
-  { label: '🛠️ Trade Artisans', query: 'Can I book blue-collar trade services like electricians?' },
-  { label: '💵 Payment Methods', query: 'What payment methods are supported on Abu Marketplace?' },
+  { label: i18nKey('🏪 Create a Store'), query: 'How do I create a store or sell items as a vendor?' },
+  { label: i18nKey('🚚 Delivery & Transit'), query: 'How does delivery and shipping work across Sierra Leone?' },
+  { label: i18nKey('📦 Track My Order'), query: 'How can I track my order status?' },
+  { label: i18nKey('⚡ Solar Stations'), query: 'Tell me about solar generators and backup power equipment.' },
+  { label: i18nKey('🛠️ Trade Artisans'), query: 'Can I book blue-collar trade services like electricians?' },
+  { label: i18nKey('💵 Payment Methods'), query: 'What payment methods are supported on Abu Marketplace?' },
 ];
 
 export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
@@ -59,8 +60,8 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     {
       id: 'welcome-1',
       sender: 'assistant',
-      text: "Hello! Welcome to Abu Marketplace Sierra Leone. Ask me about a product, a delivery, an order or opening a store.",
-      timestamp: 'Just now',
+      text: i18nKey('Hello! Welcome to Abu Marketplace. Ask me about a product, a delivery, an order or opening a store.'),
+      timestamp: i18nKey('Just now'),
     },
   ]);
 
@@ -114,7 +115,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
         {
           id: `ast-${Date.now()}`,
           sender: 'assistant',
-          text: "I'm here to assist! You can ask about our catalog items, vendor stores, improving your account & sign-in experience, delivery routes across Sierra Leone, or order tracking.",
+          text: i18nKey("I'm here to assist! You can ask about our catalog items, vendor stores, improving your account & sign-in experience, delivery routes across Sierra Leone, or order tracking."),
           timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
@@ -144,8 +145,8 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
       {
         id: 'welcome-reset',
         sender: 'assistant',
-        text: 'Chat history cleared. How else can I assist you with shopping, selling, or account features today?',
-        timestamp: 'Just now',
+        text: i18nKey('Chat history cleared. How else can I assist you with shopping, selling, or account features today?'),
+        timestamp: i18nKey('Just now'),
       },
     ]);
   };
@@ -161,15 +162,15 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             className="hidden sm:flex items-center gap-2 bg-white text-[#002541] px-3.5 py-2 rounded-full shadow-lg border border-[#E7ECF0] text-xs font-semibold hover:shadow-xl transition-all hover:scale-105 cursor-pointer"
           >
             <Sparkles className="w-3.5 h-3.5 text-[#00875A]" />
-            <span>Questions? Ask AI Assistant</span>
+            <span>{t('Questions? Ask AI Assistant')}</span>
           </button>
 
           {/* Main Floating Circle Button */}
           <button
             onClick={() => setIsOpen(true)}
             className="w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2"
-            title="Open Quick Q&A Chatbot"
-            aria-label="Open Chatbot"
+            title={t('Open Quick Q&A Chatbot')}
+            aria-label={t('Open Chatbot')}
           >
             <MessageSquare className="w-6 h-6 text-[#8df7c1]" />
             <span className="absolute top-0 right-0 w-3.5 h-3.5 bg-[#00875A] border-2 border-white rounded-full"></span>
@@ -189,13 +190,13 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
               </div>
               <div>
                 <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5 leading-tight">
-                  <span>ABU Assistant</span>
+                  <span>{t('ABU Assistant')}</span>
                   <span className="bg-[#8df7c1]/20 text-[#8df7c1] text-[9px] px-1.5 py-0.2 rounded font-semibold uppercase">
-                    AI Support
+                    {t('AI Support')}
                   </span>
                 </div>
                 <p className="text-[10px] text-[#d0e4ff] leading-none mt-0.5">
-                  Instant Q&A · Sierra Leone Commerce
+                  {t('Instant Q&A · Sierra Leone Commerce')}
                 </p>
               </div>
             </div>
@@ -204,21 +205,21 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
               <button
                 onClick={handleResetChat}
                 className="p-1.5 text-[#d0e4ff] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
-                title="Restart conversation"
+                title={t('Restart conversation')}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setIsOpen(false)}
                 className="p-1.5 text-[#d0e4ff] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
-                title="Minimize chat"
+                title={t('Minimize chat')}
               >
                 <Minimize2 className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setIsOpen(false)}
                 className="p-1.5 text-[#d0e4ff] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
-                title="Close chat"
+                title={t('Close chat')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -228,7 +229,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
           {/* Quick FAQ Pills Tray */}
           <div className="bg-[#F8FAFC] border-b border-[#E7ECF0] px-3 py-2 shrink-0">
             <div className="text-[10px] uppercase font-bold text-[#5A6872] tracking-wider mb-1.5">
-              Quick Questions:
+              {t('Quick Questions:')}
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
               {QUICK_QUESTIONS.map((q, idx) => (
@@ -238,7 +239,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                   disabled={isLoading}
                   className="whitespace-nowrap px-2.5 py-1 bg-white hover:bg-[#0B3B60] hover:text-white text-[#1A242D] border border-[#DCE1E5] rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50"
                 >
-                  {q.label}
+                  {t(q.label)}
                 </button>
               ))}
             </div>
@@ -265,7 +266,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                         : 'bg-[#F1F4F8] text-[#1A242D] rounded-bl-xs border border-[#E2E8F0]'
                     }`}
                   >
-                    <p className="whitespace-pre-line">{msg.text}</p>
+                    <p className="whitespace-pre-line">{msg.sender === 'assistant' ? t(msg.text) : msg.text}</p>
                   </div>
 
                   {/* Optional Interactive Action Button */}
@@ -280,7 +281,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                   )}
 
                   <span className="text-[9px] text-[#8C9BA5] mt-1 px-1">
-                    {msg.timestamp}
+                    {t(msg.timestamp)}
                   </span>
                 </div>
 
@@ -322,14 +323,14 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
               type="text"
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
-              placeholder="Type your question..."
+              placeholder={t('Type your question...')}
               className="flex-1 h-9.5 px-3.5 bg-[#F4F6F8] text-[#1A242D] placeholder-[#73777f] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#0B3B60] focus:bg-white focus:outline-none transition-all"
             />
             <button
               type="submit"
               disabled={!inputMessage.trim() || isLoading}
               className="w-9.5 h-9.5 rounded-full bg-[#002541] hover:bg-[#0B3B60] disabled:bg-[#DCE1E5] text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed"
-              title="Send message"
+              title={t('Send message')}
             >
               <Send className="w-4 h-4 text-white" />
             </button>

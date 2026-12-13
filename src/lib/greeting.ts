@@ -6,6 +6,8 @@
  * greeting feels personal without flickering or repeating every time a visitor blinks.
  */
 
+import { i18nKey, t } from './i18n';
+
 export type Daypart = 'morning' | 'afternoon' | 'evening';
 
 export interface Greeting {
@@ -20,24 +22,31 @@ export interface Greeting {
 
 const MESSAGES: Record<Daypart, string[]> = {
   morning: [
-    'The market is up early with you. Whatever you came looking for, we hope you find it — and something that makes you smile.',
-    'Good things start early. Take your time looking around; we are really glad you are here.',
-    'A fresh morning deserves a fresh find. You matter to this market, and we do not forget it.',
+    i18nKey('The market is up early with you. Whatever you came looking for, we hope you find it — and something that makes you smile.'),
+    i18nKey('Good things start early. Take your time looking around; we are really glad you are here.'),
+    i18nKey('A fresh morning deserves a fresh find. You matter to this market, and we do not forget it.'),
   ],
   afternoon: [
-    'Hope your day is treating you kindly. We have kept the good stuff close, so take your time.',
-    'The afternoon is yours. Look around, ask questions, and buy only what you love.',
-    'Thank you for spending part of your day here. It genuinely means something to us.',
+    i18nKey('Hope your day is treating you kindly. We have kept the good stuff close, so take your time.'),
+    i18nKey('The afternoon is yours. Look around, ask questions, and buy only what you love.'),
+    i18nKey('Thank you for spending part of your day here. It genuinely means something to us.'),
   ],
   evening: [
-    'Long day? Kick back. The marketplace is still open, and you are always welcome here.',
-    'Evenings are for the good things. Browse slowly — there is no rush.',
-    'Before the day ends, know this: you are the reason we keep this market open.',
+    i18nKey('Long day? Kick back. The marketplace is still open, and you are always welcome here.'),
+    i18nKey('Evenings are for the good things. Browse slowly — there is no rush.'),
+    i18nKey('Before the day ends, know this: you are the reason we keep this market open.'),
   ],
 };
 
-const FIRST_VISIT_MESSAGE =
-  'Welcome to ABU Marketplace. We built this for people like you — take a look around, and tell us what you would like to see.';
+const FIRST_VISIT_MESSAGE = i18nKey(
+  'Welcome to ABU Marketplace. We built this for people like you — take a look around, and tell us what you would like to see.',
+);
+
+const SALUTATIONS: Record<Daypart, { plain: string; named: string }> = {
+  morning: { plain: i18nKey('Good morning'), named: i18nKey('Good morning, {name}') },
+  afternoon: { plain: i18nKey('Good afternoon'), named: i18nKey('Good afternoon, {name}') },
+  evening: { plain: i18nKey('Good evening'), named: i18nKey('Good evening, {name}') },
+};
 
 /** morning before noon, afternoon before 5pm, evening after that (and overnight). */
 export function daypartFor(hour: number): Daypart {
@@ -84,8 +93,8 @@ export function buildGreeting(input: GreetingInput = {}): Greeting {
 
   return {
     daypart,
-    salutation: name ? `Good ${daypart}, ${name}` : `Good ${daypart}`,
-    message: returning ? lines[index] : FIRST_VISIT_MESSAGE,
+    salutation: name ? t(SALUTATIONS[daypart].named, { name }) : t(SALUTATIONS[daypart].plain),
+    message: t(returning ? lines[index] : FIRST_VISIT_MESSAGE),
     firstVisit: !returning,
   };
 }

@@ -60,15 +60,16 @@ import {
 } from '../lib/logoImage';
 import { useMarket } from '../lib/market';
 import { COUNTRIES, CURRENCIES, countryInfo, countryName, currencyOf, type CountryCode } from '../lib/westAfrica';
+import { countryLabel, i18nKey, t } from '../lib/i18n';
 
 /** Why a chosen file cannot be used as a store logo, or null when it can be. */
 export const describeLogoFileProblem = (file: File): string | null => {
-  if (!STORE_LOGO_TYPES.includes(file.type)) return 'Choose a JPEG, PNG, or WebP image.';
-  if (!file.size) return 'That image is empty. Choose a different file.';
+  if (!STORE_LOGO_TYPES.includes(file.type)) return t('Choose a JPEG, PNG, or WebP image.');
+  if (!file.size) return t('That image is empty. Choose a different file.');
   // Anything under the source ceiling is accepted here and shrunk before it is sent, so a
   // full-resolution phone photo is not turned away over a limit we can compress past.
   if (file.size > STORE_LOGO_MAX_SOURCE_BYTES) {
-    return 'That image is too large to process. Choose a photo under 25 MB.';
+    return t('That image is too large to process. Choose a photo under 25 MB.');
   }
   return null;
 };
@@ -80,15 +81,15 @@ export const describeLogoFileProblem = (file: File): string | null => {
 export const describeLogoUploadFailure = (error: unknown): string => {
   const status = error instanceof ApiError ? error.status : null;
   if (status === null) {
-    return 'Could not reach the marketplace to upload the logo. Check your connection, then choose the image again.';
+    return t('Could not reach the marketplace to upload the logo. Check your connection, then choose the image again.');
   }
   if (status === 401 || status === 403) {
-    return 'The marketplace could not confirm this request, so the logo was not uploaded. Refresh the page and try again.';
+    return t('The marketplace could not confirm this request, so the logo was not uploaded. Refresh the page and try again.');
   }
-  if (status === 413) return 'That image is too large. Choose a JPEG, PNG, or WebP under 4 MB.';
-  if (status === 415) return 'That file is not a readable image. Choose a JPEG, PNG, or WebP instead.';
-  if (status >= 500) return 'The image service could not store the logo just now. Choose the image again in a moment.';
-  return 'The logo could not be uploaded. Choose the image again.';
+  if (status === 413) return t('That image is too large. Choose a JPEG, PNG, or WebP under 4 MB.');
+  if (status === 415) return t('That file is not a readable image. Choose a JPEG, PNG, or WebP instead.');
+  if (status >= 500) return t('The image service could not store the logo just now. Choose the image again in a moment.');
+  return t('The logo could not be uploaded. Choose the image again.');
 };
 
 /**
@@ -102,12 +103,12 @@ export const describeMerchantFailure = (error: unknown, action: string): string 
   // A missing token is raised before any request is sent, so it has no status. Checking the
   // session first keeps that case from being reported as a marketplace outage.
   if (status === 401 || /sign in|token/i.test(message)) {
-    return `The marketplace could not verify this request, so we could not ${action}. Refresh the page and try again.`;
+    return t('The marketplace could not verify this request, so we could not {action}. Refresh the page and try again.', { action: t(action) });
   }
   if (status === null || status >= 500) {
-    return `The marketplace is temporarily unavailable, so we could not ${action}. Please try again in a moment.`;
+    return t('The marketplace is temporarily unavailable, so we could not {action}. Please try again in a moment.', { action: t(action) });
   }
-  return message || `Could not ${action}.`;
+  return message || t('Could not {action}.', { action: t(action) });
 };
 
 // Tooltip for Sales & Visitor Trends Chart
@@ -135,13 +136,13 @@ const CustomTrendsTooltip: React.FC<any> = ({ active, payload, label }) => {
           ))}
           {dataPoint?.orders !== undefined && (
             <div className="flex items-center justify-between gap-3 pt-1 border-t border-white/15 text-[11px] text-[#8df7c1]">
-              <span>Completed Orders:</span>
+              <span>{t('Completed Orders:')}</span>
               <span className="font-bold">{dataPoint.orders}</span>
             </div>
           )}
           {dataPoint?.conversion !== undefined && (
             <div className="flex items-center justify-between gap-3 text-[11px] text-amber-300">
-              <span>Visitor Conversion:</span>
+              <span>{t('Visitor Conversion:')}</span>
               <span className="font-bold">{dataPoint.conversion}%</span>
             </div>
           )}
@@ -162,19 +163,19 @@ const CustomProductTooltip: React.FC<any> = ({ active, payload }) => {
           {item?.fullName || item?.name}
         </p>
         <p className="text-[11px] text-slate-300 mb-2">
-          Category: <span className="text-[#8df7c1] font-semibold">{item?.category}</span>
+          {t('Category:')}{' '}<span className="text-[#8df7c1] font-semibold">{item?.category ? t(item.category) : ''}</span>
         </p>
         <div className="space-y-1 border-t border-white/15 pt-2 text-[11px]">
           <div className="flex justify-between gap-2">
-            <span className="text-slate-300">Units Sold:</span>
-            <span className="font-bold text-white">{item?.unitsSold} units</span>
+            <span className="text-slate-300">{t('Units Sold:')}</span>
+            <span className="font-bold text-white">{t('{count} units', { count: item?.unitsSold ?? 0 })}</span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-300">Unit Price:</span>
+            <span className="text-slate-300">{t('Unit Price:')}</span>
             <span className="font-bold text-white">SLE {Number(item?.priceSLE).toLocaleString()}</span>
           </div>
           <div className="flex justify-between gap-2 text-emerald-300 font-bold pt-1 border-t border-white/15">
-            <span>Total Gross Revenue:</span>
+            <span>{t('Total Gross Revenue:')}</span>
             <span>SLE {Number(item?.revenueSLE).toLocaleString()}</span>
           </div>
         </div>
@@ -190,17 +191,17 @@ const APPLICATION_STATUS_META: Record<
   { label: string; className: string; icon: React.ReactNode }
 > = {
   pending: {
-    label: 'Pending review',
+    label: i18nKey('Pending review'),
     className: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200',
     icon: <Clock className="h-3 w-3" aria-hidden="true" />,
   },
   approved: {
-    label: 'Approved',
+    label: i18nKey('Approved'),
     className: 'border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200',
     icon: <Check className="h-3 w-3" aria-hidden="true" />,
   },
   rejected: {
-    label: 'Rejected',
+    label: i18nKey('Rejected'),
     className: 'border-rose-300 bg-rose-50 text-rose-900 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200',
     icon: <AlertCircle className="h-3 w-3" aria-hidden="true" />,
   },
@@ -210,9 +211,9 @@ const APPLICATION_KIND_META: Record<
   StoreSubmission['kind'],
   { label: string; icon: React.ReactNode }
 > = {
-  store: { label: 'Store', icon: <Store className="h-3.5 w-3.5" aria-hidden="true" /> },
-  product: { label: 'Product', icon: <Tag className="h-3.5 w-3.5" aria-hidden="true" /> },
-  service: { label: 'Service', icon: <Wrench className="h-3.5 w-3.5" aria-hidden="true" /> },
+  store: { label: i18nKey('Store'), icon: <Store className="h-3.5 w-3.5" aria-hidden="true" /> },
+  product: { label: i18nKey('Product'), icon: <Tag className="h-3.5 w-3.5" aria-hidden="true" /> },
+  service: { label: i18nKey('Service'), icon: <Wrench className="h-3.5 w-3.5" aria-hidden="true" /> },
 };
 
 /** A short, local-time date for an application timeline entry. */
@@ -308,7 +309,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       // gets the same read and can update the merchant's live-store state from it.
       onApplicationsUpdated?.(next);
     } catch (err) {
-      setApplicationsError(describeMerchantFailure(err, 'load your applications'));
+      setApplicationsError(describeMerchantFailure(err, i18nKey('load your applications')));
       setApplicationsState('error');
     }
   }, [currentUser?.id, onApplicationsUpdated]);
@@ -528,7 +529,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     try {
       const prepared = await prepareStoreLogo(file);
       if (prepared.size > STORE_LOGO_MAX_BYTES) {
-        setSingleImageError('That image is still over 4 MB after resizing. Choose a smaller image.');
+        setSingleImageError(t('That image is still over 4 MB after resizing. Choose a smaller image.'));
         return;
       }
       setSingleImage(await api.uploadStoreLogo(prepared));
@@ -723,7 +724,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     link.click();
     document.body.removeChild(link);
 
-    setExportToast(`Analytics report exported for ${storeLabel}!`);
+    setExportToast(t('Analytics report exported for {storeLabel}!', { storeLabel }));
     setTimeout(() => setExportToast(''), 4500);
   };
 
@@ -735,7 +736,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     setStoreError('');
     setSuccessMessage('');
     if (!storeName.trim() || !storePhone.trim()) {
-      setStoreError('Enter your store name and contact phone number to continue.');
+      setStoreError(t('Enter your store name and contact phone number to continue.'));
       return;
     }
     setIsSubmitting(true);
@@ -762,7 +763,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       const { submission, emailStatus } = await api.submitStoreApplication(storePayload);
 
       setSuccessMessage(
-        `Application for "${submission.name}" received. Our merchant review team will contact you by email.`,
+        t('Application for "{name}" received. Our merchant review team will contact you by email.', { name: submission.name }),
       );
       setStoreSuccessNotice({
         name: submission.name,
@@ -786,7 +787,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       void loadApplications();
     } catch (err) {
       setSuccessMessage('');
-      setStoreError(describeMerchantFailure(err, 'submit your store application'));
+      setStoreError(describeMerchantFailure(err, i18nKey('submit your store application')));
     } finally {
       setIsSubmitting(false);
     }
@@ -823,7 +824,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
     try {
       const { submission } = await api.submitListing('product', productPayload);
-      setSuccessMessage(`"${submission.name}" was submitted for review. It goes live once an admin approves it.`);
+      setSuccessMessage(t('"{name}" was submitted for review. It goes live once an admin approves it.', { name: submission.name }));
       setSingleTitle('');
       setSinglePrice('');
       setSingleDesc('');
@@ -831,7 +832,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       setSingleImageError('');
       void loadApplications();
     } catch (err) {
-      setStoreError(describeMerchantFailure(err, 'list this item'));
+      setStoreError(describeMerchantFailure(err, i18nKey('list this item')));
     } finally {
       setIsSubmitting(false);
     }
@@ -864,12 +865,12 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
     try {
       const { submission } = await api.submitListing('service', servicePayload);
-      setSuccessMessage(`"${submission.name}" was submitted for review. The artisan goes live once an admin approves it.`);
+      setSuccessMessage(t('"{name}" was submitted for review. The artisan goes live once an admin approves it.', { name: submission.name }));
       setServiceTitle('');
       setProviderName('');
       void loadApplications();
     } catch (err) {
-      setStoreError(describeMerchantFailure(err, 'register this service'));
+      setStoreError(describeMerchantFailure(err, i18nKey('register this service')));
     } finally {
       setIsSubmitting(false);
     }
@@ -887,10 +888,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             <AbuLogo size={32} />
             <div>
               <h2 className="font-bold text-sm sm:text-base">
-                ABU Merchant & Trade Hub
+                {t('ABU Merchant & Trade Hub')}
               </h2>
               <p className="text-[11px] text-[#8df7c1]">
-                Stores · Listings · Artisan Services · Application Status
+                {t('Stores · Listings · Artisan Services · Application Status')}
               </p>
             </div>
           </div>
@@ -903,16 +904,16 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   onOpenCMS();
                 }}
                 className="bg-[#082d49] hover:bg-[#144b77] text-amber-300 border border-amber-400/40 text-[11px] font-bold px-2.5 py-1 rounded-full flex items-center gap-1.5 transition-colors cursor-pointer"
-                title="Manage Live Store Catalog & Inventory in CMS"
+                title={t('Manage Live Store Catalog & Inventory in CMS')}
               >
                 <Sliders className="w-3.5 h-3.5 text-amber-400" />
-                <span className="hidden sm:inline">Store CMS</span>
+                <span className="hidden sm:inline">{t('Store CMS')}</span>
               </button>
             )}
             <button
               onClick={onClose}
               className="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
-              aria-label="Close merchant hub"
+              aria-label={t('Close merchant hub')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -938,7 +939,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               className="min-h-12 px-1 py-1 sm:px-1.5 rounded font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800"
             >
               <BarChart3 className="w-4 h-4 shrink-0" />
-              <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">My Store</span>
+              <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">{t('My Store')}</span>
             </button>
           )}
 
@@ -955,7 +956,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             }`}
           >
             <Building2 className="w-4 h-4 shrink-0" />
-            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">Create Store</span>
+            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">{t('Create Store')}</span>
           </button>
 
           <button
@@ -971,7 +972,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             }`}
           >
             <Tag className="w-4 h-4 shrink-0" />
-            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">List Product</span>
+            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">{t('List Product')}</span>
           </button>
 
 
@@ -989,7 +990,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             }`}
           >
             <Wrench className="w-4 h-4 shrink-0" />
-            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">Offer Service</span>
+            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">{t('Offer Service')}</span>
           </button>
 
           <button
@@ -1001,8 +1002,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             }}
             aria-label={
               pendingApplicationsCount > 0
-                ? `My Applications, ${pendingApplicationsCount} pending`
-                : 'My Applications'
+                ? t('My Applications, {pendingApplicationsCount} pending', { pendingApplicationsCount })
+                : t('My Applications')
             }
             className={`relative min-h-12 px-1 py-1 sm:px-1.5 rounded font-bold flex flex-col sm:flex-row items-center justify-center gap-0.5 sm:gap-1.5 transition-all cursor-pointer ${
               activeTab === 'applications'
@@ -1011,11 +1012,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             }`}
           >
             <ClipboardList className="w-4 h-4 shrink-0" />
-            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">My Applications</span>
+            <span className="block max-w-full whitespace-normal text-center text-[10px] leading-tight sm:text-xs">{t('My Applications')}</span>
             {pendingApplicationsCount > 0 && (
               <span
                 aria-live="polite"
-                title={`${pendingApplicationsCount} application${pendingApplicationsCount === 1 ? '' : 's'} awaiting review`}
+                title={pendingApplicationsCount === 1 ? t('1 application awaiting review') : t('{count} applications awaiting review', { count: pendingApplicationsCount })}
                 className="absolute right-1 top-1 inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF6600] px-1 text-[9px] font-black leading-none text-white shadow-sm ring-1 ring-white/70 dark:ring-[#0E1720]"
               >
                 {pendingApplicationsCount > 9 ? '9+' : pendingApplicationsCount}
@@ -1036,8 +1037,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 type="button"
                 onClick={() => setSuccessMessage('')}
                 className="ml-2 text-[9px] underline underline-offset-1 hover:text-[#00875A] transition-colors"
-                aria-label="Dismiss success message"
-              >Close</button>
+                aria-label={t('Dismiss success message')}
+              >{t('Close')}</button>
             </div>
           )}
 
@@ -1069,27 +1070,27 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             <form onSubmit={handleStoreSubmit} className="merchant-hub-form space-y-3.5 text-xs">
               <div className="bg-[#f5faff] p-3 rounded border border-[#DCE1E5]">
                 <h4 className="font-bold text-[#0B3B60] mb-1">
-                  Full Merchant Storefront
+                  {t('Full Merchant Storefront')}
                 </h4>
                 <p className="text-[11px] text-[#334155]">
-                  For shop owners and wholesale distributors. Get your dedicated branded storefront with product collections and verified merchant badge.
+                  {t('For shop owners and wholesale distributors. Get your dedicated branded storefront with product collections and verified merchant badge.')}
                 </p>
               </div>                <div className="flex items-center gap-3 rounded border border-[#DCE1E5] bg-white p-3">
                 <div className="relative grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded border border-slate-200 bg-slate-50">
                   {storeLogoPreview || storeLogoUrl ? (
-                    <img src={storeLogoPreview || storeLogoUrl} alt="Store logo preview" className="h-full w-full object-cover" />
+                    <img src={storeLogoPreview || storeLogoUrl} alt={t('Store logo preview')} className="h-full w-full object-cover" />
                   ) : (
                     <Store className="h-6 w-6 text-slate-400" aria-hidden="true" />
                   )}
                   {isUploadingStoreLogo && storeLogoPreview && (
                     <div className="absolute inset-0 grid place-items-center bg-[#002541]/45">
                       <Loader2 className="h-4 w-4 animate-spin text-white" aria-hidden="true" />
-                      <span className="sr-only">Uploading logo…</span>
+                      <span className="sr-only">{t('Uploading logo…')}</span>
                     </div>
                   )}
                 </div>
                 <div className="min-w-0 flex-1">
-                  <label htmlFor="store-logo-upload" className="mb-1 block font-bold text-[#1A242D]">Store Logo</label>
+                  <label htmlFor="store-logo-upload" className="mb-1 block font-bold text-[#1A242D]">{t('Store Logo')}</label>
                   <input
                     ref={storeLogoInputRef}
                     id="store-logo-upload"
@@ -1106,9 +1107,9 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     className="inline-flex h-9 items-center gap-2 rounded bg-[#0B3B60] px-3 text-xs font-bold text-white hover:bg-[#002541] disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <Upload className="h-3.5 w-3.5" />
-                    {isUploadingStoreLogo ? 'Uploading…' : storeLogoUrl ? 'Change logo' : 'Upload logo'}
+                    {isUploadingStoreLogo ? t('Uploading…') : storeLogoUrl ? t('Change logo') : t('Upload logo')}
                   </button>
-                  <p id="store-logo-help" className="mt-1 text-[10px] text-slate-600">JPEG, PNG, or WebP. Large photos are resized automatically.</p>
+                  <p id="store-logo-help" className="mt-1 text-[10px] text-slate-600">{t('JPEG, PNG, or WebP. Large photos are resized automatically.')}</p>
                   <div id="store-logo-error" role="alert" className="mt-1 space-y-1.5 text-[11px] font-semibold text-rose-700">
                     {storeLogoError && <p>{storeLogoError}</p>}
                     {failedLogoFile && (
@@ -1119,7 +1120,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                         className="inline-flex h-8 items-center gap-1.5 rounded border border-rose-300 bg-white px-2.5 text-[11px] font-bold text-rose-700 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
                       >
                         <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-                        Try upload again
+                        {t('Try upload again')}
                       </button>
                     )}
                   </div>
@@ -1128,7 +1129,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
               <div>
                 <label htmlFor="store-country" className="block font-bold text-[#1A242D] mb-1">
-                  Country you sell in *
+                  {t('Country you sell in *')}
                 </label>
                 <select
                   id="store-country"
@@ -1138,19 +1139,19 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 >
                   {COUNTRIES.map((option) => (
                     <option key={option.code} value={option.code}>
-                      {option.flag} {option.name.en} · prices in {option.currency}
+                      {option.flag} {t('{country} · prices in {currency}', { country: countryLabel(option.code), currency: option.currency })}
                     </option>
                   ))}
                 </select>
                 <p className="mt-1 text-[11px] text-[#5A6872]">
-                  Your store's prices are in this country's currency, and you deliver to buyers there. ABU riders and mobile-money payouts are in Sierra Leone for now; elsewhere buyers pay you on delivery.
+                  {t('Your store\'s prices are in this country\'s currency, and you deliver to buyers there. ABU riders and mobile-money payouts are in Sierra Leone for now; elsewhere buyers pay you on delivery.')}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label htmlFor="store-name" className="block font-bold text-[#1A242D] mb-1">
-                    Store / Business Name *
+                    {t('Store / Business Name *')}
                   </label>
                   <input
                     id="store-name"
@@ -1159,14 +1160,14 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     maxLength={120}
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
-                    placeholder="e.g. Lumley Solar Hub SL"
+                    placeholder={t('e.g. Lumley Solar Hub SL')}
                     className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   />
                 </div>
 
                 <div>
                   <label htmlFor="store-tagline" className="block font-bold text-[#1A242D] mb-1">
-                    Store Catchphrase / Tagline
+                    {t('Store Catchphrase / Tagline')}
                   </label>
                   <input
                     id="store-tagline"
@@ -1174,7 +1175,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     maxLength={160}
                     value={storeTagline}
                     onChange={(e) => setStoreTagline(e.target.value)}
-                    placeholder="e.g. Genuine Solar & Power Backup Systems"
+                    placeholder={t('e.g. Genuine Solar & Power Backup Systems')}
                     className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   />
                 </div>
@@ -1184,7 +1185,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 {storeCountry !== 'SL' ? (
                 <div>
                   <label htmlFor="store-city" className="block font-bold text-[#1A242D] mb-1">
-                    City / Town *
+                    {t('City / Town *')}
                   </label>
                   <input
                     id="store-city"
@@ -1199,7 +1200,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 ) : (
                 <div>
                   <label htmlFor="store-hub" className="block font-bold text-[#1A242D] mb-1">
-                    Fulfillment Hub / City *
+                    {t('Fulfillment Hub / City *')}
                   </label>
                   <select
                     id="store-hub"
@@ -1207,19 +1208,19 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     onChange={(e) => setStoreHub(e.target.value)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   >
-                    <option value="Freetown Central">Freetown Central</option>
-                    <option value="Lumley & Aberdeen">Lumley & Aberdeen</option>
-                    <option value="Kissy & Wellington">Kissy & Wellington</option>
-                    <option value="Bo City">Bo City</option>
-                    <option value="Makeni Hub">Makeni</option>
-                    <option value="Kenema Hub">Kenema</option>
+                    <option value="Freetown Central">{t('Freetown Central')}</option>
+                    <option value="Lumley & Aberdeen">{t('Lumley & Aberdeen')}</option>
+                    <option value="Kissy & Wellington">{t('Kissy & Wellington')}</option>
+                    <option value="Bo City">{t('Bo City')}</option>
+                    <option value="Makeni Hub">{t('Makeni')}</option>
+                    <option value="Kenema Hub">{t('Kenema')}</option>
                   </select>
                 </div>
                 )}
 
                 <div>
                   <label htmlFor="store-phone" className="block font-bold text-[#1A242D] mb-1">
-                    Merchant Contact Phone (+{countryInfo(storeCountry).dialCode}) *
+                    {t('Merchant Contact Phone (+')}{countryInfo(storeCountry).dialCode}) *
                   </label>
                   <input
                     id="store-phone"
@@ -1237,28 +1238,28 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
               <div>
                 <label htmlFor="store-address" className="block font-bold text-[#1A242D] mb-1">
-                  Physical Showroom Address
+                  {t('Physical Showroom Address')}
                 </label>
                 <input
                   id="store-address"
                   type="text"
                   value={storeStreet}
                   onChange={(e) => setStoreStreet(e.target.value)}
-                  placeholder="e.g. 18 Lumley Beach Road, Freetown"
+                  placeholder={t('e.g. 18 Lumley Beach Road, Freetown')}
                   className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                 />
               </div>
 
               <div>
                 <label htmlFor="store-description" className="block font-bold text-[#1A242D] mb-1">
-                  Store Description
+                  {t('Store Description')}
                 </label>
                 <textarea
                   id="store-description"
                   rows={2}
                   value={storeDesc}
                   onChange={(e) => setStoreDesc(e.target.value)}
-                  placeholder="Tell buyers about your products, warranties, and store history..."
+                  placeholder={t('Tell buyers about your products, warranties, and store history...')}
                   className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                 />
               </div>
@@ -1270,7 +1271,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               >
                 <Building2 className="w-4 h-4 text-[#8df7c1]" />
                 <span>
-                  {isSubmitting ? 'Submitting application...' : 'Submit Store for Review'}
+                  {isSubmitting ? t('Submitting application...') : t('Submit Store for Review')}
                 </span>
               </button>
             </form>
@@ -1281,30 +1282,30 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             <form onSubmit={handleSingleProductSubmit} className="merchant-hub-form space-y-3.5 text-xs">
               <div className="bg-[#f5faff] p-3 rounded border border-[#DCE1E5]">
                 <h4 className="font-bold text-[#0B3B60] mb-1">
-                  Quick Single-Item Listing
+                  {t('Quick Single-Item Listing')}
                 </h4>
                 <p className="text-[11px] text-[#334155]">
-                  Got an individual smartphone, solar inverter, car part, or gadget to sell? List it here in 60 seconds.
+                  {t('Got an individual smartphone, solar inverter, car part, or gadget to sell? List it here in 60 seconds.')}
                 </p>
               </div>
 
               <div>
                 <label className="block font-bold text-[#1A242D] mb-1">
-                  Item Title *
+                  {t('Item Title *')}
                 </label>
                 <input
                   type="text"
                   required
                   value={singleTitle}
                   onChange={(e) => setSingleTitle(e.target.value)}
-                  placeholder="e.g. iPhone 13 Pro 256GB Dual SIM"
+                  placeholder={t('e.g. iPhone 13 Pro 256GB Dual SIM')}
                   className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                 />
               </div>
 
               <div>
                 <label htmlFor="single-country" className="block font-bold text-[#1A242D] mb-1">
-                  Country you sell in *
+                  {t('Country you sell in *')}
                 </label>
                 <select
                   id="single-country"
@@ -1314,36 +1315,36 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 >
                   {COUNTRIES.map((option) => (
                     <option key={option.code} value={option.code}>
-                      {option.flag} {option.name.en} · prices in {option.currency}
+                      {option.flag} {t('{country} · prices in {currency}', { country: countryLabel(option.code), currency: option.currency })}
                     </option>
                   ))}
                 </select>
                 <p className="mt-1 text-[11px] text-[#5A6872]">
-                  The price is in this country's currency, and you deliver the item to the buyer there.
+                  {t('The price is in this country\'s currency, and you deliver the item to the buyer there.')}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Category *
+                    {t('Category *')}
                   </label>
                   <select
                     value={singleCategory}
                     onChange={(e) => setSingleCategory(e.target.value as Category)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   >
-                    <option value="Phones & Tablets">Phones & Tablets</option>
-                    <option value="Solar & Power">Solar & Power</option>
-                    <option value="Electronics & Audio">Electronics & Audio</option>
-                    <option value="Home & Living">Home & Living</option>
-                    <option value="Fashion & Footwear">Fashion & Footwear</option>
+                    <option value="Phones & Tablets">{t('Phones & Tablets')}</option>
+                    <option value="Solar & Power">{t('Solar & Power')}</option>
+                    <option value="Electronics & Audio">{t('Electronics & Audio')}</option>
+                    <option value="Home & Living">{t('Home & Living')}</option>
+                    <option value="Fashion & Footwear">{t('Fashion & Footwear')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Asking Price ({currencyOf(singleCountry)}) *
+                    {t('Asking Price (')}{currencyOf(singleCountry)}) *
                   </label>
                   <div className="flex items-stretch">
                     <span className="h-9 px-2 bg-[#eaf5ff] border border-r-0 border-[#DCE1E5] rounded-l text-xs font-bold text-[#0B3B60] flex items-center">
@@ -1363,28 +1364,28 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Item Condition *
+                    {t('Item Condition *')}
                   </label>
                   <select
                     value={singleCondition}
                     onChange={(e) => setSingleCondition(e.target.value as ItemCondition)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   >
-                    <option value="brand_new">Brand New in Box</option>
-                    <option value="like_new">Like New / Refurbished</option>
-                    <option value="used">Gently Used</option>
+                    <option value="brand_new">{t('Brand New in Box')}</option>
+                    <option value="like_new">{t('Like New / Refurbished')}</option>
+                    <option value="used">{t('Gently Used')}</option>
                   </select>
                 </div>
               </div>
 
               <div>
                 <label className="block font-bold text-[#1A242D] mb-1">
-                  Item Photo
+                  {t('Item Photo')}
                 </label>
                 <div className="flex items-center gap-3">
                   <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded border border-[#DCE1E5] bg-[#f5faff]">
                     {singleImage ? (
-                      <img src={singleImage} alt="Item photo preview" className="h-full w-full object-cover" />
+                      <img src={singleImage} alt={t('Item photo preview')} className="h-full w-full object-cover" />
                     ) : (
                       <ImagePlus className="h-5 w-5 text-[#8aa0b4]" aria-hidden="true" />
                     )}
@@ -1403,13 +1404,13 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       ) : (
                         <ImagePlus className="h-3.5 w-3.5" aria-hidden="true" />
                       )}
-                      {isUploadingSingleImage ? 'Uploading…' : singleImage ? 'Change photo' : 'Upload photo'}
+                      {isUploadingSingleImage ? t('Uploading…') : singleImage ? t('Change photo') : t('Upload photo')}
                     </label>
                     <input
                       type="url"
                       value={singleImage}
                       onChange={(e) => setSingleImage(e.target.value)}
-                      placeholder="Or paste an image URL"
+                      placeholder={t('Or paste an image URL')}
                       className="h-8 w-full rounded border border-[#DCE1E5] px-2 text-[11px] focus:outline-none focus:border-[#0B3B60]"
                     />
                     {singleImageError && (
@@ -1422,20 +1423,20 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Your Name
+                    {t('Your Name')}
                   </label>
                   <input
                     type="text"
                     value={singleSellerName}
                     onChange={(e) => setSingleSellerName(e.target.value)}
-                    placeholder="e.g. Brima Kargbo"
+                    placeholder={t('e.g. Brima Kargbo')}
                     className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Phone / WhatsApp (+232)
+                    {t('Phone / WhatsApp (+232)')}
                   </label>
                   <input
                     type="text"
@@ -1449,13 +1450,13 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
               <div>
                 <label className="block font-bold text-[#1A242D] mb-1">
-                  Item Description & Accessories Included
+                  {t('Item Description & Accessories Included')}
                 </label>
                 <textarea
                   rows={2}
                   value={singleDesc}
                   onChange={(e) => setSingleDesc(e.target.value)}
-                  placeholder="Includes original charger, battery health 92%, available for pickup at..."
+                  placeholder={t('Includes original charger, battery health 92%, available for pickup at...')}
                   className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                 />
               </div>
@@ -1467,7 +1468,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               >
                 <Tag className="w-4 h-4 text-[#8df7c1]" />
                 <span>
-                  {isSubmitting ? 'Posting Item...' : 'Post Single Item Live to Feed'}
+                  {isSubmitting ? t('Posting Item...') : t('Post Single Item Live to Feed')}
                 </span>
               </button>
             </form>
@@ -1478,42 +1479,42 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             <form onSubmit={handleServiceSubmit} className="merchant-hub-form space-y-3.5 text-xs">
               <div className="bg-[#f5faff] p-3 rounded border border-[#DCE1E5]">
                 <h4 className="font-bold text-[#0B3B60] mb-1">
-                  Blue-Collar Artisan & Technician Registration
+                  {t('Blue-Collar Artisan & Technician Registration')}
                 </h4>
                 <p className="text-[11px] text-[#334155]">
-                  Join ABU Marketplace's verified trade network. Get booked by homeowners and businesses for solar setups, electrical work, plumbing, AC maintenance, and auto diagnostics.
+                  {t('Join ABU Marketplace\'s verified trade network. Get booked by homeowners and businesses for solar setups, electrical work, plumbing, AC maintenance, and auto diagnostics.')}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Trade Profession *
+                    {t('Trade Profession *')}
                   </label>
                   <select
                     value={tradeCategory}
                     onChange={(e) => setTradeCategory(e.target.value as TradeCategory)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs font-semibold focus:outline-none focus:border-[#0B3B60]"
                   >
-                    <option value="Solar & Inverter Technician">Solar & Inverter Technician</option>
-                    <option value="Electrician & Generator">Electrician & Generator</option>
-                    <option value="AC & Refrigeration">AC & Refrigeration</option>
-                    <option value="Plumbing & Water Tanks">Plumbing & Water Tanks</option>
-                    <option value="Auto Mechanic & Diagnostics">Auto Mechanic & Diagnostics</option>
-                    <option value="Phone & Laptop Repair">Phone & Laptop Repair</option>
+                    <option value="Solar & Inverter Technician">{t('Solar & Inverter Technician')}</option>
+                    <option value="Electrician & Generator">{t('Electrician & Generator')}</option>
+                    <option value="AC & Refrigeration">{t('AC & Refrigeration')}</option>
+                    <option value="Plumbing & Water Tanks">{t('Plumbing & Water Tanks')}</option>
+                    <option value="Auto Mechanic & Diagnostics">{t('Auto Mechanic & Diagnostics')}</option>
+                    <option value="Phone & Laptop Repair">{t('Phone & Laptop Repair')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Service Listing Title *
+                    {t('Service Listing Title *')}
                   </label>
                   <input
                     type="text"
                     required
                     value={serviceTitle}
                     onChange={(e) => setServiceTitle(e.target.value)}
-                    placeholder="e.g. Master Inverter & Solar Wiring Technician"
+                    placeholder={t('e.g. Master Inverter & Solar Wiring Technician')}
                     className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   />
                 </div>
@@ -1522,21 +1523,21 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Technician / Business Name *
+                    {t('Technician / Business Name *')}
                   </label>
                   <input
                     type="text"
                     required
                     value={providerName}
                     onChange={(e) => setProviderName(e.target.value)}
-                    placeholder="Technician or business name"
+                    placeholder={t('Technician or business name')}
                     className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   />
                 </div>
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Mobile / WhatsApp (+232) *
+                    {t('Mobile / WhatsApp (+232) *')}
                   </label>
                   <input
                     type="text"
@@ -1550,7 +1551,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Consultation & Diagnostic Fee (SLE) *
+                    {t('Consultation & Diagnostic Fee (SLE) *')}
                   </label>
                   <div className="flex items-stretch">
                     <span className="h-9 px-2 bg-[#eaf5ff] border border-r-0 border-[#DCE1E5] rounded-l text-xs font-bold text-[#0B3B60] flex items-center">
@@ -1572,25 +1573,25 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Primary Hub & Service Area
+                    {t('Primary Hub & Service Area')}
                   </label>
                   <select
                     value={serviceHub}
                     onChange={(e) => setServiceHub(e.target.value)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                   >
-                    <option value="Lumley & Aberdeen">Lumley & Aberdeen</option>
-                    <option value="Freetown CBD">Freetown Central</option>
-                    <option value="Kissy & Wellington">Kissy & Wellington</option>
-                    <option value="Bo City">Bo City</option>
-                    <option value="Makeni Hub">Makeni</option>
-                    <option value="Kenema Hub">Kenema</option>
+                    <option value="Lumley & Aberdeen">{t('Lumley & Aberdeen')}</option>
+                    <option value="Freetown CBD">{t('Freetown Central')}</option>
+                    <option value="Kissy & Wellington">{t('Kissy & Wellington')}</option>
+                    <option value="Bo City">{t('Bo City')}</option>
+                    <option value="Makeni Hub">{t('Makeni')}</option>
+                    <option value="Kenema Hub">{t('Kenema')}</option>
                   </select>
                 </div>
 
                 <div>
                   <label className="block font-bold text-[#1A242D] mb-1">
-                    Years of Trade Experience
+                    {t('Years of Trade Experience')}
                   </label>
                   <input
                     type="number"
@@ -1604,13 +1605,13 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
               <div>
                 <label className="block font-bold text-[#1A242D] mb-1">
-                  Key Skills & Tools Supplied (comma separated)
+                  {t('Key Skills & Tools Supplied (comma separated)')}
                 </label>
                 <input
                   type="text"
                   value={skillsText}
                   onChange={(e) => setSkillsText(e.target.value)}
-                  placeholder="e.g. AC chemical cleaning, OBD2 car diagnostics, water pump repair"
+                  placeholder={t('e.g. AC chemical cleaning, OBD2 car diagnostics, water pump repair')}
                   className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
                 />
               </div>
@@ -1622,7 +1623,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               >
                 <Wrench className="w-4 h-4 text-[#8df7c1]" />
                 <span>
-                  {isSubmitting ? 'Registering Trade Profile...' : 'Register as Verified Artisan'}
+                  {isSubmitting ? t('Registering Trade Profile...') : t('Register as Verified Artisan')}
                 </span>
               </button>
             </form>
@@ -1635,10 +1636,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div>
                   <h3 className="flex items-center gap-1.5 text-sm font-bold text-[#0B3B60] dark:text-[#8df7c1]">
                     <ClipboardList className="h-4 w-4" aria-hidden="true" />
-                    My Applications
+                    {t('My Applications')}
                   </h3>
                   <p className="mt-1 text-[11px] leading-relaxed text-[#334155] dark:text-slate-400">
-                    Everything you have submitted for review, with the decision and any reason an admin gave.
+                    {t('Everything you have submitted for review, with the decision and any reason an admin gave.')}
                   </p>
                 </div>
                 <button
@@ -1646,11 +1647,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   onClick={() => void loadApplications()}
                   disabled={applicationsState === 'loading'}
                   aria-busy={applicationsState === 'loading'}
-                  title="Check for a new decision without closing the hub"
+                  title={t('Check for a new decision without closing the hub')}
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded border border-[#DCE1E5] bg-white px-2.5 text-[11px] font-bold text-[#0B3B60] hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-[#8df7c1] dark:hover:bg-[#152738]"
                 >
                   <RefreshCw className={`h-3.5 w-3.5 ${applicationsState === 'loading' ? 'animate-spin' : ''}`} aria-hidden="true" />
-                  {applicationsState === 'loading' ? 'Refreshing…' : 'Refresh'}
+                  {applicationsState === 'loading' ? t('Refreshing…') : t('Refresh')}
                 </button>
               </div>
 
@@ -1674,29 +1675,29 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   </span>
                   <div className="min-w-0 flex-1">
                     <p className="text-xs font-extrabold">
-                      {latestDecision.status === 'approved' ? 'Application approved' : 'Application rejected'}
+                      {latestDecision.status === 'approved' ? t('Application approved') : t('Application rejected')}
                       <span className="font-semibold"> · {latestDecision.name}</span>
                     </p>
                     <p className="mt-0.5 text-[11px] leading-relaxed">
                       {latestDecision.status === 'approved'
-                        ? 'It is now live in the marketplace.'
-                        : `Reason: ${latestDecision.review_note || 'No reason was recorded.'}`}
+                        ? t('It is now live in the marketplace.')
+                        : t('Reason: {0}', { '0': latestDecision.review_note || 'No reason was recorded.' })}
                     </p>
                     {latestDecision.status === 'approved' && latestDecision.review_note && (
                       <p className="mt-0.5 text-[11px] leading-relaxed">
-                        Admin note: {latestDecision.review_note}
+                        {t('Admin note:')}{' '}{latestDecision.review_note}
                       </p>
                     )}
                     {latestDecision.reviewed_at && (
                       <p className="mt-1 text-[10px] opacity-80">
-                        Reviewed {formatApplicationDate(latestDecision.reviewed_at)}
+                        {t('Reviewed')}{' '}{formatApplicationDate(latestDecision.reviewed_at)}
                       </p>
                     )}
                   </div>
                   <button
                     type="button"
                     onClick={() => setDismissedDecisionId(latestDecision.id)}
-                    aria-label="Dismiss this decision banner"
+                    aria-label={t('Dismiss this decision banner')}
                     className="shrink-0 rounded p-0.5 opacity-70 transition-opacity hover:opacity-100 cursor-pointer"
                   >
                     <X className="h-3.5 w-3.5" aria-hidden="true" />
@@ -1708,7 +1709,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="rounded border border-[#DCE1E5] bg-[#f5faff] p-4 text-center dark:border-[#1E2E3D] dark:bg-[#0E1720]">
                   <ClipboardList className="mx-auto h-6 w-6 text-[#0B3B60] dark:text-[#8df7c1]" aria-hidden="true" />
                   <p className="mt-2 text-[11px] font-semibold text-[#334155] dark:text-slate-300">
-                    Sign in to see the applications tied to your account.
+                    {t('Sign in to see the applications tied to your account.')}
                   </p>
                   {onOpenAuth && (
                     <button
@@ -1719,7 +1720,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       }}
                       className="mt-2 h-8 rounded bg-[#0B3B60] px-3 text-[11px] font-bold text-white hover:bg-[#002541]"
                     >
-                      Sign in
+                      {t('Sign in')}
                     </button>
                   )}
                 </div>
@@ -1730,7 +1731,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
                       <span className="min-w-0 flex-1">{applicationsError}</span>
                       <button type="button" onClick={() => void loadApplications()} className="shrink-0 underline underline-offset-2">
-                        Try again
+                        {t('Try again')}
                       </button>
                     </div>
                   )}
@@ -1738,23 +1739,23 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   {applicationsState === 'loading' && applications.length === 0 && (
                     <div className="flex items-center justify-center gap-2 rounded border border-[#DCE1E5] bg-white p-6 text-[11px] font-semibold text-slate-600 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-slate-300">
                       <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                      Loading your applications…
+                      {t('Loading your applications…')}
                     </div>
                   )}
 
                   {applicationsState !== 'loading' && applicationsState !== 'error' && applications.length === 0 && (
                     <div className="rounded border border-dashed border-[#DCE1E5] bg-white p-5 text-center dark:border-[#1E2E3D] dark:bg-[#0E1720]">
                       <ClipboardList className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
-                      <p className="mt-2 text-[11px] font-bold text-[#1A242D] dark:text-white">No applications yet</p>
+                      <p className="mt-2 text-[11px] font-bold text-[#1A242D] dark:text-white">{t('No applications yet')}</p>
                       <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
-                        Submit a store, product, or service and its review status will appear here.
+                        {t('Submit a store, product, or service and its review status will appear here.')}
                       </p>
                       <button
                         type="button"
                         onClick={() => setActiveTab('store')}
                         className="mt-3 h-8 rounded bg-[#0B3B60] px-3 text-[11px] font-bold text-white hover:bg-[#002541]"
                       >
-                        Create a store application
+                        {t('Create a store application')}
                       </button>
                     </div>
                   )}
@@ -1777,16 +1778,16 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                       {approvedStoreApplication && (
                         <section
-                          aria-label="Your approved store"
+                          aria-label={t('Your approved store')}
                           className="overflow-hidden rounded-lg border border-emerald-300 bg-white dark:border-emerald-800 dark:bg-[#0E1720]"
                         >
                           <div className="flex items-center justify-between gap-2 bg-emerald-50 px-3 py-1.5 dark:bg-emerald-950/40">
                             <span className="text-[10px] font-bold uppercase tracking-wide text-emerald-800 dark:text-emerald-200">
-                              Your approved store
+                              {t('Your approved store')}
                             </span>
                             <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-white px-1.5 py-0.5 text-[10px] font-bold text-emerald-800 dark:border-emerald-700 dark:bg-[#0E1720] dark:text-emerald-200">
                               <Check className="h-3 w-3" aria-hidden="true" />
-                              Live
+                              {t('Live')}
                             </span>
                           </div>
                           <div className="flex items-center gap-3 p-3">
@@ -1794,7 +1795,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                               {approvedStoreApplication.logo ? (
                                 <img
                                   src={approvedStoreApplication.logo}
-                                  alt={`${approvedStoreApplication.name} store logo`}
+                                  alt={t('{name} store logo', { name: approvedStoreApplication.name })}
                                   className="h-full w-full object-cover"
                                 />
                               ) : (
@@ -1810,7 +1811,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                                 <span className="truncate">
                                   {[approvedStoreApplication.location_hub, approvedStoreApplication.province]
                                     .filter(Boolean)
-                                    .join(' · ') || 'Location not set'}
+                                    .join(' · ') || t('Location not set')}
                                 </span>
                               </p>
                               {approvedStoreApplication.street_address && (
@@ -1840,28 +1841,28 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                                     </p>
                                     <span className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-0.5 text-[10px] font-bold ${status.className}`}>
                                       {status.icon}
-                                      {status.label}
+                                      {t(status.label)}
                                     </span>
                                   </div>
                                   <p className="mt-0.5 text-[10px] text-slate-500 dark:text-slate-400">
-                                    {kind.label} · Submitted {formatApplicationDate(app.created_at)}
-                                    {app.reviewed_at ? ` · Reviewed ${formatApplicationDate(app.reviewed_at)}` : ''}
+                                    {t(kind.label)}{' '}{t('· Submitted')}{' '}{formatApplicationDate(app.created_at)}
+                                    {app.reviewed_at ? t(' · Reviewed {0}', { '0': formatApplicationDate(app.reviewed_at) }) : ''}
                                   </p>
 
                                   {app.status === 'pending' && (
                                     <p className="mt-1 text-[11px] leading-relaxed text-[#334155] dark:text-slate-300">
-                                      Waiting for an admin to review this application. You will get an email when a decision is made.
+                                      {t('Waiting for an admin to review this application. You will get an email when a decision is made.')}
                                     </p>
                                   )}
 
                                   {app.status === 'approved' && (
                                     <div className="mt-1 space-y-1.5">
                                       <p className="text-[11px] leading-relaxed font-semibold text-emerald-700 dark:text-emerald-300">
-                                        Approved and live in the marketplace.
+                                        {t('Approved and live in the marketplace.')}
                                       </p>
                                       {app.review_note && (
                                         <div className="rounded border border-emerald-200 bg-emerald-50 p-2 text-[11px] leading-relaxed text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                                          <p className="font-bold">Note from the review team</p>
+                                          <p className="font-bold">{t('Note from the review team')}</p>
                                           <p className="mt-0.5 break-words">{app.review_note}</p>
                                         </div>
                                       )}
@@ -1870,10 +1871,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                                   {app.status === 'rejected' && (
                                     <div className="mt-1 rounded border border-rose-200 bg-rose-50 p-2 text-[11px] leading-relaxed text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-                                      <p className="font-bold">Why it was rejected</p>
-                                      <p className="mt-0.5 break-words">{app.review_note || 'No reason was recorded.'}</p>
+                                      <p className="font-bold">{t('Why it was rejected')}</p>
+                                      <p className="mt-0.5 break-words">{app.review_note || t('No reason was recorded.')}</p>
                                       <p className="mt-1 text-[10px] opacity-80">
-                                        Fix the issue, then submit a new application from the relevant tab.
+                                        {t('Fix the issue, then submit a new application from the relevant tab.')}
                                       </p>
                                     </div>
                                   )}
@@ -1915,14 +1916,14 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
                   <div className="flex items-center gap-2">
                     <Store className="w-4 h-4 text-[#00875A] shrink-0" />
-                    <span className="font-bold text-[#002541] dark:text-white text-xs">Store View:</span>
+                    <span className="font-bold text-[#002541] dark:text-white text-xs">{t('Store View:')}</span>
                   </div>
                   <select
                     value={selectedAnalyticsStore}
                     onChange={(e) => setSelectedAnalyticsStore(e.target.value)}
                     className="h-8 px-2.5 bg-white dark:bg-[#0B151F] border border-slate-300 dark:border-[#2A4257] rounded-md text-xs font-semibold text-[#002541] dark:text-slate-100 focus:outline-none focus:border-[#00875A] cursor-pointer"
                   >
-                    <option value="all">🌐 All Stores (Consolidated Performance)</option>
+                    <option value="all">{t('🌐 All Stores (Consolidated Performance)')}</option>
                     {availableStores.map((store) => (
                       <option key={store.id} value={store.id}>
                         🏪 {store.name} ({store.locationHub})
@@ -1955,7 +1956,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      7 Days
+                      {t('7 Days')}
                     </button>
                     <button
                       type="button"
@@ -1966,7 +1967,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      30 Days
+                      {t('30 Days')}
                     </button>
                     <button
                       type="button"
@@ -1977,7 +1978,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      90 Days
+                      {t('90 Days')}
                     </button>
                   </div>
 
@@ -1986,10 +1987,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     type="button"
                     onClick={handleExportReport}
                     className="h-8 px-2.5 bg-white dark:bg-[#0E1A24] hover:bg-slate-100 dark:hover:bg-[#1A2C3C] text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-[#2A4257] rounded-md text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-2xs"
-                    title="Export complete analytics dataset to CSV spreadsheet"
+                    title={t('Export complete analytics dataset to CSV spreadsheet')}
                   >
                     <Download className="w-3.5 h-3.5 text-[#00875A]" />
-                    <span className="hidden sm:inline">Export CSV</span>
+                    <span className="hidden sm:inline">{t('Export CSV')}</span>
                   </button>
                 </div>
               </div>
@@ -2000,7 +2001,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="bg-white dark:bg-[#13222F] p-3 sm:p-3.5 rounded-xl border border-slate-200 dark:border-[#223749] shadow-2xs flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1 mb-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Total Sales
+                      {t('Total Sales')}
                     </span>
                     <span className="w-7 h-7 rounded-lg bg-emerald-50 dark:bg-emerald-950/50 flex items-center justify-center text-[#00875A]">
                       <DollarSign className="w-4 h-4" />
@@ -2013,11 +2014,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 mt-1">
                       <TrendingUp className="w-3 h-3" />
                       <span>+18.4%</span>
-                      <span className="text-slate-400 font-normal">vs prev {analyticsTimeframe}</span>
+                      <span className="text-slate-400 font-normal">{t('vs prev')}{' '}{analyticsTimeframe}</span>
                     </div>
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 border-t border-slate-100 dark:border-white/5 pt-1">
-                    {summaryMetrics.totalOrders} completed orders
+                    {summaryMetrics.totalOrders}{' '}{t('completed orders')}
                   </div>
                 </div>
 
@@ -2025,7 +2026,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="bg-white dark:bg-[#13222F] p-3 sm:p-3.5 rounded-xl border border-slate-200 dark:border-[#223749] shadow-2xs flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1 mb-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Store Visitors
+                      {t('Store Visitors')}
                     </span>
                     <span className="w-7 h-7 rounded-lg bg-blue-50 dark:bg-blue-950/50 flex items-center justify-center text-blue-600 dark:text-blue-400">
                       <Users className="w-4 h-4" />
@@ -2038,11 +2039,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 mt-1">
                       <Eye className="w-3 h-3" />
                       <span>+12.6%</span>
-                      <span className="text-slate-400 font-normal">store footfall</span>
+                      <span className="text-slate-400 font-normal">{t('store footfall')}</span>
                     </div>
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 border-t border-slate-100 dark:border-white/5 pt-1">
-                    Avg. {Math.round(summaryMetrics.totalVisitors / (timeSeriesData.length || 1)).toLocaleString()} daily shoppers
+                    {t('Avg.')}{' '}{Math.round(summaryMetrics.totalVisitors / (timeSeriesData.length || 1)).toLocaleString()}{' '}{t('daily shoppers')}
                   </div>
                 </div>
 
@@ -2050,7 +2051,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="bg-white dark:bg-[#13222F] p-3 sm:p-3.5 rounded-xl border border-slate-200 dark:border-[#223749] shadow-2xs flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1 mb-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Top Product
+                      {t('Top Product')}
                     </span>
                     <span className="w-7 h-7 rounded-lg bg-amber-50 dark:bg-amber-950/50 flex items-center justify-center text-amber-500">
                       <Award className="w-4 h-4" />
@@ -2058,16 +2059,16 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   </div>
                   <div>
                     <div className="text-xs sm:text-sm font-bold text-[#002541] dark:text-white line-clamp-1 leading-snug" title={topProductsChartData[0]?.fullName}>
-                      {topProductsChartData[0]?.fullName || 'Verified Merchandise'}
+                      {topProductsChartData[0]?.fullName || t('Verified Merchandise')}
                     </div>
                     <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-1">
-                      <span>{topProductsChartData[0]?.unitsSold || 0} sold</span>
+                      <span>{t('{count} sold', { count: topProductsChartData[0]?.unitsSold || 0 })}</span>
                       <span>·</span>
                       <span>SLE {(topProductsChartData[0]?.revenueSLE || 0).toLocaleString()}</span>
                     </div>
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 border-t border-slate-100 dark:border-white/5 pt-1">
-                    #1 revenue generator
+                    {t('#1 revenue generator')}
                   </div>
                 </div>
 
@@ -2075,7 +2076,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="bg-white dark:bg-[#13222F] p-3 sm:p-3.5 rounded-xl border border-slate-200 dark:border-[#223749] shadow-2xs flex flex-col justify-between">
                   <div className="flex items-center justify-between gap-1 mb-1.5">
                     <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      Conversion Rate
+                      {t('Conversion Rate')}
                     </span>
                     <span className="w-7 h-7 rounded-lg bg-indigo-50 dark:bg-indigo-950/50 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
                       <ArrowUpRight className="w-4 h-4" />
@@ -2086,12 +2087,12 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       {summaryMetrics.conversionRate}%
                     </div>
                     <div className="flex items-center gap-1 text-[11px] font-semibold text-indigo-600 dark:text-indigo-400 mt-1">
-                      <span>AOV:</span>
+                      <span>{t('AOV:')}</span>
                       <span className="font-bold">SLE {summaryMetrics.avgOrderValue.toLocaleString()}</span>
                     </div>
                   </div>
                   <div className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 border-t border-slate-100 dark:border-white/5 pt-1">
-                    High buyer checkout intent
+                    {t('High buyer checkout intent')}
                   </div>
                 </div>
               </div>
@@ -2102,10 +2103,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <div>
                     <h3 className="font-bold text-xs sm:text-sm text-[#002541] dark:text-white flex items-center gap-2">
                       <BarChart3 className="w-4 h-4 text-[#00875A]" />
-                      <span>Sales & Visitor Traffic Trends</span>
+                      <span>{t('Sales & Visitor Traffic Trends')}</span>
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Visualizing daily merchandise sales revenue (SLE) against shopper traffic footfall
+                      {t('Visualizing daily merchandise sales revenue (SLE) against shopper traffic footfall')}
                     </p>
                   </div>
 
@@ -2120,7 +2121,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      Combined
+                      {t('Combined')}
                     </button>
                     <button
                       type="button"
@@ -2131,7 +2132,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      Sales (SLE)
+                      {t('Sales (SLE)')}
                     </button>
                     <button
                       type="button"
@@ -2142,7 +2143,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                           : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
                       }`}
                     >
-                      Visitors
+                      {t('Visitors')}
                     </button>
                   </div>
                 </div>
@@ -2280,14 +2281,14 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <div>
                     <h3 className="font-bold text-xs sm:text-sm text-[#002541] dark:text-white flex items-center gap-2">
                       <ShoppingBag className="w-4 h-4 text-amber-500" />
-                      <span>Top-Selling Products by Demand & Units</span>
+                      <span>{t('Top-Selling Products by Demand & Units')}</span>
                     </h3>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Comparing units sold and commercial performance across store inventory
+                      {t('Comparing units sold and commercial performance across store inventory')}
                     </p>
                   </div>
                   <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/50 px-2.5 py-1 rounded-full border border-amber-500/20 self-start sm:self-auto">
-                    Ranked by Units Sold
+                    {t('Ranked by Units Sold')}
                   </span>
                 </div>
 
@@ -2341,10 +2342,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="p-3 sm:p-3.5 border-b border-slate-100 dark:border-[#203445] flex items-center justify-between">
                   <div>
                     <h4 className="font-bold text-xs sm:text-sm text-[#002541] dark:text-white">
-                      Itemized Product Revenue & Stock Health
+                      {t('Itemized Product Revenue & Stock Health')}
                     </h4>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                      Live store catalog breakdown with asking price, volume, and gross sales
+                      {t('Live store catalog breakdown with asking price, volume, and gross sales')}
                     </p>
                   </div>
                   {onOpenCMS && (
@@ -2357,7 +2358,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       className="text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:underline flex items-center gap-1 cursor-pointer"
                     >
                       <Sliders className="w-3.5 h-3.5" />
-                      <span>Manage Inventory</span>
+                      <span>{t('Manage Inventory')}</span>
                     </button>
                   )}
                 </div>
@@ -2366,12 +2367,12 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <table className="w-full text-left text-xs">
                     <thead className="bg-slate-50 dark:bg-[#0E1A24] text-slate-500 dark:text-slate-400 text-[10px] uppercase font-bold tracking-wider border-b border-slate-200 dark:border-[#203445]">
                       <tr>
-                        <th className="py-2.5 px-3">Rank</th>
-                        <th className="py-2.5 px-3">Product Title & Category</th>
-                        <th className="py-2.5 px-3">Unit Price</th>
-                        <th className="py-2.5 px-3">Units Sold</th>
-                        <th className="py-2.5 px-3">Gross Sales</th>
-                        <th className="py-2.5 px-3">Stock Status</th>
+                        <th className="py-2.5 px-3">{t('Rank')}</th>
+                        <th className="py-2.5 px-3">{t('Product Title & Category')}</th>
+                        <th className="py-2.5 px-3">{t('Unit Price')}</th>
+                        <th className="py-2.5 px-3">{t('Units Sold')}</th>
+                        <th className="py-2.5 px-3">{t('Gross Sales')}</th>
+                        <th className="py-2.5 px-3">{t('Stock Status')}</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-[#1C2C3A]">
@@ -2411,7 +2412,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                                   {product.fullName}
                                 </div>
                                 <div className="text-[10px] text-slate-500 dark:text-slate-400">
-                                  {product.category}
+                                  {t(product.category)}
                                 </div>
                               </div>
                             </div>
@@ -2420,7 +2421,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                             SLE {Number(product.priceSLE).toLocaleString()}
                           </td>
                           <td className="py-2.5 px-3 font-bold text-slate-700 dark:text-slate-200">
-                            {product.unitsSold} units
+                            {t('{count} units', { count: product.unitsSold })}
                           </td>
                           <td className="py-2.5 px-3 font-black text-emerald-700 dark:text-[#8df7c1]">
                             SLE {Number(product.revenueSLE).toLocaleString()}
@@ -2433,7 +2434,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                                   : 'bg-amber-50 text-amber-700 dark:bg-amber-950/40 dark:text-amber-400 border border-amber-500/20'
                               }`}
                             >
-                              {(product.stock || 10) > 3 ? `${product.stock || 12} in stock` : 'Low stock'}
+                              {(product.stock || 10) > 3 ? t('{0} in stock', { '0': product.stock || 12 }) : t('Low stock')}
                             </span>
                           </td>
                         </tr>
@@ -2448,17 +2449,17 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <div className="flex items-center justify-between">
                   <h4 className="font-bold text-xs text-[#002541] dark:text-white flex items-center gap-1.5">
                     <TrendingUp className="w-3.5 h-3.5 text-[#00875A]" />
-                    <span>Shopper Traffic Acquisition Channels</span>
+                    <span>{t('Shopper Traffic Acquisition Channels')}</span>
                   </h4>
                   <span className="text-[10px] text-slate-500 dark:text-slate-400">
-                    Sierra Leone Consumer Inbound Sources
+                    {t('Sierra Leone Consumer Inbound Sources')}
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-2.5 text-[11px]">
                   <div className="bg-white dark:bg-[#0E1A24] p-2.5 rounded-lg border border-slate-200 dark:border-white/5">
                     <div className="flex justify-between font-bold mb-1">
-                      <span className="text-slate-700 dark:text-slate-300">Marketplace Search</span>
+                      <span className="text-slate-700 dark:text-slate-300">{t('Marketplace Search')}</span>
                       <span className="text-[#00875A]">52%</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -2468,7 +2469,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                   <div className="bg-white dark:bg-[#0E1A24] p-2.5 rounded-lg border border-slate-200 dark:border-white/5">
                     <div className="flex justify-between font-bold mb-1">
-                      <span className="text-slate-700 dark:text-slate-300">WhatsApp Shares</span>
+                      <span className="text-slate-700 dark:text-slate-300">{t('WhatsApp Shares')}</span>
                       <span className="text-blue-600 dark:text-blue-400">28%</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -2478,7 +2479,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                   <div className="bg-white dark:bg-[#0E1A24] p-2.5 rounded-lg border border-slate-200 dark:border-white/5">
                     <div className="flex justify-between font-bold mb-1">
-                      <span className="text-slate-700 dark:text-slate-300">Flash Deals & Banners</span>
+                      <span className="text-slate-700 dark:text-slate-300">{t('Flash Deals & Banners')}</span>
                       <span className="text-amber-500">14%</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -2488,7 +2489,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
                   <div className="bg-white dark:bg-[#0E1A24] p-2.5 rounded-lg border border-slate-200 dark:border-white/5">
                     <div className="flex justify-between font-bold mb-1">
-                      <span className="text-slate-700 dark:text-slate-300">Direct Hub Pickup</span>
+                      <span className="text-slate-700 dark:text-slate-300">{t('Direct Hub Pickup')}</span>
                       <span className="text-indigo-600 dark:text-indigo-400">6%</span>
                     </div>
                     <div className="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
@@ -2507,7 +2508,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     className="px-3 py-1.5 bg-slate-100 hover:bg-slate-200 dark:bg-[#1A2C3C] dark:hover:bg-[#253D52] text-[#002541] dark:text-white rounded-md text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <PlusCircle className="w-3.5 h-3.5 text-[#00875A]" />
-                    <span>List Another Product</span>
+                    <span>{t('List Another Product')}</span>
                   </button>
 
                   {onOpenCMS && (
@@ -2520,7 +2521,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       className="px-3 py-1.5 bg-amber-50 hover:bg-amber-100 dark:bg-amber-950/40 dark:hover:bg-amber-900/40 text-amber-800 dark:text-amber-300 border border-amber-400/30 rounded-md text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
                     >
                       <Sliders className="w-3.5 h-3.5 text-amber-500" />
-                      <span>Open Full Store CMS</span>
+                      <span>{t('Open Full Store CMS')}</span>
                     </button>
                   )}
                 </div>
@@ -2531,7 +2532,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   className="px-3.5 py-1.5 bg-[#00875A] hover:bg-[#00704A] text-white rounded-md text-[11px] font-bold flex items-center gap-1.5 transition-colors cursor-pointer shadow-xs"
                 >
                   <Download className="w-3.5 h-3.5 text-[#8df7c1]" />
-                  <span>Download Full Analytics Report (CSV)</span>
+                  <span>{t('Download Full Analytics Report (CSV)')}</span>
                 </button>
               </div>
             </div>
@@ -2556,26 +2557,21 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 </span>
                 <div className="min-w-0">
                   <h3 id="store-submitted-title" className="text-base font-black text-[#0B3B60] dark:text-white">
-                    Application received
+                    {t('Application received')}
                   </h3>
                   <p className="mt-1 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                    Thank you. Your store application for{' '}
+                    {t('Thank you. Your store application for')}{' '}
                     <strong className="font-bold text-[#0B3B60] dark:text-white">“{storeSuccessNotice.name}”</strong>{' '}
-                    has been submitted successfully and is now queued for review.
+                    {t('has been submitted successfully and is now queued for review.')}
                   </p>
                   {storeSuccessNotice.emailStatus === 'sent' ? (
                     <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                      We have sent a confirmation to{' '}
-                      <strong className="break-all font-bold text-[#0B3B60] dark:text-white">{storeSuccessNotice.email}</strong>.
-                      Please check your inbox for our confirmation and for a follow-up email once a decision has been
-                      made on your application. If you do not see our message within a few minutes, kindly check your
-                      spam or junk folder.
+                      {t('We have sent a confirmation to')}{' '}
+                      <strong className="break-all font-bold text-[#0B3B60] dark:text-white">{storeSuccessNotice.email}</strong>{t('. Please check your inbox for our confirmation and for a follow-up email once a decision has been made on your application. If you do not see our message within a few minutes, kindly check your spam or junk folder.')}
                     </p>
                   ) : (
                     <p className="mt-2 text-xs leading-relaxed text-slate-700 dark:text-slate-300">
-                      Your application is safely queued for review. We could not send the confirmation email just
-                      now, so please check the My Applications tab for the decision, or contact our merchant team if
-                      you need assistance.
+                      {t('Your application is safely queued for review. We could not send the confirmation email just now, so please check the My Applications tab for the decision, or contact our merchant team if you need assistance.')}
                     </p>
                   )}
                 </div>
@@ -2586,7 +2582,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   onClick={() => setStoreSuccessNotice(null)}
                   className="h-9 rounded-lg border border-[#DCE1E5] px-4 text-xs font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-[#1E2E3D] dark:text-slate-200 dark:hover:bg-[#152738]"
                 >
-                  Close
+                  {t('Close')}
                 </button>
                 <button
                   type="button"
@@ -2596,7 +2592,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   }}
                   className="h-9 rounded-lg bg-[#00875A] px-4 text-xs font-bold text-white hover:bg-[#00704A]"
                 >
-                  View my application
+                  {t('View my application')}
                 </button>
               </div>
             </div>

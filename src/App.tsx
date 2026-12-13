@@ -73,14 +73,24 @@ import { ADD_PRODUCT_PARAM } from './lib/emptyStore';
 import { rankServices, suggestQuery } from './lib/search';
 import {
   ALL_DESTINATIONS,
-  DEFAULT_MARKET,
+
   MarketProvider,
   deliveryLabel,
   marketForLocation,
   type MarketContextValue,
 } from './lib/market';
 import {
-  countryName,
+  browserLanguage,
+  isLanguageCode,
+  languageIsLoaded,
+  loadLanguage,
+  saveLanguage,
+  savedLanguage,
+  setActiveLanguage,
+  type LanguageCode,
+} from './lib/i18n';
+import {
+  countryInfo,
   formatMoney,
   listingCountry,
   listingCurrency,
@@ -133,6 +143,7 @@ import {
   ShoppingBag,
   PackagePlus
 } from 'lucide-react';
+import { countryLabel, t } from './lib/i18n';
 
 // Panels most shoppers never open load on first use instead of in the main bundle.
 const CheckoutModal = lazyNamed(() => import('./components/CheckoutModal'), 'CheckoutModal');
@@ -290,7 +301,7 @@ export default function App() {
     // and product tracks stay in Selling only.
     const servicePath = tab === 'service' && intent === 'service';
     if (intent !== 'seller' && !servicePath) {
-      showToast('Switch to the Services or Selling experience to use seller tools');
+      showToast(t('Switch to the Services or Selling experience to use seller tools'));
       return;
     }
     // Remember the requested tab so the hub opens on it after a pending sign-in lands.
@@ -327,7 +338,7 @@ export default function App() {
   const handleOpenCMS = () => {
     if (!activeUser || !isAdmin) {
       if (!activeUser) handleOpenAuth('login');
-      else showToast('Admin access required');
+      else showToast(t('Admin access required'));
       return;
     }
     setIsCMSOpen(true);
@@ -693,16 +704,57 @@ export default function App() {
   const [currentLocation, setCurrentLocation] = useState<LocationNode>(SIERRA_LEONE_LOCATIONS[0]);
   // Today's exchange rates and the visitor's country from their connection.
   const [locale, setLocale] = useState<Awaited<ReturnType<typeof api.getLocale>>>(null);
+  // The shop language: the shopper's own choice, else their browser's, else the language
+  // of the country they shop in, else English.
+  const [language, setLanguageState] = useState<LanguageCode>(() => {
+    const chosen = savedLanguage();
+    if (chosen) return chosen;
+    const fromBrowser = browserLanguage();
+    if (fromBrowser) return fromBrowser;
+    const savedId = readSavedLocationId();
+    const destination = savedId ? ALL_DESTINATIONS.find((location) => location.id === savedId) : undefined;
+    return destination?.country ? countryInfo(destination.country).language : 'en';
+  });
+  const [textVersion, setTextVersion] = useState(0);
+  // Every t() call in this render reads it, so it is set before any child renders.
+  setActiveLanguage(language);
+  const chooseLanguage = useCallback((next: LanguageCode) => {
+    if (!isLanguageCode(next)) return;
+    saveLanguage(next);
+    setLanguageState(next);
+  }, []);
+  /** Shopping in a new country switches to its language, unless the shopper chose one. */
+  const followCountryLanguage = useCallback((country: Parameters<typeof countryInfo>[0]) => {
+    if (savedLanguage()) return;
+    setLanguageState(countryInfo(country).language);
+  }, []);
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.lang = language;
+    if (languageIsLoaded(language)) return;
+    let live = true;
+    loadLanguage(language)
+      .then(() => {
+        if (live) setTextVersion((version) => version + 1);
+      })
+      .catch(() => {
+        // Offline or a failed chunk: the shop stays readable in English.
+      });
+    return () => {
+      live = false;
+    };
+  }, [language]);
   // Where the shopper delivers to decides their market: its country and currency.
   const market = useMemo<MarketContextValue>(
     () =>
       marketForLocation(currentLocation, {
-        language: DEFAULT_MARKET.language,
+        language,
         rates: locale?.rates ?? null,
         ratesAsOf: locale?.ratesAsOf ?? null,
         ratesSource: locale?.ratesSource ?? null,
+        setLanguage: chooseLanguage,
+        textVersion,
       }),
-    [currentLocation, locale],
+    [currentLocation, locale, language, chooseLanguage, textVersion],
   );
   // Each country is its own market: the shopper's own country's listings come first,
   // in the order the catalog already had them.
@@ -929,7 +981,7 @@ export default function App() {
         return;
       }
       window.history.replaceState({}, '', '/');
-      showToast('That listing is no longer on ABU. Here is what is for sale now.');
+      showToast(t('That listing is no longer on ABU. Here is what is for sale now.'));
     });
     // Runs once, for the address the visitor arrived on.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -970,14 +1022,15 @@ export default function App() {
         const destination = sellerDeliveryDestination(result.country);
         setCurrentLocation(destination);
         saveLocationId(destination.id);
-        showToast(`Shopping in ${countryName(result.country)} — change it anytime from the location picker.`);
+        followCountryLanguage(result.country);
+        showToast(t('Shopping in {0} — change it anytime from the location picker.', { '0': countryLabel(result.country) }));
         return;
       }
       void detectDeliveryLocation(SIERRA_LEONE_LOCATIONS).then((detected) => {
         if (!detected) return;
         setCurrentLocation(detected);
         saveLocationId(detected.id);
-        showToast(`Delivering to ${detected.name.split('(')[0].trim()} — change it anytime from the location picker.`);
+        showToast(t('Delivering to {0} — change it anytime from the location picker.', { '0': detected.name.split('(')[0].trim() }));
       });
     });
   }, []);
@@ -988,7 +1041,7 @@ export default function App() {
     // A shop opens on all of its items; the URL then carries any filters the shopper adds.
     setSelectedCategory('All');
     setActiveView('marketplace');
-    showToast(`Viewing storefront: ${store.name}`);
+    showToast(t('Viewing storefront: {name}', { name: store.name }));
   };
 
   /** Clears only the storefront filters, keeping the shopper inside the store. */
@@ -1016,9 +1069,9 @@ export default function App() {
     if (!storefrontSharePath || typeof window === 'undefined') return;
     try {
       await navigator.clipboard.writeText(`${window.location.origin}${storefrontSharePath}`);
-      showToast('Storefront link copied');
+      showToast(t('Storefront link copied'));
     } catch {
-      showToast('Could not copy the storefront link');
+      showToast(t('Could not copy the storefront link'));
     }
   };
 
@@ -1052,10 +1105,10 @@ export default function App() {
     setActiveView(next === 'service' ? 'services' : 'marketplace');
     showToast(
       next === 'seller'
-        ? 'Selling experience: open your store, listings and services'
+        ? t('Selling experience: open your store, listings and services')
         : next === 'service'
-          ? 'Service experience: find and book certified artisans'
-          : 'Buying experience: browse verified products',
+          ? t('Service experience: find and book certified artisans')
+          : t('Buying experience: browse verified products'),
     );
   };
 
@@ -1096,7 +1149,7 @@ export default function App() {
 
   /** Seller tools stay hidden outside the Selling experience, so guide the visitor there. */
   const handleSellerOnlyHint = () => {
-    showToast('Switch to the Selling experience to open the seller hub');
+    showToast(t('Switch to the Selling experience to open the seller hub'));
   };
 
   // Categories list
@@ -1186,7 +1239,7 @@ export default function App() {
     setIsAdmin(false);
     // The note belongs to the outgoing account and must not linger for the next visitor.
     setUserStoreNote(null);
-    showToast('Signed out of account session');
+    showToast(t('Signed out of account session'));
   };
 
   // Cart Handlers
@@ -1199,7 +1252,7 @@ export default function App() {
     const itemCountry = listingCountry(product);
     if (!basketCountry || basketCountry === itemCountry) return true;
     showToast(
-      `Your basket has items from ${countryName(basketCountry)}. Orders are delivered inside one country, so check out or empty it before adding items from ${countryName(itemCountry)}.`,
+      t('Your basket has items from {0}. Orders are delivered inside one country, so check out or empty it before adding items from {1}.', { '0': countryLabel(basketCountry), '1': countryLabel(itemCountry) }),
     );
     return false;
   };
@@ -1216,13 +1269,13 @@ export default function App() {
     const options = getProductOptions(product);
     if (options && !variant) {
       setSelectedProduct(product);
-      showToast(`Choose a ${options.label.toLowerCase()} before adding to cart`);
+      showToast(t('Choose a {0} before adding to cart', { '0': t(options.label).toLowerCase() }));
       return;
     }
     if (!fitsCartCountry(product)) return;
     addLine(product, quantity, variant);
     showToast(
-      `Added "${product.title.slice(0, 24)}..."${variant ? ` (${variant})` : ''} to cart`,
+      t('Added "{0}..."{1} to cart', { '0': product.title.slice(0, 24), '1': variant ? ` (${variant})` : '' }),
     );
   };
 
@@ -1235,7 +1288,7 @@ export default function App() {
     const options = getProductOptions(product);
     if (options && !variant) {
       setSelectedProduct(product);
-      showToast(`Choose a ${options.label.toLowerCase()} before ordering`);
+      showToast(t('Choose a {0} before ordering', { '0': t(options.label).toLowerCase() }));
       return;
     }
     if (!fitsCartCountry(product)) return;
@@ -1255,10 +1308,10 @@ export default function App() {
     if (e) e.stopPropagation();
     if (isWishlisted(product)) {
       setWishlist((prev) => prev.filter((p) => p.id !== product.id));
-      showToast('Removed from wishlist');
+      showToast(t('Removed from wishlist'));
     } else {
       setWishlist((prev) => [...prev, product]);
-      showToast('Saved to wishlist');
+      showToast(t('Saved to wishlist'));
     }
   };
 
@@ -1289,7 +1342,7 @@ export default function App() {
       }),
     };
     setProducts((prev) => [normalized, ...prev]);
-    showToast(`"${newProd.title.slice(0, 24)}..." is now listed live!`);
+    showToast(t('"{0}..." is now listed live!', { '0': newProd.title.slice(0, 24) }));
   };
 
   const handleAddNewStore = (newStore: VendorStore) => {
@@ -1300,13 +1353,13 @@ export default function App() {
     } catch (e) {
       console.error(e);
     }
-    showToast(`Store "${newStore.name}" approved! Access it anytime via "My Shop".`);
+    showToast(t('Store "{name}" approved! Access it anytime via "My Shop".', { name: newStore.name }));
     setActiveView('stores');
   };
 
   const handleAddNewService = (newSrv: BlueCollarService) => {
     setServices((prev) => [newSrv, ...prev]);
-    showToast(`Artisan "${newSrv.providerName}" registered!`);
+    showToast(t('Artisan "{providerName}" registered!', { providerName: newSrv.providerName }));
     setActiveView('services');
   };
 
@@ -1369,7 +1422,7 @@ export default function App() {
     <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#091118] text-[#1A242D] dark:text-[#F1F5F9] flex flex-col font-sans antialiased relative transition-colors duration-200 w-full max-w-full overflow-x-hidden pb-16 md:pb-0">
       {/* First focusable element on the page: jumps keyboard visitors past the
           header and its controls and into the content. */}
-      <a href="#main-content" className="skip-link">Skip to main content</a>
+      <a href="#main-content" className="skip-link">{t('Skip to main content')}</a>
 
       {/* 1. Header with ABU Logo and 3-Track Mode navigation */}
       <Header
@@ -1418,7 +1471,7 @@ export default function App() {
       <AuthHealthBanner isAdmin={isAdmin || user?.publicMetadata?.role === 'admin'} />
 
       {/* Primary Semantic H1 for SEO Ranking (#1 for ABU, abu, Marketplace) */}
-      <h1 className="sr-only">ABU Marketplace: buy, sell and hire in Sierra Leone</h1>
+      <h1 className="sr-only">{t('ABU Marketplace: buy, sell and hire in Sierra Leone')}</h1>
 
       {/* Everything below the header is the page's main landmark. */}
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20 focus:outline-none">
@@ -1434,9 +1487,9 @@ export default function App() {
           >
             <ShoppingBag className="h-5 w-5 shrink-0" aria-hidden="true" />
             <span className="min-w-0 flex-1 text-sm font-bold">
-              {newSalesCount === 1 ? 'You have a new order to pack' : `You have ${newSalesCount} new orders to pack`}
+              {newSalesCount === 1 ? t('You have a new order to pack') : t('You have {newSalesCount} new orders to pack', { newSalesCount })}
             </span>
-            <span className="shrink-0 text-xs font-bold underline">Open inbox</span>
+            <span className="shrink-0 text-xs font-bold underline">{t('Open inbox')}</span>
           </button>
         </div>
       )}
@@ -1446,20 +1499,20 @@ export default function App() {
           <div className="flex min-h-12 w-full items-center gap-2.5 rounded-lg border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50">
             <PackagePlus className="h-5 w-5 shrink-0" aria-hidden="true" />
             <p className="min-w-0 flex-1 text-sm">
-              <span className="font-bold">{userStore.name} has nothing for sale yet.</span>{' '}
-              Buyers cannot order until you add a product.
+              <span className="font-bold">{userStore.name}{' '}{t('has nothing for sale yet.')}</span>{' '}
+              {t('Buyers cannot order until you add a product.')}
             </p>
             <button
               type="button"
               onClick={openAddProduct}
               className="shrink-0 rounded bg-[#0B3B60] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#002541] dark:bg-[#00875A] cursor-pointer"
             >
-              Add a product
+              {t('Add a product')}
             </button>
             <button
               type="button"
               onClick={() => setEmptyStoreBannerHidden(true)}
-              aria-label="Hide this reminder"
+              aria-label={t('Hide this reminder')}
               className="shrink-0 rounded p-1 text-amber-900 hover:bg-amber-100 dark:text-amber-100 dark:hover:bg-amber-900/40 cursor-pointer"
             >
               <X className="h-4 w-4" aria-hidden="true" />
@@ -1513,7 +1566,7 @@ export default function App() {
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
               <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#00875A]/35 bg-[#F0FBF6] px-3 py-2 shadow-2xs dark:border-[#00875A]/50 dark:bg-[#0E2A22]">
                 <p className="mr-auto min-w-0 text-[11px] font-semibold text-[#00704A] dark:text-[#8df7c1]">
-                  Selling on ABU: open a verified store, list products or offer artisan services.
+                  {t('Selling on ABU: open a verified store, list products or offer artisan services.')}
                 </p>
                 <button
                   type="button"
@@ -1521,7 +1574,7 @@ export default function App() {
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#00875A] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] cursor-pointer"
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  Start selling
+                  {t('Start selling')}
                 </button>
               </div>
             </div>
@@ -1535,7 +1588,7 @@ export default function App() {
                   className="ml-auto inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full bg-[#00875A] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] cursor-pointer"
                 >
                   <Building2 className="h-3.5 w-3.5" aria-hidden="true" />
-                  {isShopApproved ? 'My Store' : 'Create Store'}
+                  {isShopApproved ? t('My Store') : t('Create Store')}
                 </button>
                 <button
                   type="button"
@@ -1543,7 +1596,7 @@ export default function App() {
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#00875A]/45 px-3 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#00875A]/10 dark:text-[#8df7c1] cursor-pointer"
                 >
                   <ShoppingBag className="h-3.5 w-3.5" aria-hidden="true" />
-                  List Product
+                  {t('List Product')}
                 </button>
                 <button
                   type="button"
@@ -1551,11 +1604,11 @@ export default function App() {
                   className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full border border-[#00875A]/45 px-3 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#00875A]/10 dark:text-[#8df7c1] cursor-pointer"
                 >
                   <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
-                  Offer Service
+                  {t('Offer Service')}
                 </button>
                 {userStore && userStoreNote && (
                   <p className="w-full min-w-0 rounded border border-emerald-200 bg-emerald-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200">
-                    <span className="font-bold">Note from the review team:</span>{' '}
+                    <span className="font-bold">{t('Note from the review team:')}</span>{' '}
                     <span className="break-words">{userStoreNote}</span>
                   </p>
                 )}
@@ -1599,7 +1652,7 @@ export default function App() {
                         {selectedStoreFilter.name}
                       </span>
                       {selectedStoreFilter.isVerified && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] shrink-0" aria-label="Verified store" />
+                        <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] shrink-0" aria-label={t('Verified store')} />
                       )}
                     </div>
                     <p className="text-[11px] text-[#5A6872] dark:text-slate-400 truncate">
@@ -1613,23 +1666,24 @@ export default function App() {
                             {selectedStoreFilter.rating.toFixed(2)}
                           </span>
                           <span>
-                            from {selectedStoreFilter.reviewsCount} buyer rating
-                            {selectedStoreFilter.reviewsCount === 1 ? '' : 's'}
+                            {selectedStoreFilter.reviewsCount === 1
+                              ? t('from {count} buyer rating', { count: selectedStoreFilter.reviewsCount })
+                              : t('from {count} buyer ratings', { count: selectedStoreFilter.reviewsCount })}
                           </span>
                         </>
                       ) : (
-                        <span>No buyer ratings yet</span>
+                        <span>{t('No buyer ratings yet')}</span>
                       )}
                     </p>
                     <p className="text-[10px] text-[#5A6872] dark:text-slate-400">
-                      Showing {filteredProducts.length} of {storefrontItems.length} items in this storefront
+                      {t('Showing {shown} of {total} items in this storefront', { shown: filteredProducts.length, total: storefrontItems.length })}
                     </p>
                   </div>
                   <button
                     type="button"
                     onClick={handleCopyStoreLink}
-                    title="Copy a shareable link to this storefront and its filters"
-                    aria-label="Copy storefront link"
+                    title={t('Copy a shareable link to this storefront and its filters')}
+                    aria-label={t('Copy storefront link')}
                     className="bg-[#F4F6F8] dark:bg-[#1E2E3D] hover:bg-slate-200 dark:hover:bg-[#2A3E50] text-[#0B3B60] dark:text-[#38BDF8] h-7 w-7 rounded flex items-center justify-center cursor-pointer transition-colors shrink-0"
                   >
                     <Link2 className="w-3.5 h-3.5" />
@@ -1639,8 +1693,8 @@ export default function App() {
                     className="bg-[#F4F6F8] dark:bg-[#1E2E3D] hover:bg-slate-200 dark:hover:bg-[#2A3E50] text-[#1A242D] dark:text-slate-200 px-2.5 py-1 rounded font-semibold text-[11px] flex items-center gap-1 cursor-pointer transition-colors shrink-0"
                   >
                     <X className="w-3.5 h-3.5" />
-                    <span className="hidden sm:inline">Show All Products</span>
-                    <span className="sm:hidden">All</span>
+                    <span className="hidden sm:inline">{t('Show All Products')}</span>
+                    <span className="sm:hidden">{t('All')}</span>
                   </button>
                 </div>
 
@@ -1651,8 +1705,8 @@ export default function App() {
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
-                      placeholder={`Search in ${selectedStoreFilter.name}...`}
-                      aria-label={`Search in ${selectedStoreFilter.name}`}
+                      placeholder={t('Search in {name}...', { name: selectedStoreFilter.name })}
+                      aria-label={t('Search in {name}', { name: selectedStoreFilter.name })}
                       className="w-full h-8 pl-8 pr-7 bg-[#F4F6F8] dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] text-xs rounded border border-transparent focus:border-[#0B3B60] dark:focus:border-[#38BDF8] focus:bg-white dark:focus:bg-[#111D27] focus:outline-none"
                     />
                     {searchQuery && (
@@ -1660,7 +1714,7 @@ export default function App() {
                         type="button"
                         onClick={() => setSearchQuery('')}
                         className="absolute right-1.5 text-gray-400 hover:text-gray-700 dark:hover:text-slate-200 p-0.5 cursor-pointer"
-                        aria-label="Clear store search"
+                        aria-label={t('Clear store search')}
                       >
                         <X className="w-3 h-3" />
                       </button>
@@ -1670,15 +1724,15 @@ export default function App() {
                   <select
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value as Category)}
-                    aria-label="Filter by category"
+                    aria-label={t('Filter by category')}
                     className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
                   >
-                    <option value="All">All categories ({storefrontItems.length})</option>
+                    <option value="All">{t('All categories (')}{storefrontItems.length})</option>
                     {storefrontCategories.map((cat) => {
                       const count = storefrontItems.filter((p) => p.category === cat).length;
                       return (
                         <option key={cat} value={cat}>
-                          {cat} ({count})
+                          {t(cat)} ({count})
                         </option>
                       );
                     })}
@@ -1687,14 +1741,14 @@ export default function App() {
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-                    aria-label="Sort store items"
+                    aria-label={t('Sort store items')}
                     className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
                   >
-                    <option value="featured">Sort: Featured</option>
-                    <option value="price-asc">Price: Low to High</option>
-                    <option value="price-desc">Price: High to Low</option>
-                    <option value="rating">Top Rated</option>
-                    <option value="sold">Best Selling</option>
+                    <option value="featured">{t('Sort: Featured')}</option>
+                    <option value="price-asc">{t('Price: Low to High')}</option>
+                    <option value="price-desc">{t('Price: High to Low')}</option>
+                    <option value="rating">{t('Top Rated')}</option>
+                    <option value="sold">{t('Best Selling')}</option>
                   </select>
 
                   <div className="flex items-center gap-3">
@@ -1705,7 +1759,7 @@ export default function App() {
                         onChange={(e) => setInStockOnly(e.target.checked)}
                         className="h-3.5 w-3.5 accent-[#00875A] cursor-pointer"
                       />
-                      In stock only
+                      {t('In stock only')}
                     </label>
                     {(searchQuery || selectedCategory !== 'All' || inStockOnly || sortBy !== 'featured') && (
                       <button
@@ -1718,7 +1772,7 @@ export default function App() {
                         }}
                         className="text-[11px] font-semibold text-[#0B3B60] dark:text-[#38BDF8] hover:underline cursor-pointer"
                       >
-                        Clear filters
+                        {t('Clear filters')}
                       </button>
                     )}
                   </div>
@@ -1748,8 +1802,8 @@ export default function App() {
                   <div className="mx-auto w-full max-w-[1440px] px-3 pb-8 sm:px-6">
                     <StoreSpotlight
                       stores={homeStores}
-                      title="Verified Stores & Showrooms"
-                      subtitle="Newly approved merchants appear first"
+                      title={t('Verified Stores & Showrooms')}
+                      subtitle={t('Newly approved merchants appear first')}
                       onSelectStore={handleSelectStore}
                       onViewAll={() => setActiveView('stores')}
                     />
@@ -1762,13 +1816,13 @@ export default function App() {
               <section className="w-full">
                 <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                   <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight min-w-0 truncate">
-                    Latest on ABU
+                    {t('Latest on ABU')}
                   </h2>
                   <button
                     onClick={() => setSortBy('featured')}
                     className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                   >
-                    View All
+                    {t('View All')}
                   </button>
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1790,8 +1844,8 @@ export default function App() {
                   with nothing to buy yet stays in the store directory, not on the home page. */}
               <StoreSpotlight
                 stores={homeStores.filter((store) => (store.productCount ?? 0) > 0)}
-                title="Verified Stores & Showrooms"
-                subtitle="Newly approved merchants appear first"
+                title={t('Verified Stores & Showrooms')}
+                subtitle={t('Newly approved merchants appear first')}
                 onSelectStore={handleSelectStore}
                 onViewAll={() => setActiveView('stores')}
               />
@@ -1803,14 +1857,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Sparkles className="w-4 h-4 text-[#D84315] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Fashion & Footwear Spotlight
+                        {t('Fashion & Footwear Spotlight')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Fashion & Footwear')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({fashionProducts.length})
+                      {t('View All (')}{fashionProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1835,14 +1889,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Sun className="w-4 h-4 text-[#FF6600] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Solar & Power Backup Systems
+                        {t('Solar & Power Backup Systems')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Solar & Power')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({solarProducts.length})
+                      {t('View All (')}{solarProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1867,14 +1921,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Smartphone className="w-4 h-4 text-[#00875A] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Phones & Mobile Tech
+                        {t('Phones & Mobile Tech')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Phones & Tablets')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({phoneProducts.length})
+                      {t('View All (')}{phoneProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1899,14 +1953,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Headphones className="w-4 h-4 text-[#7A1CAC] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Electronics & Audio Gear
+                        {t('Electronics & Audio Gear')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Electronics & Audio')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({techProducts.length})
+                      {t('View All (')}{techProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1931,14 +1985,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <UtensilsCrossed className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Home & Kitchen Living
+                        {t('Home & Kitchen Living')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Home & Living')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({homeProducts.length})
+                      {t('View All (')}{homeProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1963,14 +2017,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <ShoppingBag className="w-4 h-4 text-[#059669] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Groceries, Pantry Foods & Beverages
+                        {t('Groceries, Pantry Foods & Beverages')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Groceries & Non-Perishables')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({groceryProducts.length})
+                      {t('View All (')}{groceryProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -1995,14 +2049,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <UtensilsCrossed className="w-4 h-4 text-[#EA580C] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Kitchen Utensils, Cookware & Home Appliances
+                        {t('Kitchen Utensils, Cookware & Home Appliances')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Appliances & Utensils')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({applianceProducts.length})
+                      {t('View All (')}{applianceProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2027,14 +2081,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Armchair className="w-4 h-4 text-[#B45309] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Home & Office Furniture (Lumbar Chairs & Desks)
+                        {t('Home & Office Furniture (Lumbar Chairs & Desks)')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Home & Office Furniture')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({furnitureProducts.length})
+                      {t('View All (')}{furnitureProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2059,14 +2113,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Bike className="w-4 h-4 text-[#0D9488] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Vehicles, E-Bikes & Electric Scooters
+                        {t('Vehicles, E-Bikes & Electric Scooters')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Vehicles & E-Bikes')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({vehicleProducts.length})
+                      {t('View All (')}{vehicleProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2091,14 +2145,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Hammer className="w-4 h-4 text-[#E11D48] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Power Tools & Certified Safety Gear (Boots & Vests)
+                        {t('Power Tools & Certified Safety Gear (Boots & Vests)')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Power Tools & Safety Gear')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({toolsProducts.length})
+                      {t('View All (')}{toolsProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2123,14 +2177,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Trophy className="w-4 h-4 text-[#10B981] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Sports Gears & Official Leone Stars Match Jerseys
+                        {t('Sports Gears & Official Leone Stars Match Jerseys')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Sports Gears & Jerseys')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({sportsProducts.length})
+                      {t('View All (')}{sportsProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2155,14 +2209,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <BookOpen className="w-4 h-4 text-[#4F46E5] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Books, Sierra Leone Fine Art & Stationery Supplies
+                        {t('Books, Sierra Leone Fine Art & Stationery Supplies')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Books, Art & Stationery')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({booksArtProducts.length})
+                      {t('View All (')}{booksArtProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2187,14 +2241,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Sparkles className="w-4 h-4 text-[#EC4899] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Skincare, Arabian Oud Perfumes & Hygiene
+                        {t('Skincare, Arabian Oud Perfumes & Hygiene')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Beauty, Perfumes & Hygiene')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({beautyProducts.length})
+                      {t('View All (')}{beautyProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2219,14 +2273,14 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <Baby className="w-4 h-4 text-[#8B5CF6] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        Baby Essentials & Educational Kids Toys
+                        {t('Baby Essentials & Educational Kids Toys')}
                       </h2>
                     </div>
                     <button
                       onClick={() => setSelectedCategory('Baby & Kids Toys')}
                       className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer shrink-0 whitespace-nowrap"
                     >
-                      View All ({babyProducts.length})
+                      {t('View All (')}{babyProducts.length})
                     </button>
                   </div>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
@@ -2251,7 +2305,7 @@ export default function App() {
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                       <ShoppingBag className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                        More From The Marketplace
+                        {t('More From The Marketplace')}
                       </h2>
                     </div>
                     <span className="text-xs font-semibold text-[#5A6872] dark:text-slate-400 shrink-0 whitespace-nowrap">
@@ -2280,14 +2334,14 @@ export default function App() {
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
                     <Wrench className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8] shrink-0" />
                     <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
-                      Blue-Collar Artisans On Call
+                      {t('Blue-Collar Artisans On Call')}
                     </h2>
                   </div>
                   <button
                     onClick={() => setActiveView('services')}
                     className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold flex items-center gap-1 cursor-pointer shrink-0 whitespace-nowrap"
                   >
-                    <span>View All Artisans</span>
+                    <span>{t('View All Artisans')}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -2306,7 +2360,7 @@ export default function App() {
                           {srv.providerName}
                         </h4>
                         <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                          Consultation: <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{formatMoney(srv.calloutFeeSLE, listingCurrency(srv))}</strong> · {srv.locationHub}
+                          {t('Consultation:')}{' '}<strong className="text-[#0B3B60] dark:text-[#38BDF8]">{formatMoney(srv.calloutFeeSLE, listingCurrency(srv))}</strong> · {srv.locationHub}
                         </div>
                       </div>
 
@@ -2314,7 +2368,7 @@ export default function App() {
                         onClick={() => setSelectedServiceToBook(srv)}
                         className="px-2.5 py-1.5 bg-[#0B3B60] hover:bg-[#002541] dark:bg-[#00875A] dark:hover:bg-[#00704A] text-white rounded text-xs font-bold shrink-0 transition-colors cursor-pointer"
                       >
-                        Book
+                        {t('Book')}
                       </button>
                     </div>
                   ))}
@@ -2331,8 +2385,8 @@ export default function App() {
                 <div className="mb-4">
                   <StoreSpotlight
                     stores={matchingStores}
-                    title={`Stores matching “${searchQuery.trim()}”`}
-                    subtitle="Browse a merchant's storefront directly"
+                    title={t('Stores matching “{0}”', { '0': searchQuery.trim() })}
+                    subtitle={t('Browse a merchant’s storefront directly')}
                     onSelectStore={handleSelectStore}
                     onViewAll={() => setActiveView('stores')}
                   />
@@ -2342,20 +2396,20 @@ export default function App() {
               {/* Technicians matching the search: the header bar searches services too */}
               {!selectedStoreFilter && searchQuery.trim() && matchingServices.length > 0 && (
                 <section
-                  aria-label={`Services matching ${searchQuery.trim()}`}
+                  aria-label={t('Services matching {0}', { '0': searchQuery.trim() })}
                   className="mb-4 rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] bg-white dark:bg-[#0F1B26] p-3 sm:p-4 shadow-[var(--shadow-card)]"
                 >
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <h3 className="text-sm font-bold text-[#12202C] dark:text-[#F1F5F9] flex items-center gap-1.5">
                       <Wrench className="w-4 h-4 text-[#00875A]" aria-hidden="true" />
-                      Services matching “{searchQuery.trim()}”
+                      {t('Services matching “{query}”', { query: searchQuery.trim() })}
                     </h3>
                     <button
                       type="button"
                       onClick={openServicesForSearch}
                       className="text-xs font-semibold text-[#0B3B60] dark:text-[#38BDF8] hover:underline cursor-pointer shrink-0"
                     >
-                      See all {matchingServices.length}
+                      {t('See all {count}', { count: matchingServices.length })}
                     </button>
                   </div>
                   <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
@@ -2380,15 +2434,15 @@ export default function App() {
               {/* Filter feedback row */}
               <div className="flex items-center justify-between mb-3 text-xs text-[#5A6872] dark:text-slate-400">
                 <div>
-                  Showing <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{filteredProducts.length}</strong>{' '}
-                  item{filteredProducts.length === 1 ? '' : 's'}
-                  {selectedStoreFilter ? (
-                    <> at <span className="font-semibold text-[#1A242D] dark:text-slate-200">{selectedStoreFilter.name}</span></>
-                  ) : (
-                    <> in <span className="font-semibold text-[#1A242D] dark:text-slate-200">{selectedCategory}</span></>
-                  )}
+                  {selectedStoreFilter
+                    ? filteredProducts.length === 1
+                      ? t('Showing 1 item at {store}', { store: selectedStoreFilter.name })
+                      : t('Showing {count} items at {store}', { count: filteredProducts.length, store: selectedStoreFilter.name })
+                    : filteredProducts.length === 1
+                      ? t('Showing 1 item in {category}', { category: t(selectedCategory) })
+                      : t('Showing {count} items in {category}', { count: filteredProducts.length, category: t(selectedCategory) })}
                   {searchQuery.trim() && matchingStores.length > 0 && (
-                    <> · <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{matchingStores.length}</strong> store{matchingStores.length === 1 ? '' : 's'}</>
+                    <> · {matchingStores.length === 1 ? t('1 store') : t('{count} stores', { count: matchingStores.length })}</>
                   )}
                 </div>
                 {selectedCategory !== 'All' && (
@@ -2396,7 +2450,7 @@ export default function App() {
                     onClick={() => setSelectedCategory('All')}
                     className="text-[#0B3B60] dark:text-[#38BDF8] hover:underline font-semibold cursor-pointer"
                   >
-                    Clear Filter
+                    {t('Clear Filter')}
                   </button>
                 )}
               </div>
@@ -2417,16 +2471,16 @@ export default function App() {
                 <div className="bg-white dark:bg-[#0F1B26] rounded-2xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-12 text-center my-4 shadow-[var(--shadow-card)]">
                   <PackageSearch className="w-12 h-12 text-gray-300 dark:text-slate-600 mx-auto mb-2" />
                   <h3 className="font-bold text-sm text-[#12202C] dark:text-[#F1F5F9] mb-1">
-                    {matchingStores.length > 0 || matchingServices.length > 0 ? 'No products match this search' : 'No items found matching criteria'}
+                    {matchingStores.length > 0 || matchingServices.length > 0 ? t('No products match this search') : t('No items found matching criteria')}
                   </h3>
                   {matchingStores.length > 0 && (
                     <p className="text-xs text-[#5B6B78] dark:text-slate-400">
-                      The matching stores above are live — visit one to see what they offer.
+                      {t('The matching stores above are live — visit one to see what they offer.')}
                     </p>
                   )}
                   {searchSuggestion && (
                     <p className="text-xs text-[#5B6B78] dark:text-slate-400 mt-1">
-                      Did you mean{' '}
+                      {t('Did you mean')}{' '}
                       <button
                         type="button"
                         onClick={() => setSearchQuery(searchSuggestion)}
@@ -2444,7 +2498,7 @@ export default function App() {
                     }}
                     className="px-3.5 py-1.5 bg-[#0B3B60] dark:bg-[#00875A] text-white rounded-full text-xs font-bold hover:bg-[#002541] dark:hover:bg-[#00704A] mt-2 cursor-pointer"
                   >
-                    Reset Filter
+                    {t('Reset Filter')}
                   </button>
                 </div>
               ) : (
@@ -2478,7 +2532,7 @@ export default function App() {
         >
           <div>
             <div className="text-[10px] text-[#7fa6d0] font-semibold uppercase tracking-wide">
-              {totalCartCount} item{totalCartCount > 1 ? 's' : ''} in cart
+              {totalCartCount === 1 ? t('1 item in cart') : t('{count} items in cart', { count: totalCartCount })}
             </div>
             <div className="text-xs sm:text-sm font-extrabold tabular-nums text-white">
               {formatMoney(totalCartAmount, cartItems.length ? listingCurrency(cartItems[0].product) : market.currency)}
@@ -2490,13 +2544,13 @@ export default function App() {
               onClick={() => setIsCartOpen(true)}
               className="px-2.5 sm:px-3 py-1.5 bg-[#082d49] border border-[#144b77] hover:bg-[#0b3b60] rounded text-xs font-bold transition-colors cursor-pointer"
             >
-              View Cart
+              {t('View Cart')}
             </button>
             <button
               onClick={() => setIsCheckoutOpen(true)}
               className="px-3.5 sm:px-4 py-1.5 bg-[#00875A] hover:bg-[#00704a] text-white rounded text-xs font-extrabold shadow-sm transition-colors cursor-pointer"
             >
-              Checkout
+              {t('Checkout')}
             </button>
           </div>
         </div>
@@ -2733,10 +2787,11 @@ export default function App() {
           onSelectLocation={(loc) => {
             setCurrentLocation(loc);
             saveLocationId(loc.id);
+            followCountryLanguage(loc.country ?? 'SL');
             showToast(
               loc.country
-                ? `Shopping in ${countryName(loc.country)}: sellers there deliver and you pay on delivery`
-                : `Delivery destination set to ${loc.name}`,
+                ? t('Shopping in {0}: sellers there deliver and you pay on delivery', { '0': countryLabel(loc.country) })
+                : t('Delivery destination set to {name}', { name: loc.name }),
             );
           }}
           onClose={() => setIsLocationPickerOpen(false)}

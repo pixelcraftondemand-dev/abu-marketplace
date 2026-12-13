@@ -1,6 +1,7 @@
 import React from 'react';
 import { ShoppingBag, Wrench, Store, Check, type LucideIcon } from 'lucide-react';
 import type { VisitorIntent } from '../types';
+import { i18nKey, t } from '../lib/i18n';
 
 interface IntentOption {
   id: VisitorIntent;
@@ -13,23 +14,23 @@ interface IntentOption {
 export const INTENT_OPTIONS: IntentOption[] = [
   {
     id: 'buyer',
-    label: 'Buying',
-    title: 'Shop products',
-    description: 'Browse verified sellers, compare prices, save favourites and track deliveries.',
+    label: i18nKey('Buying'),
+    title: i18nKey('Shop products'),
+    description: i18nKey('Browse verified sellers, compare prices, save favourites and track deliveries.'),
     icon: ShoppingBag,
   },
   {
     id: 'service',
-    label: 'Services',
-    title: 'Hire services',
-    description: 'Find certified artisans and technicians, compare rates and book a visit.',
+    label: i18nKey('Services'),
+    title: i18nKey('Hire services'),
+    description: i18nKey('Find certified artisans and technicians, compare rates and book a visit.'),
     icon: Wrench,
   },
   {
     id: 'seller',
-    label: 'Selling',
-    title: 'Sell on ABU',
-    description: 'Open a store, list products or offer a service to shoppers across Sierra Leone.',
+    label: i18nKey('Selling'),
+    title: i18nKey('Sell on ABU'),
+    description: i18nKey('Open a store, list products or offer a service to shoppers across Sierra Leone.'),
     icon: Store,
   },
 ];
@@ -42,11 +43,11 @@ export const IntentSwitcher: React.FC<{
   <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-2">
     <div
       role="group"
-      aria-label="Marketplace experience"
+      aria-label={t('Marketplace experience')}
       className="flex items-center gap-1 rounded-2xl border border-[#E3E9EF] bg-white p-1.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]"
     >
       <span className="hidden pl-1.5 pr-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#5B6B78] dark:text-slate-400 sm:inline">
-        Experience
+        {t('Experience')}
       </span>
       <span className="mx-0.5 hidden h-4 w-px bg-[#E3E9EF] dark:bg-[#1C2C3A] sm:block" aria-hidden="true" />
       {INTENT_OPTIONS.map((option) => {
@@ -65,12 +66,12 @@ export const IntentSwitcher: React.FC<{
             }`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-            {option.label}
+            {t(option.label)}
           </button>
         );
       })}
       <span className="ml-auto hidden pr-2 text-[10px] font-medium text-[#8A98A5] dark:text-slate-400 md:inline">
-        Switch anytime
+        {t('Switch anytime')}
       </span>
     </div>
   </div>
@@ -112,16 +113,16 @@ export const IntentChooser: React.FC<{
       <div className="w-full max-w-2xl rounded-xl border border-[#E7ECF0] bg-white p-4 shadow-2xl dark:border-[#1E2E3D] dark:bg-[#111D27] sm:p-6">
         <div className="mb-4 text-center">
           <span className="text-[10px] font-extrabold uppercase tracking-wider text-[#00875A] dark:text-[#8df7c1]">
-            Welcome to ABU Marketplace
+            {t('Welcome to ABU Marketplace')}
           </span>
           <h2
             id="intent-chooser-title"
             className="mt-1 text-lg font-extrabold tracking-tight text-[#1A242D] dark:text-white sm:text-xl"
           >
-            How do you want to use ABU?
+            {t('How do you want to use ABU?')}
           </h2>
           <p className="mt-1 text-xs text-[#5A6872] dark:text-slate-400">
-            Pick an experience to tailor the marketplace. You can switch at any time.
+            {t('Pick an experience to tailor the marketplace. You can switch at any time.')}
           </p>
         </div>
 
@@ -144,10 +145,10 @@ export const IntentChooser: React.FC<{
                   <Icon className="h-4 w-4" aria-hidden="true" />
                 </span>
                 <span className="text-sm font-extrabold text-[#1A242D] dark:text-white">
-                  {option.title}
+                  {t(option.title)}
                 </span>
                 <span className="text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
-                  {option.description}
+                  {t(option.description)}
                 </span>
                 {isCurrent && (
                   <Check
@@ -166,11 +167,11 @@ export const IntentChooser: React.FC<{
             onClick={onSkip}
             className="mx-auto mt-3 block rounded-full px-4 py-2 text-xs font-bold text-[#0B3B60] underline-offset-4 transition-colors hover:underline dark:text-[#8df7c1] cursor-pointer"
           >
-            Just browsing? Take me to the shop
+            {t('Just browsing? Take me to the shop')}
           </button>
         )}
         <p className="mt-1 text-center text-[10px] text-[#8A98A5] dark:text-slate-500">
-          Selling tools appear only in the Selling experience.
+          {t('Selling tools appear only in the Selling experience.')}
         </p>
       </div>
     </div>

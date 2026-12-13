@@ -1,4 +1,5 @@
 import type { CartItem, Product } from '../types';
+import { i18nKey } from './i18n';
 
 export interface ProductOptionGroup {
   /** Shown above the choices, e.g. "Size". */
@@ -37,7 +38,7 @@ export function getProductOptions(product: Product): ProductOptionGroup | null {
     if (!SIZE_KEYS.test(key.trim()) || typeof raw !== 'string') continue;
     const values = parseSizeValues(raw);
     if (values.length < 2) continue;
-    return { label: 'Size', values };
+    return { label: i18nKey('Size'), values };
   }
   return null;
 }

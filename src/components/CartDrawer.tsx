@@ -3,7 +3,8 @@ import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, MapPin } from 'lucide-
 import { CartItem, LocationNode } from '../types';
 import { cartItemKey } from '../lib/productOptions';
 import { destinationForBasket, useMarket } from '../lib/market';
-import { countryName, destinationCountry, formatMoney, listingCurrency } from '../lib/westAfrica';
+import { destinationCountry, formatMoney, listingCurrency } from '../lib/westAfrica';
+import { countryLabel, t } from '../lib/i18n';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -50,12 +51,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         <div className="p-4 bg-[#0B3B60] dark:bg-[#002541] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-[#8df7c1]" />
-            <h2 className="font-bold text-base">Your Cart ({items.length} items)</h2>
+            <h2 className="font-bold text-base">{t('Your Cart (')}{items.length}{' '}{t('items)')}</h2>
           </div>
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
-            aria-label="Close cart drawer"
+            aria-label={t('Close cart drawer')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -67,16 +68,16 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <div className="text-center py-16 px-4">
               <ShoppingBag className="w-12 h-12 text-[#73777f] dark:text-slate-600 mx-auto mb-3 opacity-40" />
               <p className="font-bold text-[#1A242D] dark:text-[#F1F5F9] text-base mb-1">
-                Your cart is empty
+                {t('Your cart is empty')}
               </p>
               <p className="text-xs text-[#5A6872] dark:text-slate-400 mb-6">
-                Explore solar power, tech flagships, home goods and verified deals in Sierra Leone.
+                {t('Explore solar power, tech flagships, home goods and verified deals in Sierra Leone.')}
               </p>
               <button
                 onClick={onClose}
                 className="bg-[#0B3B60] hover:bg-[#002541] dark:bg-[#00875A] dark:hover:bg-[#00704A] text-white px-5 py-2 rounded text-xs font-bold transition-colors cursor-pointer"
               >
-                Start Shopping
+                {t('Start Shopping')}
               </button>
             </div>
           ) : (
@@ -98,7 +99,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span className="text-[10px] font-bold text-[#5A6872]">No photo</span>
+                    <span className="text-[10px] font-bold text-[#5A6872]">{t('No photo')}</span>
                   )}
                 </div>
 
@@ -108,7 +109,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {product.title}
                   </h4>
                   <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                    {variant ? `Size: ${variant} · ` : ''}{product.sellerLocation}
+                    {variant ? t('Size: {variant} · ', { variant }) : ''}{product.sellerLocation}
                   </div>
                   <div className="text-xs font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums mt-0.5">
                     {money(product.priceSLE)}
@@ -120,7 +121,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <button
                     onClick={() => onRemoveItem(cartItemKey({ product, variant }))}
                     className="text-red-500 hover:text-red-700 p-1 text-xs cursor-pointer"
-                    title="Remove item"
+                    title={t('Remove item')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -156,33 +157,33 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-[#00875A] dark:text-[#8df7c1]" />
                 <span className="truncate max-w-[180px]">
-                  {sellerDelivers ? 'Delivered by the seller in ' : 'Delivery to: '}
+                  {sellerDelivers ? t('Delivered by the seller in ') : t('Delivery to: ')}
                   <strong className="text-[#1A242D] dark:text-slate-200">
-                    {sellerDelivers ? countryName(destinationIn) : destination.name}
+                    {sellerDelivers ? countryLabel(destinationIn) : destination.name}
                   </strong>
                 </span>
               </div>
               <span className="font-semibold text-[#1A242D] dark:text-slate-200">
-                {sellerDelivers ? 'Agreed with seller' : money(destination.deliveryFeeSLE)}
+                {sellerDelivers ? t('Agreed with seller') : money(destination.deliveryFeeSLE)}
               </span>
             </div>
 
             {/* Calculations */}
             <div className="space-y-1 text-xs">
               <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
-                <span>Items Subtotal:</span>
+                <span>{t('Items Subtotal:')}</span>
                 <span className="font-semibold text-[#1A242D] dark:text-slate-200 tabular-nums">
                   {money(subtotal)}
                 </span>
               </div>
               <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
-                <span>Logistics & Handling:</span>
+                <span>{t('Logistics & Handling:')}</span>
                 <span className="font-semibold text-[#1A242D] dark:text-slate-200 tabular-nums">
-                  {sellerDelivers ? 'Agreed with seller' : money(destination.deliveryFeeSLE)}
+                  {sellerDelivers ? t('Agreed with seller') : money(destination.deliveryFeeSLE)}
                 </span>
               </div>
               <div className="flex justify-between text-sm font-extrabold text-[#0B3B60] dark:text-[#38BDF8] pt-1 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
-                <span>Total Amount:</span>
+                <span>{t('Total Amount:')}</span>
                 <span className="text-base tabular-nums">
                   {money(totalWithDelivery)}
                 </span>
@@ -197,13 +198,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               }}
               className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] dark:bg-[#00875A] dark:hover:bg-[#00704A] text-white rounded font-bold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
             >
-              <span>Proceed to Checkout</span>
+              <span>{t('Proceed to Checkout')}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
 
             <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#5A6872] dark:text-slate-400">
               <ShieldCheck className="w-3.5 h-3.5 text-[#00875A] dark:text-[#8df7c1]" />
-              <span>Cash on Delivery · Inspect before paying</span>
+              <span>{t('Cash on Delivery · Inspect before paying')}</span>
             </div>
           </div>
         )}

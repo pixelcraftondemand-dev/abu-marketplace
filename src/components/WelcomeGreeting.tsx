@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Moon, Sun, Sunset, X } from 'lucide-react';
 import { buildGreeting } from '../lib/greeting';
+import { t } from '../lib/i18n';
+import { useMarket } from '../lib/market';
 
 const SEEN_KEY = 'abu_greeting_seen';
 const DISMISS_KEY = 'abu_greeting_dismissed';
@@ -57,9 +59,12 @@ export const WelcomeGreeting: React.FC<{ name?: string | null }> = ({ name }) =>
     writeStorage(SEEN_KEY, String(daySeed));
   }, [daySeed]);
 
+  // Rebuilt when the language changes and again once its dictionary has loaded.
+  const { language, textVersion } = useMarket();
   const greeting = useMemo(
     () => buildGreeting({ hour: now.getHours(), name, returning, seed: daySeed }),
-    [now, name, returning, daySeed],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [now, name, returning, daySeed, language, textVersion],
   );
 
   // Dismissal lasts for the day it was made; a new day brings a new hello.
@@ -97,8 +102,8 @@ export const WelcomeGreeting: React.FC<{ name?: string | null }> = ({ name }) =>
         <button
           type="button"
           onClick={dismiss}
-          aria-label="Dismiss greeting"
-          title="Dismiss for today"
+          aria-label={t('Dismiss greeting')}
+          title={t('Dismiss for today')}
           className="ml-auto shrink-0 rounded p-0.5 text-[#8A6A2E] transition-colors hover:text-[#4A3200] dark:text-[#B99B6A] dark:hover:text-[#FFE0AE]"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />

@@ -23,6 +23,7 @@ import { PROPERTY_LISTINGS, PRICE_UNIT_LABELS } from '../data/propertyListings';
 import { ListingMedia } from './ListingArtwork';
 import { fieldsMatchQuery } from '../lib/search';
 import { getListingImages, resolveListingImageUrl } from '../data/listingImages';
+import { i18nKey, t } from '../lib/i18n';
 
 interface PropertyVehiclesViewProps {
   listings?: PropertyListing[];
@@ -34,11 +35,11 @@ type KindFilter = 'all' | ListingKind;
 type SortBy = 'featured' | 'price-asc' | 'price-desc' | 'rating';
 
 const KIND_TABS: { id: KindFilter; label: string; Icon: typeof Home }[] = [
-  { id: 'all', label: 'Everything', Icon: SlidersHorizontal },
-  { id: 'airbnb', label: 'Airbnb stays', Icon: BedDouble },
-  { id: 'estate', label: 'Estates & homes', Icon: Home },
-  { id: 'land', label: 'Land & plots', Icon: LandPlot },
-  { id: 'vehicle', label: 'Vehicles', Icon: Car },
+  { id: 'all', label: i18nKey('Everything'), Icon: SlidersHorizontal },
+  { id: 'airbnb', label: i18nKey('Airbnb stays'), Icon: BedDouble },
+  { id: 'estate', label: i18nKey('Estates & homes'), Icon: Home },
+  { id: 'land', label: i18nKey('Land & plots'), Icon: LandPlot },
+  { id: 'vehicle', label: i18nKey('Vehicles'), Icon: Car },
 ];
 
 const formatPrice = (value: number) => `SLE ${new Intl.NumberFormat('en-US').format(value)}`;
@@ -82,7 +83,7 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
             {listing.title}
           </h3>
           {listing.isVerified && (
-            <span title="Owner identity verified" className="shrink-0">
+            <span title={t('Owner identity verified')} className="shrink-0">
               <CheckCircle2 className="w-4 h-4 text-[#00875A]" />
             </span>
           )}
@@ -115,7 +116,7 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
         <div className="flex items-center gap-1 text-[11px] mt-0.5">
           <FileCheck2 className={`w-3.5 h-3.5 shrink-0 ${allDocsVerified(listing) ? 'text-[#00875A]' : 'text-[#8a5a00]'}`} />
           <span className={allDocsVerified(listing) ? 'text-[#00875A] font-semibold' : 'text-[#8a5a00] font-semibold'}>
-            {docCount}/{listing.documents.length} documents verified
+            {docCount}/{listing.documents.length}{' '}{t('documents verified')}
           </span>
         </div>
 
@@ -126,7 +127,7 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
             </div>
             <div className="text-[10px] text-[#5A6872] dark:text-slate-400">
               {PRICE_UNIT_LABELS[listing.priceUnit]}
-              {listing.negotiable ? ' · negotiable' : ''}
+              {listing.negotiable ? t(' · negotiable') : ''}
             </div>
           </div>
           <div className="flex items-center gap-1 text-[11px] text-[#1A242D] dark:text-slate-200 font-semibold">
@@ -153,7 +154,7 @@ const ListingPhotoCredit: React.FC<{ image: ListingImage; onOpenCredits?: () => 
 
   return (
     <div className="px-4 py-1.5 bg-[#F4F6F8] dark:bg-[#0E1821] border-b border-[#DCE1E5] dark:border-[#1E2E3D] flex flex-wrap items-center gap-1 text-[10px] text-[#5A6872] dark:text-slate-400">
-      <span>Representative photo.</span>
+      <span>{t('Representative photo.')}</span>
       {cover.sourceUrl ? (
         <a
           href={cover.sourceUrl}
@@ -167,14 +168,14 @@ const ListingPhotoCredit: React.FC<{ image: ListingImage; onOpenCredits?: () => 
         <span>{cover.credit}</span>
       )}
       {cover.license && <span>· {cover.license}</span>}
-      <span>· Wikimedia Commons</span>
+      <span>{t('· Wikimedia Commons')}</span>
       {onOpenCredits && (
         <button
           type="button"
           onClick={onOpenCredits}
           className="ml-auto font-bold text-[#0B3B60] dark:text-[#8df7c1] hover:underline cursor-pointer shrink-0"
         >
-          All credits
+          {t('All credits')}
         </button>
       )}
     </div>
@@ -222,7 +223,7 @@ const ListingDetailModal: React.FC<{
           )}
           <button
             onClick={onClose}
-            aria-label="Close listing"
+            aria-label={t('Close listing')}
             className="absolute top-2 right-2 bg-black/40 hover:bg-black/60 text-white rounded-full p-1.5 cursor-pointer"
           >
             <X className="w-4 h-4" />
@@ -235,7 +236,7 @@ const ListingDetailModal: React.FC<{
                 key={`${image.url}-${index}`}
                 type="button"
                 onClick={() => setPhotoIndex(index)}
-                aria-label={`Photo ${index + 1} of ${photos.length}`}
+                aria-label={t('Photo {0} of {length}', { '0': index + 1, length: photos.length })}
                 aria-current={index === photoIndex}
                 className={`h-12 w-16 shrink-0 rounded overflow-hidden border-2 cursor-pointer transition-opacity ${
                   index === photoIndex
@@ -268,11 +269,11 @@ const ListingDetailModal: React.FC<{
                 </span>
                 <span className="flex items-center gap-1">
                   <Star className="w-3.5 h-3.5 text-[#D84315] fill-[#D84315]" />
-                  {listing.rating.toFixed(1)} ({listing.reviews} reviews)
+                  {listing.rating.toFixed(1)} ({listing.reviews}{' '}{t('reviews)')}
                 </span>
                 <span className="flex items-center gap-1">
                   <Building2 className="w-3.5 h-3.5" />
-                  {listing.ownerName} · {listing.ownerType === 'agency' ? 'Agency' : listing.ownerType === 'dealer' ? 'Dealer' : 'Owner'}
+                  {listing.ownerName} · {listing.ownerType === 'agency' ? t('Agency') : listing.ownerType === 'dealer' ? t('Dealer') : t('Owner')}
                 </span>
               </div>
             </div>
@@ -283,7 +284,7 @@ const ListingDetailModal: React.FC<{
               </div>
               <div className="text-[11px] text-[#5A6872] dark:text-slate-400 mt-1">
                 {PRICE_UNIT_LABELS[listing.priceUnit]}
-                {listing.negotiable ? ' · negotiable' : ''}
+                {listing.negotiable ? t(' · negotiable') : ''}
               </div>
               <span
                 className={`inline-flex items-center gap-1 mt-2 text-[10px] font-bold px-2 py-0.5 rounded ${
@@ -292,14 +293,14 @@ const ListingDetailModal: React.FC<{
                     : 'bg-[#F4F6F8] text-[#5A6872] dark:bg-[#1E2E3D] dark:text-slate-300'
                 }`}
               >
-                {listing.availableNow ? 'Available now' : 'Not available'}
+                {listing.availableNow ? t('Available now') : t('Not available')}
               </span>
             </div>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 mt-4">
-            <DetailRow label="Size" value={listing.sizeLabel} />
-            <DetailRow label="Capacity" value={listing.capacityLabel} />
+            <DetailRow label={t('Size')} value={listing.sizeLabel} />
+            <DetailRow label={t('Capacity')} value={listing.capacityLabel} />
             {Object.entries(listing.highlights)
               .slice(0, 2)
               .map(([label, value]) => (
@@ -313,7 +314,7 @@ const ListingDetailModal: React.FC<{
           <div className="mt-4">
             <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A6872] dark:text-slate-400 flex items-center gap-1.5">
               <FileCheck2 className="w-3.5 h-3.5" />
-              Supporting documents
+              {t('Supporting documents')}
             </h3>
             <ul className="mt-2 divide-y divide-[#DCE1E5] dark:divide-[#1E2E3D] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded">
               {listing.documents.map((doc) => (
@@ -331,19 +332,19 @@ const ListingDetailModal: React.FC<{
                           : 'bg-[#FDECEA] text-[#B71C1C] dark:bg-[#3A1414] dark:text-[#ff9c94]'
                     }`}
                   >
-                    {doc.status === 'verified' ? 'Verified' : doc.status === 'pending' ? 'Pending' : 'Missing'}
+                    {doc.status === 'verified' ? t('Verified') : doc.status === 'pending' ? t('Pending') : t('Missing')}
                   </span>
                 </li>
               ))}
               {listing.documents.length === 0 && (
-                <li className="px-3 py-2 text-[11px] text-[#8a5a00]">No documents submitted yet — ask the seller before paying.</li>
+                <li className="px-3 py-2 text-[11px] text-[#8a5a00]">{t('No documents submitted yet — ask the seller before paying.')}</li>
               )}
             </ul>
           </div>
 
           {/* Features */}
           <div className="mt-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A6872] dark:text-slate-400">Features</h3>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A6872] dark:text-slate-400">{t('Features')}</h3>
             <div className="flex flex-wrap gap-1.5 mt-2">
               {listing.features.map((feature) => (
                 <span
@@ -366,22 +367,21 @@ const ListingDetailModal: React.FC<{
                 className="flex-1 bg-[#00875A] hover:bg-[#006e49] text-white px-4 py-2.5 rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 <MessageCircle className="w-4 h-4" />
-                Message on WhatsApp
+                {t('Message on WhatsApp')}
               </a>
               <a
                 href={telHref(listing)}
                 className="flex-1 bg-[#0B3B60] hover:bg-[#092c48] text-white px-4 py-2.5 rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition-colors"
               >
                 <Phone className="w-4 h-4" />
-                Call {listing.phone}
+                {t('Call')}{' '}{listing.phone}
               </a>
             </div>
 
             <div className="flex items-start gap-2 mt-3 bg-[#FFF4E0] dark:bg-[#3A2B0F] border border-[#F0D9AE] dark:border-[#5A4520] rounded p-2.5">
               <ShieldAlert className="w-4 h-4 text-[#8a5a00] dark:text-[#ffd08a] shrink-0 mt-0.5" />
               <p className="text-[11px] leading-relaxed text-[#5A4520] dark:text-[#ffd08a]">
-                Inspect the site or vehicle in person and check every original document at the relevant office before paying any
-                deposit. ABU Marketplace does not hold funds for property, land or vehicle sales.
+                {t('Inspect the site or vehicle in person and check every original document at the relevant office before paying any deposit. ABU Marketplace does not hold funds for property, land or vehicle sales.')}
               </p>
             </div>
           </div>
@@ -446,23 +446,22 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
       <div className="bg-gradient-to-r from-[#002541] to-[#0B3B60] text-white p-4 sm:p-6 rounded-lg mb-5 border border-[#144b77] shadow-sm w-full">
         <div className="flex items-center gap-2 mb-1 flex-wrap">
           <span className="bg-[#00875A] text-white text-[10px] uppercase font-extrabold px-2 py-0.5 rounded tracking-wider">
-            Property, Land & Vehicles
+            {t('Property, Land & Vehicles')}
           </span>
-          <span className="text-xs text-[#8df7c1] font-semibold">· {verifiedListingCount} listings with complete papers</span>
+          <span className="text-xs text-[#8df7c1] font-semibold">· {verifiedListingCount}{' '}{t('listings with complete papers')}</span>
         </div>
         <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">
-          Short stays, estates, titled land and vehicles across Sierra Leone
+          {t('Short stays, estates, titled land and vehicles across Sierra Leone')}
         </h2>
         <p className="text-xs sm:text-sm text-[#d0e4ff] mt-1 max-w-3xl leading-relaxed">
-          Browse Airbnb-style short lets, family estates, surveyed land portions with their supporting documents, and vehicles from
-          kekeh to 40ft trailer — each with the owner's papers listed and contact details verified.
+          {t('Browse Airbnb-style short lets, family estates, surveyed land portions with their supporting documents, and vehicles from kekeh to 40ft trailer — each with the owner\'s papers listed and contact details verified.')}
         </p>
         <div className="flex flex-wrap gap-2 mt-3 text-[11px] font-semibold">
           <span className="flex items-center gap-1 bg-[#082d49] border border-[#144b77] px-2 py-1 rounded">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#8df7c1]" /> Ownership documents listed
+            <ShieldCheck className="w-3.5 h-3.5 text-[#8df7c1]" />{' '}{t('Ownership documents listed')}
           </span>
           <span className="flex items-center gap-1 bg-[#082d49] border border-[#144b77] px-2 py-1 rounded">
-            <MapPin className="w-3.5 h-3.5 text-[#8df7c1]" /> Freetown · Bo · Makeni · Kenema
+            <MapPin className="w-3.5 h-3.5 text-[#8df7c1]" />{' '}{t('Freetown · Bo · Makeni · Kenema')}
           </span>
           {onOpenCredits && (
             <button
@@ -470,7 +469,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
               onClick={onOpenCredits}
               className="flex items-center gap-1 bg-[#082d49] border border-[#144b77] px-2 py-1 rounded hover:border-[#8df7c1] hover:text-white transition-colors cursor-pointer"
             >
-              <Camera className="w-3.5 h-3.5 text-[#8df7c1]" /> Photo credits
+              <Camera className="w-3.5 h-3.5 text-[#8df7c1]" />{' '}{t('Photo credits')}
             </button>
           )}
         </div>
@@ -492,7 +491,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
-                {label}
+                {t(label)}
                 <span className={isSelected ? 'text-[#8df7c1]' : 'text-[#5A6872] dark:text-slate-400'}>({countFor(id)})</span>
               </button>
             );
@@ -505,14 +504,14 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
               type="text"
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Search area, district, features or capacity…"
+              placeholder={t('Search area, district, features or capacity…')}
               className="w-full h-9 pl-8 pr-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0B1620] text-[#1A242D] dark:text-white placeholder:text-[#8A98A5] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#8df7c1]"
             />
             <Search className="w-4 h-4 text-[#8A98A5] absolute left-2.5 top-2.5" />
             {searchQuery && (
               <button
                 onClick={() => setSearchQuery('')}
-                aria-label="Clear search"
+                aria-label={t('Clear search')}
                 className="absolute right-2 top-2.5 text-[#8A98A5] hover:text-[#1A242D] dark:hover:text-white cursor-pointer"
               >
                 <X className="w-4 h-4" />
@@ -524,10 +523,10 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
             <select
               value={district}
               onChange={(event) => setDistrict(event.target.value)}
-              aria-label="Filter by district"
+              aria-label={t('Filter by district')}
               className="h-9 px-2 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0B1620] text-[#1A242D] dark:text-white font-semibold cursor-pointer"
             >
-              <option value="All">All districts</option>
+              <option value="All">{t('All districts')}</option>
               {districts.map((name) => (
                 <option key={name} value={name}>
                   {name}
@@ -538,13 +537,13 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
             <select
               value={sortBy}
               onChange={(event) => setSortBy(event.target.value as SortBy)}
-              aria-label="Sort listings"
+              aria-label={t('Sort listings')}
               className="h-9 px-2 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0B1620] text-[#1A242D] dark:text-white font-semibold cursor-pointer"
             >
-              <option value="featured">Sort: Featured</option>
-              <option value="price-asc">Price: low to high</option>
-              <option value="price-desc">Price: high to low</option>
-              <option value="rating">Highest rated</option>
+              <option value="featured">{t('Sort: Featured')}</option>
+              <option value="price-asc">{t('Price: low to high')}</option>
+              <option value="price-desc">{t('Price: high to low')}</option>
+              <option value="rating">{t('Highest rated')}</option>
             </select>
 
             <button
@@ -557,7 +556,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
               }`}
             >
               <FileCheck2 className="w-3.5 h-3.5" />
-              Documents complete
+              {t('Documents complete')}
             </button>
           </div>
         </div>
@@ -566,7 +565,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
       <div className="flex items-center justify-between mb-3">
         <p className="text-xs text-[#5A6872] dark:text-slate-400 font-semibold">
           {filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}
-          {kind !== 'all' ? ` in ${KIND_TABS.find((tab) => tab.id === kind)?.label}` : ''}
+          {kind !== 'all' ? t(' in {0}', { '0': t(KIND_TABS.find((tab) => tab.id === kind)?.label ?? '') }) : ''}
         </p>
         {(kind !== 'all' || district !== 'All' || verifiedDocsOnly || searchQuery) && (
           <button
@@ -578,7 +577,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
             }}
             className="text-xs font-semibold text-[#0B3B60] dark:text-[#8df7c1] hover:underline cursor-pointer"
           >
-            Reset filters
+            {t('Reset filters')}
           </button>
         )}
       </div>
@@ -586,9 +585,9 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
       {filtered.length === 0 ? (
         <div className="bg-white dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded p-8 text-center">
           <Search className="w-8 h-8 text-[#8A98A5] mx-auto mb-2" />
-          <h3 className="text-sm font-bold text-[#1A242D] dark:text-white">No listings match those filters</h3>
+          <h3 className="text-sm font-bold text-[#1A242D] dark:text-white">{t('No listings match those filters')}</h3>
           <p className="text-xs text-[#5A6872] dark:text-slate-400 mt-1">
-            Try a different district, or turn off the documents filter to see listings with papers still being verified.
+            {t('Try a different district, or turn off the documents filter to see listings with papers still being verified.')}
           </p>
         </div>
       ) : (

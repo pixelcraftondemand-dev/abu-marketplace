@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Check, Link2 } from 'lucide-react';
 import { whatsappShareUrl } from '../lib/share';
+import { i18nKey, t } from '../lib/i18n';
 
 /** WhatsApp's own mark, so sellers recognise the button at a glance. */
 export const WhatsAppMark: React.FC<{ className?: string }> = ({ className = 'h-3.5 w-3.5' }) => (
@@ -28,7 +29,7 @@ interface ShareOnWhatsAppProps {
 export const ShareOnWhatsApp: React.FC<ShareOnWhatsAppProps> = ({
   link,
   message,
-  label = 'Share on WhatsApp',
+  label = i18nKey('Share on WhatsApp'),
   withCopy = true,
   size = 'sm',
 }) => {
@@ -46,7 +47,7 @@ export const ShareOnWhatsApp: React.FC<ShareOnWhatsAppProps> = ({
       setCopied(true);
     } catch {
       // Clipboard can be blocked; the link stays visible in the WhatsApp message instead.
-      window.prompt('Copy this link', link);
+      window.prompt(t('Copy this link'), link);
     }
   };
 
@@ -61,7 +62,7 @@ export const ShareOnWhatsApp: React.FC<ShareOnWhatsAppProps> = ({
         className={`inline-flex items-center gap-1 rounded bg-[#1DA851] font-bold text-white hover:bg-[#168a42] ${height}`}
       >
         <WhatsAppMark className={size === 'sm' ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
-        {label}
+        {t(label)}
       </a>
       {withCopy && (
         <button
@@ -70,7 +71,7 @@ export const ShareOnWhatsApp: React.FC<ShareOnWhatsAppProps> = ({
           className={`inline-flex items-center gap-1 rounded border border-[#DCE1E5] font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800 ${height}`}
         >
           {copied ? <Check className="h-3 w-3" aria-hidden="true" /> : <Link2 className="h-3 w-3" aria-hidden="true" />}
-          {copied ? 'Copied' : 'Copy link'}
+          {copied ? t('Copied') : t('Copy link')}
         </button>
       )}
     </div>

@@ -46,18 +46,19 @@ import {
 } from '../lib/share';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
+import { i18nKey, t } from '../lib/i18n';
 
 /** A failed dashboard call said this to the merchant, with sign-in kept separate from outages. */
 function describeFailure(error: unknown, action: string): string {
   const status = error instanceof ApiError ? error.status : null;
   const message = error instanceof Error ? error.message : '';
   if (status === 401 || /sign in|token/i.test(message)) {
-    return `The marketplace could not verify this request, so we could not ${action}. Refresh the page and try again.`;
+    return t('The marketplace could not verify this request, so we could not {action}. Refresh the page and try again.', { action: t(action) });
   }
   if (status === null || status >= 500) {
-    return `The marketplace is temporarily unavailable, so we could not ${action}. Please try again in a moment.`;
+    return t('The marketplace is temporarily unavailable, so we could not {action}. Please try again in a moment.', { action: t(action) });
   }
-  return message || `Could not ${action}.`;
+  return message || t('Could not {action}.', { action: t(action) });
 }
 
 /** An amount in the store's own currency (Leones for a Sierra Leone store). */
@@ -74,11 +75,11 @@ const FULFILMENT_STYLES: Record<string, string> = {
 
 /** Friendly names for the fulfilment codes the API returns. */
 const FULFILMENT_LABELS: Record<string, string> = {
-  placed: 'Placed',
-  packed: 'Packed',
-  dispatched: 'With courier',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
+  placed: i18nKey('Placed'),
+  packed: i18nKey('Packed'),
+  dispatched: i18nKey('With courier'),
+  delivered: i18nKey('Delivered'),
+  cancelled: i18nKey('Cancelled'),
 };
 
 /** The editable profile fields, so "has anything changed?" is one comparison. */
@@ -165,7 +166,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       setOverview(await api.getMerchantOverview());
       setState('ready');
     } catch (err) {
-      setError(describeFailure(err, 'load your store'));
+      setError(describeFailure(err, i18nKey('load your store')));
       setState('error');
     }
   }, []);
@@ -192,16 +193,16 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       await load();
       flash(
         next === 'delivered'
-          ? 'Order marked as delivered'
+          ? t('Order marked as delivered')
           : next === 'packed'
-            ? 'Order packed and ready for the courier'
+            ? t('Order packed and ready for the courier')
             : next === 'dispatched'
-              ? 'Order handed to the courier'
-              : 'Order status updated',
+              ? t('Order handed to the courier')
+              : t('Order status updated'),
       );
       return true;
     } catch (err) {
-      setOrderError(describeFailure(err, 'update the order'));
+      setOrderError(describeFailure(err, i18nKey('update the order')));
       return false;
     } finally {
       setOrderBusy(null);
@@ -211,7 +212,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const confirmHandover = async (event: React.FormEvent, orderId: string) => {
     event.preventDefault();
     if (!riderName.trim() || !riderPhone.trim()) {
-      setOrderError('Enter the courier name and phone number before handing over.');
+      setOrderError(t('Enter the courier name and phone number before handing over.'));
       return;
     }
     const handedOver = await advanceOrder(orderId, 'dispatched', {
@@ -234,9 +235,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       setIssueFor(null);
       setIssueReason('');
       await load();
-      flash('Delivery problem recorded — the buyer sees it on their tracker');
+      flash(t('Delivery problem recorded — the buyer sees it on their tracker'));
     } catch (err) {
-      setOrderError(describeFailure(err, 'record the delivery problem'));
+      setOrderError(describeFailure(err, i18nKey('record the delivery problem')));
     } finally {
       setIssueBusy(false);
     }
@@ -267,7 +268,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
     return (
       <div className="grid place-items-center gap-2 py-16 text-xs text-slate-500 dark:text-slate-400">
         <Loader2 className="h-5 w-5 animate-spin" aria-hidden="true" />
-        <span>Loading your store…</span>
+        <span>{t('Loading your store…')}</span>
       </div>
     );
   }
@@ -287,7 +288,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           className="inline-flex h-8 items-center gap-1.5 rounded border border-rose-300 bg-white px-3 font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-transparent dark:text-rose-200"
         >
           <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" />
-          Try again
+          {t('Try again')}
         </button>
       </div>
     );
@@ -298,12 +299,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       <div className="space-y-2 rounded border border-[#DCE1E5] bg-[#f5faff] p-4 text-xs dark:border-[#1E2E3D] dark:bg-[#152738]">
         <p className="flex items-center gap-2 text-sm font-bold text-[#0B3B60] dark:text-white">
           <Check className="h-4 w-4 text-emerald-600" aria-hidden="true" />
-          Your store has been deleted
+          {t('Your store has been deleted')}
         </p>
         <p className="text-slate-600 dark:text-slate-300">
-          The storefront, its products and payout details are gone. Your past orders and
-          reviews stay on record for buyers. You can apply for a new store whenever you
-          are ready.
+          {t('The storefront, its products and payout details are gone. Your past orders and reviews stay on record for buyers. You can apply for a new store whenever you are ready.')}
         </p>
       </div>
     );
@@ -312,10 +311,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   if (!store) {
     return (
       <div className="rounded border border-amber-300 bg-amber-50 p-4 text-xs text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
-        <p className="font-bold">Your store is still under review.</p>
+        <p className="font-bold">{t('Your store is still under review.')}</p>
         <p className="mt-1">
-          You can add products and manage your catalog as soon as an admin approves the
-          application. We will email {currentUserEmail || 'your account'} when it is live.
+          {t('You can add products and manage your catalog as soon as an admin approves the application. We will email')}{' '}{currentUserEmail || t('your account')}{' '}{t('when it is live.')}
         </p>
       </div>
     );
@@ -340,7 +338,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             className="inline-flex h-7 shrink-0 items-center gap-1 rounded border border-rose-300 bg-white px-2 text-[11px] text-rose-700 hover:bg-rose-50 dark:border-rose-700 dark:bg-transparent dark:text-rose-200"
           >
             <RefreshCw className="h-3 w-3" aria-hidden="true" />
-            Try again
+            {t('Try again')}
           </button>
         </div>
       )}
@@ -357,20 +355,20 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           <div>
             <p className="text-sm font-bold text-[#0B3B60] dark:text-white">{store.name}</p>
             <p className="text-[11px] text-slate-600 dark:text-slate-300">
-              Live at /stores/{store.slug}
+              {t('Live at /stores/')}{store.slug}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <span className="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200">
-            Live storefront
+            {t('Live storefront')}
           </span>
           <button
             type="button"
             onClick={() => void load()}
             disabled={state === 'loading'}
-            title="Refresh sales, orders and catalog"
-            aria-label="Refresh store data"
+            title={t('Refresh sales, orders and catalog')}
+            aria-label={t('Refresh store data')}
             className="inline-flex h-8 w-8 items-center justify-center rounded border border-[#DCE1E5] bg-white text-[#0B3B60] transition-colors hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-transparent dark:text-slate-200 dark:hover:bg-slate-800"
           >
             <RefreshCw
@@ -381,7 +379,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           <ShareOnWhatsApp
             link={storeShareLink(store.slug)}
             message={storeShareMessage(store.name, storeShareLink(store.slug))}
-            label="Share store"
+            label={t('Share store')}
             withCopy={false}
             size="md"
           />
@@ -392,7 +390,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
               className="inline-flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white hover:bg-[#002541] dark:bg-[#00875A]"
             >
               <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
-              View storefront
+              {t('View storefront')}
             </button>
           )}
         </div>
@@ -401,9 +399,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded bg-[#eaf5ff] p-1.5 dark:bg-[#152738]">
         {(
           [
-            ['overview', 'Sales', <BarChart3 key="a" className="h-4 w-4" />],
-            ['products', `Products (${products.length})`, <Package key="b" className="h-4 w-4" />],
-            ['settings', 'Store settings', <Store key="c" className="h-4 w-4" />],
+            ['overview', t('Sales'), <BarChart3 key="a" className="h-4 w-4" />],
+            ['products', t('Products ({count})', { count: products.length }), <Package key="b" className="h-4 w-4" />],
+            ['settings', t('Store settings'), <Store key="c" className="h-4 w-4" />],
           ] as Array<[DashboardTab, string, React.ReactNode]>
         ).map(([value, label, icon]) => (
           <button
@@ -424,10 +422,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
 
       {tab === 'overview' && sales && onSaleCount === 0 && (
         <div className="mb-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-amber-950 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-50">
-          <p className="text-xs font-extrabold">Your store has nothing for sale yet</p>
+          <p className="text-xs font-extrabold">{t('Your store has nothing for sale yet')}</p>
           <p className="mt-1 text-[11px] leading-relaxed">
-            Buyers can visit {store.name}, but they cannot order until you add a product. It takes a few
-            minutes: a clear photo, the price and how many you have.
+            {t('Buyers can visit')}{' '}{store.name}{t(', but they cannot order until you add a product. It takes a few minutes: a clear photo, the price and how many you have.')}
           </p>
           <button
             type="button"
@@ -438,7 +435,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             className="mt-2 inline-flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 text-[11px] font-bold text-white hover:bg-[#002541] dark:bg-[#00875A]"
           >
             <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-            {products.length === 0 ? 'Add your first product' : 'Add a product'}
+            {products.length === 0 ? t('Add your first product') : t('Add a product')}
           </button>
         </div>
       )}
@@ -446,16 +443,16 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
       {tab === 'overview' && sales && (
         <div className="space-y-3">
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-            <Metric label="Revenue (30 days)" value={money(sales.revenueLast30SLE)} icon={<TrendingUp className="h-3.5 w-3.5" />} />
-            <Metric label="Orders (30 days)" value={String(sales.ordersLast30)} icon={<ShoppingBag className="h-3.5 w-3.5" />} />
-            <Metric label="Units sold (30 days)" value={String(sales.unitsLast30)} icon={<Box className="h-3.5 w-3.5" />} />
-            <Metric label="Lifetime revenue" value={money(sales.revenueSLE)} icon={<TrendingUp className="h-3.5 w-3.5" />} />
+            <Metric label={t('Revenue (30 days)')} value={money(sales.revenueLast30SLE)} icon={<TrendingUp className="h-3.5 w-3.5" />} />
+            <Metric label={t('Orders (30 days)')} value={String(sales.ordersLast30)} icon={<ShoppingBag className="h-3.5 w-3.5" />} />
+            <Metric label={t('Units sold (30 days)')} value={String(sales.unitsLast30)} icon={<Box className="h-3.5 w-3.5" />} />
+            <Metric label={t('Lifetime revenue')} value={money(sales.revenueSLE)} icon={<TrendingUp className="h-3.5 w-3.5" />} />
           </div>
 
           {lowStock.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 rounded border border-amber-300 bg-amber-50 p-2.5 text-[11px] text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
               <p className="min-w-0 flex-1">
-                <span className="font-bold">Low stock:</span>{' '}
+                <span className="font-bold">{t('Low stock:')}</span>{' '}
                 {lowStock.map((product) => `${product.title} (${product.stockCount})`).join(', ')}
               </p>
               <button
@@ -463,7 +460,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                 onClick={() => setTab('products')}
                 className="inline-flex h-7 shrink-0 items-center rounded border border-amber-400 bg-white/70 px-2 font-bold text-amber-900 hover:bg-white dark:border-amber-600 dark:bg-transparent dark:text-amber-100 dark:hover:bg-amber-900/40"
               >
-                Restock
+                {t('Restock')}
               </button>
             </div>
           )}
@@ -487,7 +484,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                   : 'border border-[#DCE1E5] bg-white text-[#1A242D] hover:bg-slate-50 dark:border-slate-700 dark:bg-transparent dark:text-slate-200 dark:hover:bg-slate-800'
               }`}
             >
-              Recent sales
+              {t('Recent sales')}
             </button>
             <button
               type="button"
@@ -502,22 +499,22 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
               }`}
             >
               <Truck className="h-3.5 w-3.5" aria-hidden="true" />
-              Awaiting dispatch{awaitingCount > 0 ? ` (${awaitingCount})` : ''}
+              {t('Awaiting dispatch')}{awaitingCount > 0 ? ` (${awaitingCount})` : ''}
             </button>
           </div>
 
           <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
             <div className="border-b border-[#DCE1E5] bg-[#f5faff] px-3 py-2 font-bold text-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#152738] dark:text-white">
-              {orderFilter === 'awaiting' ? 'Orders awaiting dispatch' : 'Recent sales'}
+              {orderFilter === 'awaiting' ? t('Orders awaiting dispatch') : t('Recent sales')}
             </div>
             {shownOrders.length === 0 ? (
               orderFilter === 'awaiting' ? (
                 <p className="px-3 py-6 text-center text-slate-500 dark:text-slate-400">
-                  Nothing awaiting dispatch — every order has been handed to a carrier.
+                  {t('Nothing awaiting dispatch — every order has been handed to a carrier.')}
                 </p>
               ) : (
                 <div className="px-3 py-6 text-center text-slate-500 dark:text-slate-400">
-                  <p>No sales yet. Products you add appear in the marketplace immediately.</p>
+                  <p>{t('No sales yet. Products you add appear in the marketplace immediately.')}</p>
                   {products.length === 0 && (
                     <button
                       type="button"
@@ -525,7 +522,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                       className="mt-2 inline-flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white hover:bg-[#002541] dark:bg-[#00875A]"
                     >
                       <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-                      Add your first product
+                      {t('Add your first product')}
                     </button>
                   )}
                 </div>
@@ -539,7 +536,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                         {sale.itemsSummary} × {sale.quantity}
                       </p>
                       <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                        {sale.trackingNumber || sale.orderId} · {sale.recipientName || 'Buyer'} ·{' '}
+                        {sale.trackingNumber || sale.orderId} · {sale.recipientName || t('Buyer')} ·{' '}
                         {new Date(sale.createdAt).toLocaleDateString()}
                       </p>
                     </div>
@@ -548,7 +545,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                       <span
                         className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${FULFILMENT_STYLES[sale.status] || FULFILMENT_STYLES.placed}`}
                       >
-                        {FULFILMENT_LABELS[sale.status] || sale.status}
+                        {FULFILMENT_LABELS[sale.status] ? t(FULFILMENT_LABELS[sale.status]) : sale.status}
                       </span>
                       <p className="font-bold text-[#00875A]">{money(sale.totalSLE)}</p>
                       {sale.status !== 'delivered' && sale.status !== 'cancelled' && (
@@ -580,10 +577,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                             <Check className="h-3 w-3" aria-hidden="true" />
                           )}
                           {sale.status === 'placed'
-                            ? 'Mark packed'
+                            ? t('Mark packed')
                             : sale.status === 'packed'
-                              ? 'Hand to courier'
-                              : 'Mark delivered'}
+                              ? t('Hand to courier')
+                              : t('Mark delivered')}
                         </button>
                       )}
                       {sale.status === 'dispatched' && (
@@ -597,7 +594,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                           className="inline-flex h-7 items-center gap-1 rounded border border-rose-300 px-2 text-[10px] font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
                         >
                           <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                          Delivery failed
+                          {t('Delivery failed')}
                         </button>
                       )}
                       <button
@@ -607,7 +604,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                         className="inline-flex h-7 items-center gap-1 rounded border border-[#DCE1E5] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                       >
                         <MapPin className="h-3 w-3" aria-hidden="true" />
-                        {trackedOrder === sale.orderId ? 'Hide track' : 'Track'}
+                        {trackedOrder === sale.orderId ? t('Hide track') : t('Track')}
                       </button>
                     </div>
 
@@ -625,8 +622,8 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                           value={issueReason}
                           onChange={(event) => setIssueReason(event.target.value)}
                           maxLength={300}
-                          aria-label="What went wrong with the delivery"
-                          placeholder="What went wrong? e.g. Buyer's phone was unreachable"
+                          aria-label={t('What went wrong with the delivery')}
+                          placeholder={t('What went wrong? e.g. Buyer\'s phone was unreachable')}
                           className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
                         />
                         <button
@@ -639,14 +636,14 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                           ) : (
                             <AlertCircle className="h-3 w-3" aria-hidden="true" />
                           )}
-                          Record problem
+                          {t('Record problem')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setIssueFor(null)}
                           className="h-8 rounded px-2 text-[10px] font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                         >
-                          Cancel
+                          {t('Cancel')}
                         </button>
                       </form>
                     )}
@@ -662,8 +659,8 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                           value={riderName}
                           onChange={(event) => setRiderName(event.target.value)}
                           maxLength={120}
-                          aria-label="Courier name"
-                          placeholder="Courier name"
+                          aria-label={t('Courier name')}
+                          placeholder={t('Courier name')}
                           className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
                         />
                         <input
@@ -671,8 +668,8 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                           onChange={(event) => setRiderPhone(event.target.value)}
                           maxLength={40}
                           inputMode="tel"
-                          aria-label="Courier phone"
-                          placeholder="Courier phone"
+                          aria-label={t('Courier phone')}
+                          placeholder={t('Courier phone')}
                           className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
                         />
                         <button
@@ -689,14 +686,14 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
                           ) : (
                             <Truck className="h-3 w-3" aria-hidden="true" />
                           )}
-                          Confirm handover
+                          {t('Confirm handover')}
                         </button>
                         <button
                           type="button"
                           onClick={() => setHandoverFor(null)}
                           className="h-8 rounded px-2 text-[10px] font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
                         >
-                          Cancel
+                          {t('Cancel')}
                         </button>
                       </form>
                     )}
@@ -758,7 +755,7 @@ const OrderTimeline: React.FC<{ timeline: TrackingTimeline }> = ({ timeline }) =
           hour: 'numeric',
           minute: '2-digit',
         })
-      : 'Time not recorded';
+      : t('Time not recorded');
 
   return (
     <div className="mt-1 w-full rounded border border-[#DCE1E5] bg-[#f8fbff] p-2 dark:border-slate-700 dark:bg-[#0E1720]">
@@ -789,7 +786,7 @@ const OrderTimeline: React.FC<{ timeline: TrackingTimeline }> = ({ timeline }) =
       </ol>
       {timeline.eta && (
         <p className="mt-1.5 border-t border-[#DCE1E5] pt-1.5 text-[10px] font-semibold text-[#0B3B60] dark:border-slate-700 dark:text-slate-200">
-          Estimated delivery {format(timeline.eta.from)} — {format(timeline.eta.to)}
+          {t('Estimated delivery')}{' '}{format(timeline.eta.from)} — {format(timeline.eta.to)}
         </p>
       )}
     </div>
@@ -812,7 +809,7 @@ const ImageField: React.FC<{
   onChange: (url: string) => void;
   label?: string;
   noun?: string;
-}> = ({ value, onChange, label = 'Product photo', noun = 'photo' }) => {
+}> = ({ value, onChange, label = i18nKey('Product photo'), noun = 'photo' }) => {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -823,12 +820,12 @@ const ImageField: React.FC<{
     try {
       const prepared = await prepareStoreLogo(file);
       if (prepared.size > STORE_LOGO_MAX_BYTES) {
-        setError('That image is still over 4 MB after resizing. Choose a smaller image.');
+        setError(t('That image is still over 4 MB after resizing. Choose a smaller image.'));
         return;
       }
       onChange(await api.uploadStoreLogo(prepared));
     } catch (err) {
-      setError(describeFailure(err, 'upload the image'));
+      setError(describeFailure(err, i18nKey('upload the image')));
     } finally {
       setBusy(false);
     }
@@ -836,7 +833,7 @@ const ImageField: React.FC<{
 
   return (
     <div>
-      <label className="mb-1 block font-bold text-[#1A242D] dark:text-slate-200">{label}</label>
+      <label className="mb-1 block font-bold text-[#1A242D] dark:text-slate-200">{t(label)}</label>
       <div className="flex items-center gap-3">
         <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
           {value ? <img src={value} alt="" className="h-full w-full object-cover" /> : <ImagePlus className="h-5 w-5 text-slate-400" aria-hidden="true" />}
@@ -860,13 +857,13 @@ const ImageField: React.FC<{
             className="inline-flex h-8 items-center gap-1.5 rounded border border-[#0B3B60] px-2.5 font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
-            {busy ? 'Uploading…' : value ? `Change ${noun}` : `Upload ${noun}`}
+            {busy ? t('Uploading…') : noun === 'logo' ? (value ? t('Change logo') : t('Upload logo')) : value ? t('Change photo') : t('Upload photo')}
           </button>
           <input
             type="url"
             value={value}
             onChange={(event) => onChange(event.target.value)}
-            placeholder="Or paste an image URL"
+            placeholder={t('Or paste an image URL')}
             className="h-8 w-full rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
           />
           {error && <p className="text-[10px] font-semibold text-rose-700 dark:text-rose-300">{error}</p>}
@@ -935,7 +932,7 @@ const ProductsPanel: React.FC<{
 
   const runAi = async (kind: 'description' | 'image') => {
     if (!draft.title.trim()) {
-      setAiError('Add a product name first, then let AI write around it.');
+      setAiError(t('Add a product name first, then let AI write around it.'));
       return;
     }
     if (!aiPro?.active) {
@@ -962,7 +959,7 @@ const ProductsPanel: React.FC<{
         setPaywallOpen(true);
         return;
       }
-      setAiError(describeFailure(err, kind === 'description' ? 'write a description' : 'generate a photo'));
+      setAiError(describeFailure(err, kind === 'description' ? i18nKey('write a description') : i18nKey('generate a photo')));
     } finally {
       setAiBusy(null);
     }
@@ -970,7 +967,7 @@ const ProductsPanel: React.FC<{
 
   const unlockPro = async () => {
     if (!payPhone.trim()) {
-      setPayError('Enter the mobile money number to charge.');
+      setPayError(t('Enter the mobile money number to charge.'));
       return;
     }
     setPayError('');
@@ -978,9 +975,9 @@ const ProductsPanel: React.FC<{
     try {
       setAiPro(await api.startAiUpgrade({ provider: payProvider, phone: payPhone.trim() }));
       setPaywallOpen(false);
-      await onSaved(`${aiPlan?.name ?? 'Abu Merchant Pro'} is active — AI tools unlocked.`);
+      await onSaved(t('{plan} is active — AI tools unlocked.', { plan: aiPlan?.name ?? 'Abu Merchant Pro' }));
     } catch (err) {
-      setPayError(describeFailure(err, 'start the subscription'));
+      setPayError(describeFailure(err, i18nKey('start the subscription')));
     } finally {
       setPaying(false);
     }
@@ -1027,14 +1024,14 @@ const ProductsPanel: React.FC<{
     try {
       if (editing === 'new') {
         await api.createMerchantProduct(draft);
-        await onSaved(`${draft.title} is now on sale`);
+        await onSaved(t('{title} is now on sale', { title: draft.title }));
       } else if (editing) {
         await api.updateMerchantProduct(editing.id, draft);
-        await onSaved(`${draft.title} updated`);
+        await onSaved(t('{title} updated', { title: draft.title }));
       }
       setEditing(null);
     } catch (err) {
-      setError(describeFailure(err, 'save the product'));
+      setError(describeFailure(err, i18nKey('save the product')));
     } finally {
       setBusy(false);
     }
@@ -1046,9 +1043,9 @@ const ProductsPanel: React.FC<{
     try {
       await api.deleteMerchantProduct(product.id);
       setConfirmDelete(null);
-      await onSaved(`${product.title} removed from your store`);
+      await onSaved(t('{title} removed from your store', { title: product.title }));
     } catch (err) {
-      setError(describeFailure(err, 'remove the product'));
+      setError(describeFailure(err, i18nKey('remove the product')));
     } finally {
       setBusy(false);
     }
@@ -1057,14 +1054,14 @@ const ProductsPanel: React.FC<{
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="font-bold text-[#0B3B60] dark:text-white">Your products</h4>
+        <h4 className="font-bold text-[#0B3B60] dark:text-white">{t('Your products')}</h4>
         <button
           type="button"
           onClick={openNew}
           className="inline-flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white hover:bg-[#002541] dark:bg-[#00875A]"
         >
           <Plus className="h-3.5 w-3.5" aria-hidden="true" />
-          Add product
+          {t('Add product')}
         </button>
       </div>
 
@@ -1079,27 +1076,27 @@ const ProductsPanel: React.FC<{
         <form onSubmit={save} className="space-y-2.5 rounded border border-[#DCE1E5] bg-[#f8fbff] p-3 dark:border-[#1E2E3D] dark:bg-[#152738]">
           <div className="flex items-center justify-between">
             <h5 className="font-bold text-[#0B3B60] dark:text-white">
-              {editing === 'new' ? 'New product' : `Edit ${editing.title}`}
+              {editing === 'new' ? t('New product') : `Edit ${editing.title}`}
             </h5>
-            <button type="button" onClick={() => setEditing(null)} className="text-slate-500 hover:text-slate-800 dark:text-slate-400" aria-label="Close product form">
+            <button type="button" onClick={() => setEditing(null)} className="text-slate-500 hover:text-slate-800 dark:text-slate-400" aria-label={t('Close product form')}>
               <X className="h-4 w-4" />
             </button>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1 block font-bold">Product name *</label>
+              <label className="mb-1 block font-bold">{t('Product name *')}</label>
               <input
                 required
                 maxLength={200}
                 value={draft.title}
                 onChange={(event) => setDraft({ ...draft, title: event.target.value })}
                 className={fieldClass}
-                placeholder="e.g. 200W Monocrystalline Solar Panel"
+                placeholder={t('e.g. 200W Monocrystalline Solar Panel')}
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold">Category *</label>
+              <label className="mb-1 block font-bold">{t('Category *')}</label>
               <select
                 value={draft.category}
                 onChange={(event) => setDraft({ ...draft, category: event.target.value })}
@@ -1107,7 +1104,7 @@ const ProductsPanel: React.FC<{
               >
                 {Array.from(new Set([draft.category, ...PRODUCT_CATEGORIES])).map((category) => (
                   <option key={category} value={category}>
-                    {category === 'Others' ? 'Others (auto-detect)' : category}
+                    {category === 'Others' ? t('Others (auto-detect)') : t(category)}
                   </option>
                 ))}
               </select>
@@ -1117,18 +1114,18 @@ const ProductsPanel: React.FC<{
                   onClick={() => setDraft({ ...draft, category: categorySuggestion })}
                   className="mt-1 block text-left text-[10px] font-semibold text-[#0B3B60] underline decoration-dotted hover:text-[#002541] dark:text-[#8df7c1]"
                 >
-                  Auto-detected: {categorySuggestion} — use this
+                  {t('Auto-detected:')}{' '}{categorySuggestion}{' '}{t('— use this')}
                 </button>
               ) : (
                 <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
                   {draft.category === 'Others'
-                    ? 'We file the product into a section from its name.'
-                    : 'Shown in this storefront section.'}
+                    ? t('We file the product into a section from its name.')
+                    : t('Shown in this storefront section.')}
                 </p>
               )}
             </div>
             <div>
-              <label className="mb-1 block font-bold">Price ({currency}) *</label>
+              <label className="mb-1 block font-bold">{t('Price (')}{currency}) *</label>
               <input
                 required
                 type="number"
@@ -1140,7 +1137,7 @@ const ProductsPanel: React.FC<{
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold">Stock available *</label>
+              <label className="mb-1 block font-bold">{t('Stock available *')}</label>
               <input
                 required
                 type="number"
@@ -1158,16 +1155,16 @@ const ProductsPanel: React.FC<{
               <div className="flex items-start justify-between gap-2">
                 <div>
                   <p className="font-bold text-[#0B3B60] dark:text-amber-100">
-                    {aiPlan?.name ?? 'Abu Merchant Pro'} — SLE {aiPlan?.priceSLE ?? 149} / {aiPlan?.days ?? 30} days
+                    {aiPlan?.name ?? t('Abu Merchant Pro')} — SLE {aiPlan?.priceSLE ?? 149} / {t('{count} days', { count: aiPlan?.days ?? 30 })}
                   </p>
                   <p className="text-amber-800 dark:text-amber-200">
-                    Unlocks the AI description writer and product photo generator. Pay from your mobile money wallet.
+                    {t('Unlocks the AI description writer and product photo generator. Pay from your mobile money wallet.')}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setPaywallOpen(false)}
-                  aria-label="Close subscription panel"
+                  aria-label={t('Close subscription panel')}
                   className="text-amber-800 hover:text-amber-950 dark:text-amber-200"
                 >
                   <X className="h-4 w-4" />
@@ -1179,17 +1176,17 @@ const ProductsPanel: React.FC<{
                   value={payPhone}
                   onChange={(event) => setPayPhone(event.target.value)}
                   placeholder="076 123 456"
-                  aria-label="Mobile money number"
+                  aria-label={t('Mobile money number')}
                   className="h-9 w-40 rounded border border-amber-300 bg-white px-3 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
                 />
                 <select
                   value={payProvider}
                   onChange={(event) => setPayProvider(event.target.value === 'afrimoney' ? 'afrimoney' : 'orange')}
-                  aria-label="Mobile money provider"
+                  aria-label={t('Mobile money provider')}
                   className="h-9 rounded border border-amber-300 bg-white px-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
                 >
-                  <option value="orange">Orange Money</option>
-                  <option value="afrimoney">Afrimoney</option>
+                  <option value="orange">{t('Orange Money')}</option>
+                  <option value="afrimoney">{t('Afrimoney')}</option>
                 </select>
                 <button
                   type="button"
@@ -1198,7 +1195,7 @@ const ProductsPanel: React.FC<{
                   className="inline-flex h-9 items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white hover:bg-[#002541] disabled:opacity-50 dark:bg-[#00875A]"
                 >
                   {paying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
-                  Pay &amp; unlock
+                  {t('Pay & unlock')}
                 </button>
               </div>
               {payError && <p className="font-bold text-rose-700 dark:text-rose-300">{payError}</p>}
@@ -1207,7 +1204,7 @@ const ProductsPanel: React.FC<{
 
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="block font-bold">Description</label>
+              <label className="block font-bold">{t('Description')}</label>
               <button
                 type="button"
                 onClick={() => void runAi('description')}
@@ -1221,7 +1218,7 @@ const ProductsPanel: React.FC<{
                 ) : (
                   <Lock className="h-3 w-3" aria-hidden="true" />
                 )}
-                {aiBusy === 'description' ? 'Writing…' : 'Write with AI'}
+                {aiBusy === 'description' ? t('Writing…') : t('Write with AI')}
               </button>
             </div>
             <textarea
@@ -1230,7 +1227,7 @@ const ProductsPanel: React.FC<{
               value={draft.description}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
               className="w-full rounded border border-[#DCE1E5] bg-white p-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
-              placeholder="What the buyer should know: condition, warranty, delivery."
+              placeholder={t('What the buyer should know: condition, warranty, delivery.')}
             />
             {aiError && <p className="mt-1 text-[10px] font-semibold text-rose-700 dark:text-rose-300">{aiError}</p>}
           </div>
@@ -1250,7 +1247,7 @@ const ProductsPanel: React.FC<{
               ) : (
                 <Lock className="h-3 w-3" aria-hidden="true" />
               )}
-              {aiBusy === 'image' ? 'Generating…' : 'Generate photo with AI'}
+              {aiBusy === 'image' ? t('Generating…') : t('Generate photo with AI')}
             </button>
           </div>
 
@@ -1261,7 +1258,7 @@ const ProductsPanel: React.FC<{
               onChange={(event) => setDraft({ ...draft, isActive: event.target.checked })}
               className="h-4 w-4"
             />
-            Visible in the marketplace
+            {t('Visible in the marketplace')}
           </label>
 
           <button
@@ -1270,14 +1267,14 @@ const ProductsPanel: React.FC<{
             className="inline-flex h-9 items-center gap-1.5 rounded bg-[#0B3B60] px-4 font-bold text-white hover:bg-[#002541] disabled:opacity-50 dark:bg-[#00875A]"
           >
             {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-            {editing === 'new' ? 'Add product' : 'Save changes'}
+            {editing === 'new' ? t('Add product') : t('Save changes')}
           </button>
         </form>
       )}
 
       {products.length === 0 ? (
         <p className="rounded border border-dashed border-[#DCE1E5] p-6 text-center text-slate-500 dark:border-slate-700 dark:text-slate-400">
-          No products yet. Add your first product and it goes live in the marketplace immediately.
+          {t('No products yet. Add your first product and it goes live in the marketplace immediately.')}
         </p>
       ) : (
         <ul className="divide-y divide-[#DCE1E5] rounded border border-[#DCE1E5] dark:divide-[#1E2E3D] dark:border-[#1E2E3D]">
@@ -1289,7 +1286,7 @@ const ProductsPanel: React.FC<{
               <div className="min-w-0 flex-1">
                 <p className="truncate font-bold text-[#1A242D] dark:text-slate-100">{product.title}</p>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                  {product.category} · {money(product.priceSLE)} ·{' '}
+                  {t(product.category)} · {money(product.priceSLE)} ·{' '}
                   <span
                     className={
                       product.stockCount <= 3
@@ -1297,9 +1294,9 @@ const ProductsPanel: React.FC<{
                         : undefined
                     }
                   >
-                    {product.stockCount} in stock
+                    {product.stockCount}{' '}{t('in stock')}
                   </span>
-                  {!product.isActive && ' · hidden'}
+                  {!product.isActive && t(' · hidden')}
                 </p>
               </div>
               <div className="flex items-center gap-1">
@@ -1308,11 +1305,11 @@ const ProductsPanel: React.FC<{
                     href={whatsappShareUrl(listingShareMessage(product, productShareLink(product.id)))}
                     target="_blank"
                     rel="noopener noreferrer"
-                    title={`Share ${product.title} on WhatsApp`}
+                    title={t('Share {title} on WhatsApp', { title: product.title })}
                     className="inline-flex h-8 items-center gap-1 rounded bg-[#1DA851] px-2 font-bold text-white hover:bg-[#168a42]"
                   >
                     <WhatsAppMark />
-                    Share
+                    {t('Share')}
                   </a>
                 )}
                 <button
@@ -1321,7 +1318,7 @@ const ProductsPanel: React.FC<{
                   className="inline-flex h-8 items-center gap-1 rounded border border-[#DCE1E5] px-2 font-bold hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800"
                 >
                   <Pencil className="h-3.5 w-3.5" aria-hidden="true" />
-                  Edit
+                  {t('Edit')}
                 </button>
                 {confirmDelete === product.id ? (
                   <>
@@ -1331,10 +1328,10 @@ const ProductsPanel: React.FC<{
                       disabled={busy}
                       className="inline-flex h-8 items-center gap-1 rounded bg-rose-600 px-2 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
                     >
-                      Confirm
+                      {t('Confirm')}
                     </button>
                     <button type="button" onClick={() => setConfirmDelete(null)} className="h-8 px-2 font-bold text-slate-500">
-                      Cancel
+                      {t('Cancel')}
                     </button>
                   </>
                 ) : (
@@ -1344,7 +1341,7 @@ const ProductsPanel: React.FC<{
                     className="inline-flex h-8 items-center gap-1 rounded border border-rose-300 px-2 font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
                   >
                     <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-                    Remove
+                    {t('Remove')}
                   </button>
                 )}
               </div>
@@ -1391,9 +1388,9 @@ const StoreSettingsPanel: React.FC<{
         payoutPhone: draft.payoutPhone,
         logo: draft.logo,
       });
-      await onSaved('Store profile saved');
+      await onSaved(t('Store profile saved'));
     } catch (err) {
-      setError(describeFailure(err, 'save your store'));
+      setError(describeFailure(err, i18nKey('save your store')));
     } finally {
       setBusy(false);
     }
@@ -1406,7 +1403,7 @@ const StoreSettingsPanel: React.FC<{
       await api.deleteMerchantStore(confirmName);
       onDeleted();
     } catch (err) {
-      setDeleteError(describeFailure(err, 'delete your store'));
+      setDeleteError(describeFailure(err, i18nKey('delete your store')));
     } finally {
       setDeleting(false);
     }
@@ -1425,7 +1422,7 @@ const StoreSettingsPanel: React.FC<{
   return (
     <form onSubmit={save} className="space-y-3">
       <div className="rounded border border-[#DCE1E5] bg-[#f5faff] p-2.5 dark:border-[#1E2E3D] dark:bg-[#152738]">
-        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">Public storefront</p>
+        <p className="text-[10px] font-bold uppercase tracking-wide text-slate-500 dark:text-slate-400">{t('Public storefront')}</p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           <code className="truncate text-[11px] text-[#0B3B60] dark:text-slate-200">/stores/{store.slug}</code>
           <button
@@ -1434,11 +1431,11 @@ const StoreSettingsPanel: React.FC<{
             className="inline-flex h-7 items-center gap-1 rounded border border-[#DCE1E5] bg-white px-2 text-[11px] font-bold hover:bg-slate-50 dark:border-slate-700 dark:bg-transparent dark:text-slate-200"
           >
             {copied ? <Check className="h-3 w-3" /> : <Copy className="h-3 w-3" />}
-            {copied ? 'Copied' : 'Copy link'}
+            {copied ? t('Copied') : t('Copy link')}
           </button>
         </div>
         <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
-          The store name and address stay fixed so existing links keep working.
+          {t('The store name and address stay fixed so existing links keep working.')}
         </p>
       </div>
 
@@ -1451,33 +1448,33 @@ const StoreSettingsPanel: React.FC<{
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
-          <label className="mb-1 block font-bold">Tagline</label>
+          <label className="mb-1 block font-bold">{t('Tagline')}</label>
           <input maxLength={160} value={draft.tagline} onChange={(event) => setDraft({ ...draft, tagline: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">Contact phone</label>
+          <label className="mb-1 block font-bold">{t('Contact phone')}</label>
           <input maxLength={40} value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">Fulfilment hub</label>
+          <label className="mb-1 block font-bold">{t('Fulfilment hub')}</label>
           <input maxLength={120} value={draft.locationHub} onChange={(event) => setDraft({ ...draft, locationHub: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">Province</label>
+          <label className="mb-1 block font-bold">{t('Province')}</label>
           <input maxLength={80} value={draft.province} onChange={(event) => setDraft({ ...draft, province: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">Showroom address</label>
+          <label className="mb-1 block font-bold">{t('Showroom address')}</label>
           <input maxLength={240} value={draft.streetAddress} onChange={(event) => setDraft({ ...draft, streetAddress: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">Payout provider</label>
+          <label className="mb-1 block font-bold">{t('Payout provider')}</label>
           <select
             value={draft.payoutProvider}
             onChange={(event) => setDraft({ ...draft, payoutProvider: event.target.value })}
             className={fieldClass}
           >
-            <option value="">Not set</option>
+            <option value="">{t('Not set')}</option>
             {PAYOUT_PROVIDERS.map((provider) => (
               <option key={provider.value} value={provider.value}>
                 {provider.label}
@@ -1490,17 +1487,17 @@ const StoreSettingsPanel: React.FC<{
           </select>
         </div>
         <div>
-          <label className="mb-1 block font-bold">Payout number</label>
+          <label className="mb-1 block font-bold">{t('Payout number')}</label>
           <input maxLength={40} value={draft.payoutPhone} onChange={(event) => setDraft({ ...draft, payoutPhone: event.target.value })} className={fieldClass} />
         </div>
       </div>
 
       <p className="text-[10px] text-slate-500 dark:text-slate-400">
-        We send your sales earnings to this mobile-money wallet.
+        {t('We send your sales earnings to this mobile-money wallet.')}
       </p>
 
       <div>
-        <label className="mb-1 block font-bold">About your store</label>
+        <label className="mb-1 block font-bold">{t('About your store')}</label>
         <textarea
           rows={3}
           maxLength={2000}
@@ -1510,11 +1507,11 @@ const StoreSettingsPanel: React.FC<{
         />
       </div>
 
-      <ImageField label="Store logo" noun="logo" value={draft.logo} onChange={(logo) => setDraft({ ...draft, logo })} />
+      <ImageField label={t('Store logo')} noun="logo" value={draft.logo} onChange={(logo) => setDraft({ ...draft, logo })} />
 
       {store.reviewNote && (
         <p className="rounded border border-[#DCE1E5] bg-slate-50 p-2 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800/40 dark:text-slate-300">
-          <span className="font-bold">Note from the review team:</span> {store.reviewNote}
+          <span className="font-bold">{t('Note from the review team:')}</span> {store.reviewNote}
         </p>
       )}
 
@@ -1530,17 +1527,16 @@ const StoreSettingsPanel: React.FC<{
         ) : (
           <Check className="h-3.5 w-3.5" />
         )}
-        {busy ? 'Saving…' : dirty ? 'Save store profile' : 'All changes saved'}
+        {busy ? t('Saving…') : dirty ? t('Save store profile') : t('All changes saved')}
       </button>
 
       <div className="space-y-2 rounded border border-rose-300 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-950/30">
         <p className="flex items-center gap-1.5 font-bold text-rose-800 dark:text-rose-200">
           <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          Delete this store
+          {t('Delete this store')}
         </p>
         <p className="text-[11px] text-rose-800 dark:text-rose-200">
-          This removes your storefront, every product and your payout details. Orders that
-          are still packed or with a courier must be completed first. This cannot be undone.
+          {t('This removes your storefront, every product and your payout details. Orders that are still packed or with a courier must be completed first. This cannot be undone.')}
         </p>
         {deleteError && (
           <p className="font-bold text-rose-800 dark:text-rose-200">{deleteError}</p>
@@ -1556,18 +1552,18 @@ const StoreSettingsPanel: React.FC<{
             className="inline-flex h-8 items-center gap-1.5 rounded border border-rose-400 bg-white px-3 font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-700 dark:bg-transparent dark:text-rose-200 dark:hover:bg-rose-900/40"
           >
             <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            Delete store…
+            {t('Delete store…')}
           </button>
         ) : (
           <div className="space-y-1.5">
             <label className="block font-bold text-rose-800 dark:text-rose-200">
-              Type <span className="underline">{store.name}</span> to confirm
+              {t('Type')}{' '}<span className="underline">{store.name}</span>{' '}{t('to confirm')}
             </label>
             <div className="flex flex-wrap items-center gap-1.5">
               <input
                 value={confirmName}
                 onChange={(event) => setConfirmName(event.target.value)}
-                aria-label={`Type ${store.name} to confirm deletion`}
+                aria-label={t('Type {name} to confirm deletion', { name: store.name })}
                 placeholder={store.name}
                 className="h-8 min-w-0 flex-1 rounded border border-rose-300 bg-white px-2 text-[11px] dark:border-rose-700 dark:bg-[#0E1720] dark:text-slate-100"
               />
@@ -1582,7 +1578,7 @@ const StoreSettingsPanel: React.FC<{
                 className="inline-flex h-8 items-center gap-1.5 rounded bg-rose-600 px-3 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
               >
                 {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                {deleting ? 'Deleting…' : 'Delete permanently'}
+                {deleting ? t('Deleting…') : t('Delete permanently')}
               </button>
               <button
                 type="button"
@@ -1592,7 +1588,7 @@ const StoreSettingsPanel: React.FC<{
                 }}
                 className="h-8 rounded px-2 font-bold text-rose-700 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-900/40"
               >
-                Cancel
+                {t('Cancel')}
               </button>
             </div>
           </div>

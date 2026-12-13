@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { MessageSquare, Star } from 'lucide-react';
 import { api, type StoreReview } from '../services/api';
 import type { VendorStore } from '../types';
+import { t } from '../lib/i18n';
 
 interface StoreReviewsFeedProps {
   store: VendorStore;
@@ -51,27 +52,28 @@ export const StoreReviewsFeed: React.FC<StoreReviewsFeedProps> = ({ store }) => 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="flex items-center gap-1.5 text-xs font-extrabold text-[#1A242D] dark:text-[#F1F5F9]">
           <MessageSquare className="h-3.5 w-3.5 text-[#0B3B60] dark:text-[#38BDF8]" aria-hidden="true" />
-          Buyer reviews
+          {t('Buyer reviews')}
         </h3>
         {summary.count > 0 ? (
           <span className="flex items-center gap-1 text-[11px] font-semibold text-[#5A6872] dark:text-slate-400">
             <Star className="h-3.5 w-3.5 fill-[#d97706] text-[#d97706]" aria-hidden="true" />
             <span className="text-[#d97706]">{summary.rating.toFixed(2)}</span>
             <span>
-              from {summary.count} buyer rating{summary.count === 1 ? '' : 's'}
+              {summary.count === 1
+                ? t('from {count} buyer rating', { count: summary.count })
+                : t('from {count} buyer ratings', { count: summary.count })}
             </span>
           </span>
         ) : (
-          <span className="text-[11px] text-[#5A6872] dark:text-slate-400">No buyer ratings yet</span>
+          <span className="text-[11px] text-[#5A6872] dark:text-slate-400">{t('No buyer ratings yet')}</span>
         )}
       </div>
 
       {isLoading ? (
-        <p className="mt-2 text-[11px] text-[#5A6872] dark:text-slate-400">Loading reviews…</p>
+        <p className="mt-2 text-[11px] text-[#5A6872] dark:text-slate-400">{t('Loading reviews…')}</p>
       ) : reviews.length === 0 ? (
         <p className="mt-2 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
-          Nobody has rated this store yet. Buyers can rate it after their delivery is
-          confirmed, and their stars appear here.
+          {t('Nobody has rated this store yet. Buyers can rate it after their delivery is confirmed, and their stars appear here.')}
         </p>
       ) : (
         <ul className="mt-2 space-y-2">
@@ -81,7 +83,7 @@ export const StoreReviewsFeed: React.FC<StoreReviewsFeedProps> = ({ store }) => 
               className="rounded-lg border border-[#E7ECF0] bg-[#F8FAFC] p-2.5 dark:border-[#1E2E3D] dark:bg-[#0A141D]"
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-0.5" aria-label={`${review.rating} out of 5 stars`}>
+                <span className="flex items-center gap-0.5" aria-label={t('{rating} out of 5 stars', { rating: review.rating })}>
                   {[1, 2, 3, 4, 5].map((star) => (
                     <Star
                       key={star}
@@ -94,7 +96,7 @@ export const StoreReviewsFeed: React.FC<StoreReviewsFeedProps> = ({ store }) => 
                     />
                   ))}
                   <span className="ml-1 text-[10px] font-semibold text-[#42474e] dark:text-slate-300">
-                    Verified buyer
+                    {t('Verified buyer')}
                   </span>
                 </span>
                 <span className="text-[10px] text-[#5A6872] dark:text-slate-500">

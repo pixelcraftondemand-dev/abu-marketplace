@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Loader2, MapPin, PackageCheck, Phone, Truck } from 'lucide-react';
 import type { MerchantSaleRow } from '../services/api';
+import { i18nKey, t } from '../lib/i18n';
 
 export type SaleStage = 'packed' | 'dispatched' | 'delivered';
 export type UpdateSale = (
@@ -10,9 +11,9 @@ export type UpdateSale = (
 ) => Promise<void>;
 
 const NEXT: Partial<Record<MerchantSaleRow['status'], { status: SaleStage; label: string }>> = {
-  placed: { status: 'packed', label: 'Mark as packed' },
-  packed: { status: 'dispatched', label: 'Send it out' },
-  dispatched: { status: 'delivered', label: 'Mark as delivered' },
+  placed: { status: 'packed', label: i18nKey('Mark as packed') },
+  packed: { status: 'dispatched', label: i18nKey('Send it out') },
+  dispatched: { status: 'delivered', label: i18nKey('Mark as delivered') },
 };
 
 const inputClass =
@@ -34,7 +35,7 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
       await onUpdate(sale.orderId, next.status, rider);
       setAskCourier(false);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not update the tracking. Please try again.');
+      setError(err instanceof Error ? err.message : t('Could not update the tracking. Please try again.'));
     } finally {
       setIsBusy(false);
     }
@@ -49,7 +50,7 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
           {address && (
             <p className="flex items-start gap-1.5">
               <MapPin className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />
-              <span>Deliver to {address}</span>
+              <span>{t('Deliver to')}{' '}{address}</span>
             </p>
           )}
           {sale.phone && (
@@ -65,7 +66,7 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
 
       {next && sale.awaitingPayment && (
         <p className="text-[11px] font-semibold text-amber-700 dark:text-amber-300">
-          Waiting for the buyer’s payment. You will get a message when it arrives.
+          {t('Waiting for the buyer’s payment. You will get a message when it arrives.')}
         </p>
       )}
 
@@ -83,7 +84,7 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
           ) : (
             <PackageCheck className="h-4 w-4" aria-hidden="true" />
           )}
-          {next.label}
+          {t(next.label)}
         </button>
       )}
 
@@ -94,7 +95,7 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
             const name = courier.name.trim();
             const phone = courier.phone.trim();
             if (Boolean(name) !== Boolean(phone)) {
-              setError('Add both the name and the phone number, or leave both empty.');
+              setError(t('Add both the name and the phone number, or leave both empty.'));
               return;
             }
             void move(name && phone ? { name, phone } : undefined);
@@ -102,15 +103,15 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
           className="space-y-2 rounded-lg border border-slate-200 p-2.5 dark:border-[#1E2E3D]"
         >
           <p className="text-[11px] text-slate-700 dark:text-slate-300">
-            Who is carrying it? Leave this empty if you are delivering it yourself.
+            {t('Who is carrying it? Leave this empty if you are delivering it yourself.')}
           </p>
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <input
               value={courier.name}
               onChange={(event) => setCourier({ ...courier, name: event.target.value })}
               maxLength={120}
-              aria-label="Courier name"
-              placeholder="Name"
+              aria-label={t('Courier name')}
+              placeholder={t('Name')}
               className={inputClass}
             />
             <input
@@ -118,8 +119,8 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
               onChange={(event) => setCourier({ ...courier, phone: event.target.value })}
               maxLength={40}
               inputMode="tel"
-              aria-label="Courier phone"
-              placeholder="Phone number"
+              aria-label={t('Courier phone')}
+              placeholder={t('Phone number')}
               className={inputClass}
             />
           </div>
@@ -130,14 +131,14 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onUpdate: UpdateSal
               className="inline-flex h-10 items-center gap-1.5 rounded-lg bg-[#00875A] px-3.5 text-xs font-bold text-white hover:bg-[#00704A] disabled:opacity-60 cursor-pointer"
             >
               {isBusy && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              It’s on the way
+              {t('It’s on the way')}
             </button>
             <button
               type="button"
               onClick={() => setAskCourier(false)}
               className="h-10 rounded-lg px-3 text-xs font-bold text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10 cursor-pointer"
             >
-              Cancel
+              {t('Cancel')}
             </button>
           </div>
         </form>

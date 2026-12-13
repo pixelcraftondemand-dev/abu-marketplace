@@ -1,6 +1,7 @@
 import React, { createContext, useContext } from 'react';
 import type { LocationNode } from '../types';
 import { SIERRA_LEONE_LOCATIONS } from '../data/mockData';
+import { activeLanguage } from './i18n';
 import {
   countryInfo,
   countryName,
@@ -29,6 +30,10 @@ export interface MarketContextValue {
   rates: ExchangeRates | null;
   ratesAsOf: string | null;
   ratesSource: 'exchangerate-api' | 'reference' | null;
+  /** Switches the shop language and remembers the choice. */
+  setLanguage?: (language: LanguageCode) => void;
+  /** Changes when a dictionary finishes loading, so memoised screens redraw their text. */
+  textVersion?: number;
 }
 
 export const DEFAULT_MARKET: MarketContextValue = {
@@ -60,7 +65,7 @@ export function marketForLocation(location: LocationNode, base: Omit<MarketConte
 }
 
 /** "🇳🇬 Nigeria" for a country destination, "Freetown" for a Sierra Leone delivery area. */
-export function deliveryLabel(location: LocationNode, language: LanguageCode = 'en'): string {
+export function deliveryLabel(location: LocationNode, language: LanguageCode = activeLanguage()): string {
   const country = location.country ?? destinationCountry(location.id);
   if (country !== 'SL' || location.country) {
     return `${countryInfo(country).flag} ${countryName(country, language)}`;

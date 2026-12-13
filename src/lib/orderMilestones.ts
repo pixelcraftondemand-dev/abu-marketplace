@@ -1,5 +1,6 @@
 import type { Order } from '../types';
 import type { AppNotification } from '../services/api';
+import { i18nKey, t } from './i18n';
 
 /** Notification types that report a parcel moving, rather than a receipt or a system note. */
 const MILESTONE_NOTIFICATION_TYPES = new Set([
@@ -31,24 +32,24 @@ export function isOrderMilestoneNotification(notification: AppNotification): boo
  * confirmed or handed-over parcel keeps its real label instead of falling back to "placed".
  */
 const STATUS_LABELS: Record<string, string> = {
-  placed: 'Order received',
-  pending_payment: 'Awaiting payment',
-  paid_in_escrow: 'Payment secured',
-  confirmed: 'Confirmed by merchant',
-  packed: 'Packed',
-  handed_to_rider: 'Handed to rider',
-  in_transit: 'On the way',
-  delivered: 'Delivered',
-  completed: 'Completed',
-  cancelled: 'Cancelled',
-  disputed: 'Under review',
-  refunded: 'Refunded',
-  failed: 'Delivery attempt failed',
+  placed: i18nKey('Order received'),
+  pending_payment: i18nKey('Awaiting payment'),
+  paid_in_escrow: i18nKey('Payment secured'),
+  confirmed: i18nKey('Confirmed by merchant'),
+  packed: i18nKey('Packed'),
+  handed_to_rider: i18nKey('Handed to rider'),
+  in_transit: i18nKey('On the way'),
+  delivered: i18nKey('Delivered'),
+  completed: i18nKey('Completed'),
+  cancelled: i18nKey('Cancelled'),
+  disputed: i18nKey('Under review'),
+  refunded: i18nKey('Refunded'),
+  failed: i18nKey('Delivery attempt failed'),
 };
 
 /** A short, human-readable state for an order card. */
 export function orderStatusLabel(order: Pick<Order, 'orderStatus' | 'shipmentStatus'>): string {
-  return STATUS_LABELS[String(order.shipmentStatus || order.orderStatus)] || 'Order received';
+  return t(STATUS_LABELS[String(order.shipmentStatus || order.orderStatus)] || 'Order received');
 }
 
 /** Delivered, cancelled, refunded and completed are the end of the road. */

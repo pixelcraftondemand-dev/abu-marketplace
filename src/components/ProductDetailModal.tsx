@@ -19,7 +19,8 @@ import { Product, LocationNode, MobileMoneyProvider } from '../types';
 import { getProductOptions } from '../lib/productOptions';
 import { SHARE_ORIGIN } from '../lib/share';
 import { useListingPrice, useMarket } from '../lib/market';
-import { CURRENCIES, countryName, formatAmount, formatMoney } from '../lib/westAfrica';
+import { CURRENCIES, formatAmount, formatMoney } from '../lib/westAfrica';
+import { countryLabel, currencyLabel, t } from '../lib/i18n';
 
 // A shared product link must point at the public site, not at whatever host the
 // sharer happens to be browsing (a preview or proxy URL). In development the local
@@ -58,7 +59,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const price = useListingPrice(product);
   const mark = CURRENCIES[price.currency];
   // The item is delivered in its seller's country, which may not be the shopper's.
-  const deliveredIn = countryName(price.country);
+  const deliveredIn = countryLabel(price.country);
   const shopperIsThere = price.country === market.country;
 
   // Web Share API with WhatsApp and Clipboard Fallback
@@ -70,14 +71,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     const shareUrl = `${shareOrigin}/p/${encodeURIComponent(product.id)}`;
 
     const shareTitle = `${product.title} - ABU Marketplace`;
-    const shareMessage = `Check out "${product.title}" on ABU Marketplace for ${priceFormatted}!\nPay when it is delivered in ${deliveredIn}:\n${shareUrl}`;
+    const shareMessage = `${t('Check out "{title}" on ABU Marketplace for {price}!', { title: product.title, price: priceFormatted })}\n${t('Pay when it is delivered in {country}:', { country: deliveredIn })}\n${shareUrl}`;
 
     // 1. Try Web Share API (native on mobile devices - Android/iOS WhatsApp chooser)
     if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
           title: shareTitle,
-          text: `Check out "${product.title}" on ABU Marketplace for ${priceFormatted}!`,
+          text: t('Check out "{title}" on ABU Marketplace for {price}!', { title: product.title, price: priceFormatted }),
           url: shareUrl,
         });
         setShareSuccess(true);
@@ -120,7 +121,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
         {/* Sticky Header with Share & Close Controls */}
         <div className="sticky top-0 z-10 bg-white/95 dark:bg-[#111D27]/95 backdrop-blur-xs px-4 py-3 border-b border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-between">
           <div className="flex items-center gap-2 text-xs text-[#5A6872] dark:text-slate-400">
-            <span className="hidden xs:inline">{product.category}</span>
+            <span className="hidden xs:inline">{t(product.category)}</span>
             <span aria-hidden="true" className="hidden xs:inline">/</span>
             <span className="font-semibold text-[#0B3B60] dark:text-[#38BDF8] truncate max-w-[160px] sm:max-w-md">
               {product.title}
@@ -132,18 +133,18 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <button
               onClick={handleShareProduct}
               className="h-8 px-2.5 sm:px-3 rounded-full bg-emerald-50 hover:bg-emerald-100 dark:bg-[#06291C] dark:hover:bg-[#0B3D2B] text-[#00875A] dark:text-[#8df7c1] border border-emerald-300 dark:border-emerald-600/60 transition-all text-xs font-bold flex items-center gap-1.5 cursor-pointer shadow-2xs active:scale-95"
-              title="Share via WhatsApp or Web Share"
-              aria-label="Share product"
+              title={t('Share via WhatsApp or Web Share')}
+              aria-label={t('Share product')}
             >
               {shareSuccess ? (
                 <>
                   <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                  <span className="text-[11px]">Link Shared!</span>
+                  <span className="text-[11px]">{t('Link Shared!')}</span>
                 </>
               ) : (
                 <>
                   <Share2 className="w-3.5 h-3.5 shrink-0" />
-                  <span>Share</span>
+                  <span>{t('Share')}</span>
                 </>
               )}
             </button>
@@ -151,7 +152,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             <button
               onClick={onClose}
               className="w-8 h-8 sm:w-9 sm:h-9 rounded-full hover:bg-slate-100 dark:hover:bg-slate-800 text-[#5A6872] dark:text-slate-400 hover:text-[#0f1d26] dark:hover:text-white transition-colors cursor-pointer flex items-center justify-center"
-              aria-label="Close dialog"
+              aria-label={t('Close dialog')}
             >
               <X className="w-5 h-5" />
             </button>
@@ -177,8 +178,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   type="button"
                   onClick={handleShareProduct}
                   className="p-2 rounded-full bg-white/90 dark:bg-slate-900/90 shadow hover:bg-white dark:hover:bg-slate-800 transition-transform active:scale-95 text-slate-700 dark:text-slate-200 hover:text-[#00875A] dark:hover:text-[#8df7c1] cursor-pointer"
-                  title="Share product link"
-                  aria-label="Share product"
+                  title={t('Share product link')}
+                  aria-label={t('Share product')}
                 >
                   {shareSuccess ? <Check className="w-4 h-4 text-emerald-600 dark:text-emerald-400" /> : <Share2 className="w-4 h-4" />}
                 </button>
@@ -188,7 +189,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   className={`p-2 rounded-full bg-white/90 dark:bg-slate-900/90 shadow hover:bg-white dark:hover:bg-slate-800 transition-colors cursor-pointer ${
                     isWishlisted ? 'text-[#0B3B60] dark:text-[#38BDF8]' : 'text-gray-500 hover:text-[#0B3B60] dark:hover:text-[#38BDF8]'
                   }`}
-                  aria-label="Save to Wishlist"
+                  aria-label={t('Save to Wishlist')}
                 >
                   <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-current' : ''}`} />
                 </button>
@@ -204,17 +205,17 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
                 <div className="text-[11px] text-[#42474e] dark:text-slate-300">
                   {product.sellerLocation}
-                  {product.sellerRating > 0 && <> · {product.sellerRating} ★ from buyers</>}
+                  {product.sellerRating > 0 && <> · {product.sellerRating}{' '}{t('★ from buyers')}</>}
                 </div>
                 <div className="text-[10px] text-[#5A6872] dark:text-slate-400">
-                  ABU checked this seller before the listing went live.
+                  {t('ABU checked this seller before the listing went live.')}
                 </div>
               </div>
                               <span
-                title="ABU checked this seller's application before the listing went live."
+                title={t('ABU checked this seller\'s application before the listing went live.')}
                 className="text-[11px] font-bold text-[#00875A] dark:text-emerald-300 bg-white dark:bg-[#0E1720] px-2 py-1 rounded border border-[#00875A]/20 dark:border-emerald-500/30"
               >
-                Reviewed seller
+                {t('Reviewed seller')}
               </span>
             </div>
           </div>
@@ -241,12 +242,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                     </span>
                   </>
                 ) : (
-                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">New listing · No reviews yet</span>
+                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">{t('New listing · No reviews yet')}</span>
                 )}
                 {product.soldCount > 0 && (
                   <>
                     <span>·</span>
-                    <span className="text-[#00875A] dark:text-[#8df7c1] font-semibold">{product.soldCount} sold</span>
+                    <span className="text-[#00875A] dark:text-[#8df7c1] font-semibold">{t('{count} sold', { count: product.soldCount })}</span>
                   </>
                 )}
               </div>
@@ -268,14 +269,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
                 {price.estimate && (
                   <p className="text-xs text-[#5A6872] dark:text-slate-400 mt-0.5">
-                    {price.estimate} in {CURRENCIES[market.currency].name.en}, at today's rate. You pay in {CURRENCIES[price.currency].name.en}.
+                    {t('{estimate} in {currency}, at today’s rate. You pay in {payCurrency}.', { estimate: price.estimate, currency: currencyLabel(market.currency), payCurrency: currencyLabel(price.currency) })}
                   </p>
                 )}
 
                 {/* Stock info */}
                 <div className="mt-1.5 flex items-center gap-1.5 text-xs text-[#00875A] dark:text-emerald-400 font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>Available for immediate dispatch from {product.sellerLocation}</span>
+                  <span>{t('Available for immediate dispatch from')}{' '}{product.sellerLocation}</span>
                 </div>
               </div>
 
@@ -284,12 +285,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 <div className="bg-white dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] mb-4 text-xs space-y-1">
                   <div className="flex items-center gap-1.5 font-bold text-[#1A242D] dark:text-slate-100">
                     <Truck className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8]" />
-                    <span>Delivered in {deliveredIn}</span>
+                    <span>{t('Delivered in {country}', { country: deliveredIn })}</span>
                   </div>
                   <p className="text-[#5A6872] dark:text-slate-400">
                     {price.country === 'SL'
-                      ? 'ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.'
-                      : `The seller delivers inside ${deliveredIn}. You pay on delivery, and the seller agrees the delivery cost with you.`}
+                      ? t('ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.')
+                      : t('The seller delivers inside {deliveredIn}. You pay on delivery, and the seller agrees the delivery cost with you.', { deliveredIn })}
                   </p>
                 </div>
               )}
@@ -300,21 +301,21 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 <div className="flex items-center justify-between mb-1.5">
                   <div className="flex items-center gap-1.5 font-bold text-[#1A242D] dark:text-slate-100">
                     <Truck className="w-4 h-4 text-[#0B3B60] dark:text-[#38BDF8]" />
-                    <span>Fulfillment to {currentLocation.name}</span>
+                    <span>{t('Fulfillment to')}{' '}{currentLocation.name}</span>
                   </div>
                   <button
                     onClick={onOpenLocationPicker}
                     className="text-[#0B3B60] dark:text-[#38BDF8] font-semibold underline text-[11px] cursor-pointer"
                   >
-                    Change City
+                    {t('Change City')}
                   </button>
                 </div>
                 <div className="text-[#5A6872] dark:text-slate-400 flex items-center justify-between">
-                  <span>Transit Time: <strong className="text-[#1A242D] dark:text-slate-200">{currentLocation.transitTime}</strong></span>
-                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">Fee: {formatMoney(currentLocation.deliveryFeeSLE, 'SLE')}</span>
+                  <span>{t('Transit Time:')}{' '}<strong className="text-[#1A242D] dark:text-slate-200">{t(currentLocation.transitTime)}</strong></span>
+                  <span className="font-semibold text-[#1A242D] dark:text-slate-200">{t('Fee:')}{' '}{formatMoney(currentLocation.deliveryFeeSLE, 'SLE')}</span>
                 </div>
                 <div className="text-[11px] text-[#00875A] dark:text-[#8df7c1] mt-1 font-medium">
-                  Dispatched via {currentLocation.hubName}
+                  {t('Dispatched via')}{' '}{currentLocation.hubName}
                 </div>
               </div>
               )}
@@ -324,13 +325,13 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 <div className="mb-4">
                   <div className="flex items-center justify-between mb-1.5">
                     <span className="text-xs font-bold text-[#1A242D] dark:text-slate-200">
-                      {options.label}: <span className="text-[#D84315]">*</span>
+                      {t(options.label)}: <span className="text-[#D84315]">*</span>
                     </span>
                     <span className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                      {selectedVariant ? `Selected: ${selectedVariant}` : 'Required before adding to cart'}
+                      {selectedVariant ? t('Selected: {selectedVariant}', { selectedVariant }) : t('Required before adding to cart')}
                     </span>
                   </div>
-                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={`Choose a ${options.label.toLowerCase()}`}>
+                  <div className="flex flex-wrap gap-1.5" role="radiogroup" aria-label={t('Choose a {0}', { '0': t(options.label).toLowerCase() })}>
                     {options.values.map((value) => (
                       <button
                         key={value}
@@ -353,7 +354,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
 
               {/* Quantity Stepper */}
               <div className="flex items-center gap-3 mb-4">
-                <span className="text-xs font-bold text-[#1A242D] dark:text-slate-200">Quantity:</span>
+                <span className="text-xs font-bold text-[#1A242D] dark:text-slate-200">{t('Quantity:')}</span>
                 <div className="flex items-center border border-[#DCE1E5] dark:border-[#1E2E3D] rounded bg-white dark:bg-[#0E1720]">
                   <button
                     onClick={() => setQuantity(Math.max(1, quantity - 1))}
@@ -380,7 +381,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {/* Add to Cart */}
               <button
                 disabled={needsVariant}
-                title={needsVariant ? `Choose a ${options?.label.toLowerCase()} first` : undefined}
+                title={needsVariant ? t('Choose a {0} first', { '0': t(options?.label ?? '').toLowerCase() }) : undefined}
                 onClick={() => {
                   onAddToCart(product, quantity, selectedVariant || undefined);
                   onClose();
@@ -388,14 +389,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 className="w-full h-10 bg-[#0B3B60] hover:bg-[#002541] dark:bg-sky-600 dark:hover:bg-sky-700 disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
                 <ShoppingCart className="w-4 h-4" />
-                <span>Add to Cart ({formatMoney(product.priceSLE * quantity, price.currency, market.language)})</span>
+                <span>{t('Add to Cart (')}{formatMoney(product.priceSLE * quantity, price.currency, market.language)})</span>
               </button>
 
               {/* Pay on Delivery Instant Checkout */}
               <div>
                 <button
                   disabled={needsVariant}
-                  title={needsVariant ? `Choose a ${options?.label.toLowerCase()} first` : undefined}
+                  title={needsVariant ? t('Choose a {0} first', { '0': t(options?.label ?? '').toLowerCase() }) : undefined}
                   onClick={() => {
                     onFastBuy(product, quantity, 'cash', selectedVariant || undefined);
                     onClose();
@@ -403,7 +404,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   className="w-full h-10 bg-[#00875A] hover:bg-[#00704a] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
                 >
                   <Zap className="w-3.5 h-3.5" />
-                  <span>Order Now (Pay on Delivery)</span>
+                  <span>{t('Order Now (Pay on Delivery)')}</span>
                 </button>
               </div>
 
@@ -412,12 +413,12 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 type="button"
                 onClick={handleShareProduct}
                 className="w-full h-9.5 bg-[#25D366]/10 hover:bg-[#25D366]/20 dark:bg-[#25D366]/15 dark:hover:bg-[#25D366]/25 text-[#128C7E] dark:text-[#25D366] border border-[#25D366]/40 dark:border-[#25D366]/50 rounded font-bold text-xs flex items-center justify-center gap-2 transition-all cursor-pointer shadow-2xs active:scale-[0.99]"
-                title="Share this product on WhatsApp"
+                title={t('Share this product on WhatsApp')}
               >
                 <svg className="w-4 h-4 fill-current shrink-0" viewBox="0 0 24 24" aria-hidden="true">
                   <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z" />
                 </svg>
-                <span>{shareSuccess ? 'Link Shared via WhatsApp!' : 'Share via WhatsApp'}</span>
+                <span>{shareSuccess ? t('Link Shared via WhatsApp!') : t('Share via WhatsApp')}</span>
                 {shareSuccess && (
                   <Check className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0 ml-1" />
                 )}
@@ -437,7 +438,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   : 'text-[#5A6872] dark:text-slate-400 hover:text-[#1A242D] dark:hover:text-white'
               }`}
             >
-              Specifications & Features
+              {t('Specifications & Features')}
             </button>
             <button
               onClick={() => setActiveTab('reviews')}
@@ -447,7 +448,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   : 'text-[#5A6872] dark:text-slate-400 hover:text-[#1A242D] dark:hover:text-white'
               }`}
             >
-              Customer Reviews
+              {t('Customer Reviews')}
             </button>
           </div>
 
@@ -456,14 +457,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {/* Left: Description & Key Highlights */}
               <div>
                 <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                  Overview
+                  {t('Overview')}
                 </h4>
                 <p className="text-[#42474e] dark:text-slate-300 leading-relaxed mb-4">
                   {product.description}
                 </p>
 
                 <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                  Key Features
+                  {t('Key Features')}
                 </h4>
                 <ul className="space-y-1.5">
                   {product.features.map((feature, idx) => (
@@ -478,7 +479,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               {/* Right: Technical Specifications Table */}
               <div>
                 <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                  Technical Specifications
+                  {t('Technical Specifications')}
                 </h4>
                 <div className="border border-[#DCE1E5] dark:border-[#1E2E3D] rounded overflow-hidden">
                   <table className="w-full text-left text-xs">
@@ -503,7 +504,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
             </div>
           ) : (
             <p className="max-w-[60ch] text-sm leading-relaxed text-[#42474e] dark:text-slate-300">
-              Buyers rate the store once their order arrives. Open {product.sellerName}’s store to read what they said.
+              {t('Buyers rate the store once their order arrives. Open the store of {seller} to read what they said.', { seller: product.sellerName })}
             </p>
           )}
         </div>

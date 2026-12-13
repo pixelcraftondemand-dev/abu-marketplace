@@ -2,7 +2,8 @@ import React, { useState, memo } from 'react';
 import { Heart, Plus, CheckCircle2, Sparkles, Sun, Smartphone, Headphones, UtensilsCrossed, ShoppingBag } from 'lucide-react';
 import { Product } from '../types';
 import { useListingPrice, useMarket } from '../lib/market';
-import { CURRENCIES, countryInfo, countryName, formatAmount, formatMoney } from '../lib/westAfrica';
+import { CURRENCIES, countryInfo, formatAmount, formatMoney } from '../lib/westAfrica';
+import { countryLabel, t } from '../lib/i18n';
 
 interface ProductCardProps {
   product: Product;
@@ -97,7 +98,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8FAFC] to-[#EDF2F7] dark:from-[#091118] dark:to-[#15222E] p-3 text-center select-none">
             {renderCategoryFallbackIcon()}
             <span className="text-[10px] font-bold text-[#5A6872] dark:text-slate-400 mt-1 line-clamp-1">
-              {product.category}
+              {t(product.category)}
             </span>
             <span className="text-[9px] text-[#8A99A8] dark:text-slate-500 line-clamp-1 max-w-[120px]">
               {product.title}
@@ -125,7 +126,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           className={`absolute top-2 right-2 w-7 h-7 sm:w-7 sm:h-7 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs hover:bg-white dark:hover:bg-slate-800 transition-all shadow-2xs cursor-pointer flex items-center justify-center active:scale-95 ${
             isWishlisted ? 'text-[#0B3B60] dark:text-[#38BDF8]' : 'text-gray-400 hover:text-[#0B3B60] dark:hover:text-[#38BDF8]'
           }`}
-          aria-label={isWishlisted ? 'Remove from wishlist' : 'Add to wishlist'}
+          aria-label={isWishlisted ? t('Remove from wishlist') : t('Add to wishlist')}
         >
           <Heart
             className={`w-3.5 h-3.5 ${isWishlisted ? 'fill-current' : ''}`}
@@ -145,7 +146,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           </div>
           {elsewhere && (
             <div className="text-[10px] text-[#5A6872] dark:text-slate-400 truncate mb-0.5">
-              {countryInfo(price.country).flag} Delivered in {countryName(price.country)}
+              {countryInfo(price.country).flag}{' '}{t('Delivered in {country}', { country: countryLabel(price.country) })}
             </div>
           )}
 
@@ -173,7 +174,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
               </span>
             )}
             {price.estimate && (
-              <span className="text-[10px] text-[#5A6872] dark:text-slate-400 tabular-nums whitespace-nowrap" title="Estimate in your currency at today's rate">
+              <span className="text-[10px] text-[#5A6872] dark:text-slate-400 tabular-nums whitespace-nowrap" title={t('Estimate in your currency at today\'s rate')}>
                 {price.estimate}
               </span>
             )}
@@ -183,8 +184,8 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
             type="button"
             onClick={(e) => onAddToCart(product, e)}
             className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0B3B60] to-[#002541] hover:from-[#00875A] hover:to-[#00704A] text-white flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 shadow-sm ring-2 ring-transparent hover:ring-[#8df7c1]/40"
-            title="Add to cart"
-            aria-label="Add to cart"
+            title={t('Add to cart')}
+            aria-label={t('Add to cart')}
           >
             <Plus className="w-4 h-4" />
           </button>

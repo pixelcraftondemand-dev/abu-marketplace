@@ -3,6 +3,7 @@ import { CheckCircle2, ClipboardList, Inbox, MailOpen, Package, ShoppingBag, X, 
 import type { InboxMessage } from '../lib/inbox';
 import { SaleTracking, type UpdateSale } from './SaleTracking';
 import { ShareOnWhatsApp } from './ShareOnWhatsApp';
+import { t } from '../lib/i18n';
 
 interface ApplicationInboxProps {
   isOpen: boolean;
@@ -60,10 +61,10 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
             <Inbox className="h-5 w-5 text-[#8df7c1]" aria-hidden="true" />
             <div>
               <h2 id="application-inbox-title" className="text-sm font-black">
-                Inbox
+                {t('Inbox')}
               </h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                {unreadCount > 0 ? `${unreadCount} unread message${unreadCount === 1 ? '' : 's'}` : 'You are all caught up'}
+                {unreadCount > 0 ? (unreadCount === 1 ? t('1 unread message') : t('{count} unread messages', { count: unreadCount })) : t('You are all caught up')}
               </p>
             </div>
           </div>
@@ -75,13 +76,13 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                 className="inline-flex h-8 items-center gap-1 rounded-full border border-[#8df7c1]/50 px-2.5 text-[11px] font-bold text-[#8df7c1] hover:bg-[#8df7c1]/10"
               >
                 <MailOpen className="h-3.5 w-3.5" aria-hidden="true" />
-                Mark all read
+                {t('Mark all read')}
               </button>
             )}
             <button
               type="button"
               onClick={onClose}
-              aria-label="Close inbox"
+              aria-label={t('Close inbox')}
               className="rounded-full bg-black/40 p-1.5 text-white hover:bg-black/60"
             >
               <X className="h-4 w-4" />
@@ -93,9 +94,9 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
           {messages.length === 0 ? (
             <div className="rounded-xl border border-dashed border-slate-300 bg-slate-50 p-6 text-center dark:border-[#1E2E3D] dark:bg-[#0E1720]">
               <Inbox className="mx-auto h-7 w-7 text-slate-400" aria-hidden="true" />
-              <p className="mt-2 text-xs font-bold text-slate-800 dark:text-white">No messages yet</p>
+              <p className="mt-2 text-xs font-bold text-slate-800 dark:text-white">{t('No messages yet')}</p>
               <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                When someone buys from you, the order appears here. So do updates about your applications.
+                {t('When someone buys from you, the order appears here. So do updates about your applications.')}
               </p>
             </div>
           ) : (
@@ -140,7 +141,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                           <p className="text-xs font-extrabold text-slate-900 dark:text-white">
                             {message.title}
                             {message.unread && (
-                              <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#00875A] align-middle dark:bg-[#8df7c1]" aria-label="Unread" />
+                              <span className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#00875A] align-middle dark:bg-[#8df7c1]" aria-label={t('Unread')} />
                             )}
                           </p>
                           <time className="shrink-0 text-[10px] text-slate-500 dark:text-slate-400" dateTime={message.date}>
@@ -154,8 +155,8 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                           <div className="mt-2 rounded-lg border border-emerald-200 bg-emerald-50/60 p-2 dark:border-emerald-800/60 dark:bg-emerald-950/30">
                             <p className="mb-1.5 text-[10px] leading-snug text-slate-700 dark:text-slate-300">
                               {message.applicationKind === 'store'
-                                ? 'Once your products are in, send your store to your customers. They can order and pay when it is delivered.'
-                                : 'Send it to your customers. They see the photo and price, and pay when it is delivered.'}
+                                ? t('Once your products are in, send your store to your customers. They can order and pay when it is delivered.')
+                                : t('Send it to your customers. They see the photo and price, and pay when it is delivered.')}
                             </p>
                             <ShareOnWhatsApp link={message.share.link} message={message.share.message} />
                           </div>
@@ -168,7 +169,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                             className="mt-2 inline-flex h-7 items-center gap-1 rounded border border-[#0B3B60] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
                           >
                             <Package className="h-3 w-3" aria-hidden="true" />
-                            Open in my store
+                            {t('Open in my store')}
                           </button>
                         )}
                       </div>
@@ -187,7 +188,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
             className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#00875A] text-xs font-bold text-white hover:bg-[#00704A]"
           >
             <ClipboardList className="h-4 w-4" aria-hidden="true" />
-            View my applications
+            {t('View my applications')}
           </button>
         </div>
       </div>

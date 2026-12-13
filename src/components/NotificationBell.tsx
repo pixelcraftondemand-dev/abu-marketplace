@@ -5,6 +5,7 @@ import { formatNotificationTime } from '../lib/notifications';
 import { isSaleNotification } from '../lib/orderMilestones';
 import { isEmptyStoreReminder } from '../lib/emptyStore';
 import { NotificationIcon } from './NotificationIcon';
+import { t } from '../lib/i18n';
 
 export interface NotificationBellProps {
   unreadCount: number;
@@ -80,8 +81,8 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         type="button"
         onClick={() => setIsOpen((open) => !open)}
         className="relative flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full p-2 text-[#d0e4ff] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
-        title="Notifications"
-        aria-label={unreadCount > 0 ? `Notifications, ${unreadCount} unread` : 'Notifications'}
+        title={t('Notifications')}
+        aria-label={unreadCount > 0 ? t('Notifications, {unreadCount} unread', { unreadCount }) : t('Notifications')}
         aria-haspopup="true"
         aria-expanded={isOpen}
       >
@@ -96,16 +97,16 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       {isOpen && (
         <div
           role="dialog"
-          aria-label="Notifications"
+          aria-label={t('Notifications')}
           className="fixed inset-x-2 top-[118px] z-[70] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#16436E] dark:bg-[#00223D] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 dark:border-[#144b77]">
             <div className="flex items-center gap-2">
               <Bell className="h-4 w-4 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
-              <h2 className="text-xs font-black text-slate-900 dark:text-white">Notifications</h2>
+              <h2 className="text-xs font-black text-slate-900 dark:text-white">{t('Notifications')}</h2>
               {unreadCount > 0 && (
                 <span className="rounded-full bg-[#D84315] px-1.5 py-0.5 text-[9px] font-extrabold text-white">
-                  {unreadCount} new
+                  {t('{count} new', { count: unreadCount })}
                 </span>
               )}
             </div>
@@ -121,7 +122,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                 ) : (
                   <MailOpen className="h-3 w-3" aria-hidden="true" />
                 )}
-                Mark all read
+                {t('Mark all read')}
               </button>
             )}
           </div>
@@ -130,14 +131,14 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             {isLoading && items.length === 0 ? (
               <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-slate-500 dark:text-slate-400">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
-                Loading notifications
+                {t('Loading notifications')}
               </div>
             ) : items.length === 0 ? (
               <div className="px-4 py-8 text-center">
                 <Bell className="mx-auto h-7 w-7 text-slate-300 dark:text-slate-500" aria-hidden="true" />
-                <p className="mt-2 text-xs font-bold text-slate-800 dark:text-white">No notifications yet</p>
+                <p className="mt-2 text-xs font-bold text-slate-800 dark:text-white">{t('No notifications yet')}</p>
                 <p className="mt-1 text-[11px] text-slate-600 dark:text-slate-300">
-                  Your sales and order updates will appear here.
+                  {t('Your sales and order updates will appear here.')}
                 </p>
               </div>
             ) : (
@@ -171,7 +172,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                               {unread && (
                                 <span
                                   className="ml-1.5 inline-block h-1.5 w-1.5 rounded-full bg-[#00875A] align-middle dark:bg-[#8df7c1]"
-                                  aria-label="Unread"
+                                  aria-label={t('Unread')}
                                 />
                               )}
                             </span>
@@ -196,7 +197,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             onClick={openInbox}
             className="flex w-full items-center justify-center gap-1 border-t border-slate-200 px-3 py-2.5 text-[11px] font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-[#144b77] dark:text-[#8df7c1] dark:hover:bg-white/5"
           >
-            View all notifications
+            {t('View all notifications')}
             <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
           </button>
         </div>

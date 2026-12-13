@@ -10,6 +10,7 @@ import {
   sellerDeliveryDestination,
   type CountryCode,
 } from '../lib/westAfrica';
+import { countryLabel, currencyLabel, t } from '../lib/i18n';
 
 interface LocationPickerModalProps {
   currentLocation: LocationNode;
@@ -46,17 +47,17 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
             <MapPin className="w-5 h-5 text-[#8df7c1]" />
             <div>
               <h2 className="font-bold text-sm sm:text-base">
-                Where are you shopping?
+                {t('Where are you shopping?')}
               </h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                ABU is open across West Africa. Each country is its own market.
+                {t('ABU is open across West Africa. Each country is its own market.')}
               </p>
             </div>
           </div>
           <button
             onClick={onClose}
             className="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
-            aria-label="Close location selector"
+            aria-label={t('Close location selector')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -66,7 +67,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         <div className="p-3 sm:p-4 overflow-y-auto space-y-4 flex-1">
           <div className="space-y-1.5">
             <label htmlFor="market-country" className="text-[11px] font-bold uppercase tracking-wider text-[#5A6872] dark:text-slate-400 px-1">
-              Country
+              {t('Country')}
             </label>
             <select
               id="market-country"
@@ -76,7 +77,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
             >
               {COUNTRIES.map((option) => (
                 <option key={option.code} value={option.code}>
-                  {option.flag} {option.name.en} · {CURRENCIES[option.currency].mark}
+                  {option.flag} {countryLabel(option.code)} · {CURRENCIES[option.currency].mark}
                 </option>
               ))}
             </select>
@@ -94,14 +95,13 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                   </div>
                   <div className="text-xs text-[#33414D] dark:text-slate-300 space-y-1">
                     <p className="font-bold text-sm text-[#1A242D] dark:text-slate-100">
-                      {info.flag} {info.name.en}: sellers deliver
+                      {info.flag} {t('{country}: sellers deliver', { country: countryLabel(info.code) })}
                     </p>
                     <p>
-                      Prices are in {CURRENCIES[info.currency].name.en} ({CURRENCIES[info.currency].mark}). You pay
-                      on delivery, and the seller arranges delivery and its cost with you.
+                      {t('Prices are in {currency} ({mark}). You pay on delivery, and the seller arranges delivery and its cost with you.', { currency: currencyLabel(info.currency), mark: CURRENCIES[info.currency].mark })}
                     </p>
                     <p className="text-[#5A6872] dark:text-slate-400">
-                      ABU riders and mobile money are in Sierra Leone for now.
+                      {t('ABU riders and mobile money are in Sierra Leone for now.')}
                     </p>
                   </div>
                 </div>
@@ -118,7 +118,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                   }`}
                 >
                   {isSelected && <Check className="w-4 h-4" />}
-                  {isSelected ? `Shopping in ${info.name.en}` : `Shop in ${info.name.en}`}
+                  {isSelected ? t('Shopping in {country}', { country: countryLabel(info.code) }) : t('Shop in {country}', { country: countryLabel(info.code) })}
                 </button>
               </div>
             );
@@ -162,10 +162,10 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                             </div>
                             <div className="text-[11px] text-[#5A6872] dark:text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
                               <Clock className="w-3 h-3 text-[#4ab584] shrink-0" />
-                              <span>{loc.transitTime}</span>
+                              <span>{t(loc.transitTime)}</span>
                               <span>·</span>
                               <span className="font-semibold text-[#0B3B60] dark:text-[#38BDF8]">
-                                {formatMoney(loc.deliveryFeeSLE, 'SLE')} standard fee
+                                {t('{fee} standard fee', { fee: formatMoney(loc.deliveryFeeSLE, 'SLE') })}
                               </span>
                             </div>
                           </div>
@@ -187,12 +187,12 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
         {/* Footer info note */}
         <div className="p-3 bg-[#F4F6F8] border-t border-[#DCE1E5] text-[11px] text-[#5A6872] flex items-center justify-between">
-          <span>{country === 'SL' ? 'All packages insured during provincial transit' : 'Pay on delivery, after you have seen the item'}</span>
+          <span>{country === 'SL' ? t('All packages insured during provincial transit') : t('Pay on delivery, after you have seen the item')}</span>
           <button
             onClick={onClose}
             className="font-bold text-[#0B3B60] hover:underline"
           >
-            Confirm
+            {t('Confirm')}
           </button>
         </div>
       </div>
