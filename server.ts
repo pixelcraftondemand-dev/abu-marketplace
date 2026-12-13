@@ -13,6 +13,13 @@ import { afterReply } from './server/background.js';
 import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
 import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
 import { rankProducts } from './src/lib/search.js';
+import {
+  currencyOf,
+  sellerDeliveryDestinations,
+  toCountryCode,
+  westAfricanCountry,
+} from './src/lib/westAfrica.js';
+import { exchangeRates } from './server/fxRates.js';
 import { categorizeProduct } from './src/lib/autoCategory.js';
 
 import {
@@ -314,6 +321,10 @@ const LOCATIONS: LocationNode[] = [
     hubName: 'Koidu City Central Terminal',
   },
 ];
+
+// Orders also go to the other West African countries, where the seller delivers and the
+// shopper pays on delivery. /api/locations still lists only Sierra Leone's delivery areas.
+const ORDER_DESTINATIONS: LocationNode[] = [...LOCATIONS, ...sellerDeliveryDestinations()];
 
 // No seeded catalog: the public marketplace shows merchant products and approved
 // listing submissions only. This array holds items created through the legacy
@@ -672,11 +683,13 @@ async function merchantCatalog(): Promise<Product[]> {
     const [rows, storesById] = await Promise.all([activeMerchantProducts(), approvedStoreMap()]);
     return rows.map((row) => {
       const store = storesById.get(row.store_id);
-      return toPublicProduct(
-        row,
-        store?.name || 'ABU Verified Merchant',
-        store?.location_hub || 'Freetown',
-      );
+      // The store's country decides the currency its prices are in.
+      const country = toCountryCode((store?.payload as { country?: unknown } | null)?.country);
+      return {
+        ...toPublicProduct(row, store?.name || 'ABU Verified Merchant', store?.location_hub || 'Freetown'),
+        country,
+        currency: currencyOf(country),
+      };
     });
   } catch (err) {
     console.error('[catalog] could not load merchant products:', err);
@@ -941,6 +954,23 @@ app.get('/api/cms/media', requireSupabaseForBearer, async (req: Request, res: Re
   }
 });
 
+// The visitor's country (from the hosting platform's IP country header, when it is one of
+// ABU's 16) and today's exchange rates for the "≈ in your currency" estimates. Private
+// caching only: the country differs per visitor.
+app.get('/api/locale', async (req: Request, res: Response) => {
+  const snapshot = await exchangeRates();
+  res.setHeader('Cache-Control', 'private, max-age=600');
+  res.json({
+    success: true,
+    data: {
+      country: westAfricanCountry(req.headers['x-vercel-ip-country']),
+      rates: snapshot.rates,
+      ratesAsOf: snapshot.asOf,
+      ratesSource: snapshot.source,
+    },
+  });
+});
+
 // 3. Locations API
 app.get('/api/locations', (req: Request, res: Response) => {
   // Fixed list compiled into the server: safe to keep at the edge for a day.
@@ -969,7 +999,7 @@ app.get('/api/orders', requireSupabaseForBearer, async (req: Request, res: Respo
     const { orders: storedRows, items: storedItems } = await listBuyerOrders(callerUserId);
     for (const row of storedRows) {
       persistedOrders.push(
-        toApiOrder(row, storedItems.filter((item) => item.order_id === row.id), LOCATIONS),
+        toApiOrder(row, storedItems.filter((item) => item.order_id === row.id), ORDER_DESTINATIONS),
       );
       storedIds.add(row.id);
     }
@@ -1042,7 +1072,7 @@ async function trackingViewFor(
   destinationId: string | undefined,
   fallback: { placedAt?: string; status?: string } = {},
 ): Promise<{ timeline: unknown[]; eta: { from: string; to: string } | null; nextAction: unknown }> {
-  const destination = LOCATIONS.find((location) => location.id === destinationId);
+  const destination = ORDER_DESTINATIONS.find((location) => location.id === destinationId);
   const stored = await getOrderTracking(orderId, destination?.transitTime).catch((err) => {
     console.error('[orders] tracking timeline failed:', err?.message || err);
     return null;
@@ -1094,7 +1124,7 @@ app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
   try {
     const stored = await findOrderByTracking(trackingNumber);
     if (stored) {
-      const view = publicOrderView(toApiOrder(stored.order, stored.items, LOCATIONS));
+      const view = publicOrderView(toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS));
       const tracking = await trackingViewFor(stored.order.id, stored.order.destination_id, {
         placedAt: stored.order.created_at,
         status: stored.order.order_status,
@@ -1163,7 +1193,7 @@ async function notifyBuyerOfOrderStatus(
   }
   if (!to) return;
 
-  const destination = LOCATIONS.find((location) => location.id === data.destination_id);
+  const destination = ORDER_DESTINATIONS.find((location) => location.id === data.destination_id);
   await sendOrderStatusUpdate({
     to,
     recipientName: data.recipient_name,
@@ -1194,6 +1224,7 @@ async function tellSellersAboutNewOrder(order: Order): Promise<void> {
       recipientName: order.recipientName,
       destinationName,
       awaitingPayment: MOBILE_MONEY_METHODS.includes(order.paymentMethod),
+      currency: order.currency,
     },
     order.items.map((line) => ({
       sellerId: sellerIdForProduct(line.product),
@@ -1219,6 +1250,7 @@ async function tellSellersAboutNewOrder(order: Order): Promise<void> {
             totalSLE:
               Math.round(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0) * 100) / 100,
             paymentMethod: order.paymentMethod,
+            currency: order.currency,
           }),
         ),
     ),
@@ -1261,7 +1293,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
         buyerId: buyer.id,
       },
       {
-        locations: LOCATIONS,
+        locations: ORDER_DESTINATIONS,
         // Resolve items from the exact union the storefront sells from. Approved
         // listings were missing here, so any product that reached the catalog through
         // the approval queue was rejected as "unavailable" at the final step.
@@ -1289,7 +1321,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           const inMemory = orders.find((order) => order.id === orderId);
           if (inMemory) return inMemory;
           const stored = await findStoredOrder(orderId);
-          return stored ? toApiOrder(stored.order, stored.items, LOCATIONS) : null;
+          return stored ? toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS) : null;
         },
         decrementStock: decrementMerchantStock,
         log: (message, details) => console.info(message, details ?? ''),
@@ -1375,6 +1407,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           paymentMethod: result.order.paymentMethod,
           destinationName: result.order.destination?.name || 'Sierra Leone',
           itemCount: result.order.items.reduce((sum, line) => sum + line.quantity, 0),
+          currency: result.order.currency,
         }), 'order receipt email');
       }
     }
@@ -2931,7 +2964,7 @@ app.get('/api/merchant/order-inbox', async (req: Request, res: Response) => {
     const orders = seller.sellerIds.length ? await merchantOrderInbox(seller.sellerIds) : [];
     const data = orders.map((order) => ({
       ...order,
-      destinationName: LOCATIONS.find((place) => place.id === order.destinationId)?.name || order.destinationId,
+      destinationName: ORDER_DESTINATIONS.find((place) => place.id === order.destinationId)?.name || order.destinationId,
     }));
     res.json({ success: true, count: data.length, data });
   } catch (err) {

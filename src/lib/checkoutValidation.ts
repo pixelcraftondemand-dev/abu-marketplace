@@ -1,3 +1,13 @@
+import {
+  countryName,
+  countryInfo,
+  hasAbuDelivery,
+  isValidMobileNumber,
+  nationalPhoneDigits,
+  HOME_COUNTRY,
+  type CountryCode,
+} from './westAfrica';
+
 export interface DeliveryDetails {
   recipientName: string;
   phone: string;
@@ -20,18 +30,25 @@ export function normalizeSierraLeonePhone(raw: string): string {
  * rider can find. This is enforced before the checkout advances to payment and again
  * by the API, so a blank form can never reach order confirmation.
  */
-export function validateDeliveryDetails(details: DeliveryDetails): DeliveryErrors {
+export function validateDeliveryDetails(
+  details: DeliveryDetails,
+  country: CountryCode = HOME_COUNTRY,
+): DeliveryErrors {
   const errors: DeliveryErrors = {};
 
   if (!details.recipientName.trim()) {
     errors.recipientName = 'Enter the recipient’s full name.';
   }
 
-  const phone = normalizeSierraLeonePhone(details.phone);
+  // The number is checked against the country the order is delivered in.
+  const phone = nationalPhoneDigits(details.phone, country);
   if (!phone) {
     errors.phone = 'Enter the recipient’s mobile number.';
-  } else if (!/^\d{8}$/.test(phone)) {
-    errors.phone = 'Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).';
+  } else if (!isValidMobileNumber(details.phone, country)) {
+    errors.phone =
+      country === HOME_COUNTRY
+        ? 'Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).'
+        : `Enter a ${countryName(country)} mobile number (for example ${countryInfo(country).phoneExample}).`;
   }
 
   if (!details.streetAddress.trim()) {
@@ -39,7 +56,9 @@ export function validateDeliveryDetails(details: DeliveryDetails): DeliveryError
   }
 
   if (!details.landmark.trim()) {
-    errors.landmark = 'Add a nearby landmark so the rider can find the address.';
+    errors.landmark = hasAbuDelivery(country)
+      ? 'Add a nearby landmark so the rider can find the address.'
+      : 'Add a nearby landmark so the seller can find the address.';
   }
 
   return errors;

@@ -1,4 +1,5 @@
 import type { Product } from '../src/types.js';
+import { countryName, formatMoneyText, listingCountry, listingCurrency } from '../src/lib/westAfrica.js';
 
 /**
  * What a shopper is told about a listing must be true.
@@ -45,9 +46,10 @@ export function productShareUrl(origin: string, productId: string): string {
  * reads the product id from the address and opens it.
  */
 export function withProductPreview(html: string, product: Product, origin: string): string {
-  const title = `${product.title} · ${formatLeones(product.priceSLE)} | ABU Marketplace`;
+  const price = formatMoneyText(product.priceSLE, listingCurrency(product));
+  const title = `${product.title} · ${price} | ABU Marketplace`;
   const seller = product.sellerName ? `Sold by ${product.sellerName}. ` : '';
-  const description = `${formatLeones(product.priceSLE)}. ${seller}Order on ABU Marketplace and pay when it is delivered in Sierra Leone.`;
+  const description = `${price}. ${seller}Order on ABU Marketplace and pay when it is delivered in ${countryName(listingCountry(product))}.`;
   const image = absoluteUrl(product.image, origin) || `${origin}/icons/share.png`;
   const url = productShareUrl(origin, product.id);
 

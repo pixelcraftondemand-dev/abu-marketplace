@@ -7,6 +7,7 @@ import { isFinishedOrder, isSaleNotification, orderStatusLabel } from '../lib/or
 import { isEmptyStoreReminder } from '../lib/emptyStore';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { NotificationIcon } from './NotificationIcon';
+import { formatMoney, isCurrencyCode } from '../lib/westAfrica';
 
 const PAGE_SIZE = 20;
 /** Quiet re-read while the inbox stays open, so new rows land without a reload. */
@@ -318,8 +319,8 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                             </span>
                           </span>
                           <span className="mt-0.5 block text-[11px] text-slate-700 dark:text-slate-300">
-                            {itemCount} item{itemCount === 1 ? '' : 's'} to {order.destination.name} · SLE{' '}
-                            {order.totalSLE.toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                            {itemCount} item{itemCount === 1 ? '' : 's'} to {order.destination.name} ·{' '}
+                            {formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')}
                           </span>
                           <span className="mt-0.5 block text-[10px] text-slate-500 dark:text-slate-400">
                             Placed {formatNotificationTime(order.placedAt)}

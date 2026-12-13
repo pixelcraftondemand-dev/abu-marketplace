@@ -4,6 +4,7 @@ import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import type { EmptyStoreReminderInput } from './emptyStores.js';
 import { ADD_PRODUCT_PARAM } from '../src/lib/emptyStore.js';
+import { formatMoneyText, type CurrencyCode } from '../src/lib/westAfrica.js';
 import {
   listingShareMessage,
   productShareLink,
@@ -582,6 +583,8 @@ export interface OrderMailInput {
   paymentMethod: string;
   destinationName: string;
   itemCount: number;
+  /** The order's currency; Leones when absent. */
+  currency?: CurrencyCode;
 }
 
 /**
@@ -593,7 +596,7 @@ export interface OrderMailInput {
  */
 export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
   const who = escapeHtml(input.recipientName?.trim() || 'there');
-  const money = (amount: number) => `SLE ${new Intl.NumberFormat('en-US').format(amount)}`;
+  const money = (amount: number) => formatMoneyText(amount, input.currency ?? 'SLE');
   const paidWith = paymentLabel(input.paymentMethod);
   const itemsLabel = `${input.itemCount} item${input.itemCount === 1 ? '' : 's'}`;
   const subject = `Order confirmed: ${input.trackingNumber} (${money(input.totalSLE)})`;
@@ -654,6 +657,8 @@ export interface MerchantOrderMailInput {
   /** This store's own share of the order, never the whole multi-store total. */
   totalSLE: number;
   paymentMethod: string;
+  /** The order's currency; Leones when absent. */
+  currency?: CurrencyCode;
 }
 
 /**
@@ -664,7 +669,7 @@ export interface MerchantOrderMailInput {
  */
 export function buildMerchantNewOrderEmail(input: MerchantOrderMailInput): BuiltEmail {
   const who = escapeHtml(input.ownerName?.trim() || 'there');
-  const money = (amount: number) => `SLE ${new Intl.NumberFormat('en-US').format(amount)}`;
+  const money = (amount: number) => formatMoneyText(amount, input.currency ?? 'SLE');
   const itemCount = input.items.reduce((sum, item) => sum + item.quantity, 0);
   const subject = `New order ${input.trackingNumber}: ${itemCount} item${itemCount === 1 ? '' : 's'} for ${input.storeName}`;
   const rows = input.items
