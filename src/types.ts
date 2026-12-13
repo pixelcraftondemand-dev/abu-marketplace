@@ -1,4 +1,12 @@
-export type Province = 'Western Area' | 'Southern Province' | 'Northern Province' | 'Eastern Province';
+import type { CountryCode, CurrencyCode } from './lib/westAfrica';
+
+export type { CountryCode, CurrencyCode };
+
+/**
+ * Sierra Leone's provinces. Stores in the other West African countries keep their own
+ * region or city in the same field, so it is typed as any text beyond these four.
+ */
+export type Province = 'Western Area' | 'Southern Province' | 'Northern Province' | 'Eastern Province' | (string & {});
 
 /** The visitor's chosen marketplace experience. */
 export type VisitorIntent = 'buyer' | 'service' | 'seller';
@@ -8,8 +16,11 @@ export interface LocationNode {
   name: string;
   province: Province;
   transitTime: string;
+  /** In the destination country's currency (leones for Sierra Leone's delivery areas). */
   deliveryFeeSLE: number;
   hubName: string;
+  /** Destinations outside Sierra Leone: the seller delivers, inside this country. */
+  country?: CountryCode;
 }
 
 export type Category = 
@@ -37,8 +48,16 @@ export interface Product {
   id: string;
   title: string;
   category: Category;
+  /**
+   * The price in the listing's own currency (`currency`, or its country's). The field
+   * keeps its old name because every Sierra Leone listing is in leones; a store in Lagos
+   * prices in naira and a store in Dakar in CFA francs.
+   */
   priceSLE: number;
   originalPriceSLE: number;
+  /** Where the seller is. Missing on older listings, which are all Sierra Leone. */
+  country?: CountryCode;
+  currency?: CurrencyCode;
   discountPercent?: number;
   rating: number;
   reviewCount: number;
@@ -101,9 +120,13 @@ export interface OrderPaymentView {
 export interface Order {
   id: string;
   items: CartItem[];
+  /** Amounts are in `currency`: leones for Sierra Leone, the local currency elsewhere. */
   subtotalSLE: number;
   deliveryFeeSLE: number;
   totalSLE: number;
+  /** The country the order is delivered in and its currency; Sierra Leone when missing. */
+  country?: CountryCode;
+  currency?: CurrencyCode;
   recipientName: string;
   phone: string;
   destination: LocationNode;
@@ -164,6 +187,8 @@ export interface VendorStore {
   logo: string;
   coverImage?: string;
   productCount: number;
+  /** Where the store trades; Sierra Leone when missing. */
+  country?: CountryCode;
   /** When the store went live (ISO). Seeded directory entries have no go-live date. */
   createdAt?: string;
 }
@@ -182,6 +207,8 @@ export type TradeCategory =
 
 export interface BlueCollarService {
   id: string;
+  /** Where the provider works; the fee is in this country's currency (Sierra Leone when absent). */
+  country?: CountryCode;
   title: string;
   tradeCategory: TradeCategory;
   providerName: string;

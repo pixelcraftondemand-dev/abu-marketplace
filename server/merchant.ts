@@ -8,7 +8,8 @@ import {
   type FulfillmentStatus,
   type TrackingTimeline,
 } from './fulfillment.js';
-import type { SubmissionRow } from './storeSubmissions.js';
+import { storeCountry, type SubmissionRow } from './storeSubmissions.js';
+import type { CountryCode } from '../src/lib/westAfrica.js';
 import { categorizeProduct } from '../src/lib/autoCategory.js';
 import type { Product } from '../src/types.js';
 
@@ -46,6 +47,7 @@ export type MerchantStoreRow = Pick<
   | 'created_store_id'
   | 'created_at'
   | 'updated_at'
+  | 'payload'
 >;
 
 export interface MerchantProductRow {
@@ -154,6 +156,8 @@ export interface MerchantStoreView {
   status: string;
   reviewNote: string | null;
   reviewedAt: string | null;
+  /** Where the store trades; its prices are in this country's currency. */
+  country: CountryCode;
 }
 
 export interface MerchantOverview {
@@ -204,6 +208,7 @@ export function toMerchantStoreView(row: MerchantStoreRow): MerchantStoreView {
     status: row.status,
     reviewNote: row.review_note ?? null,
     reviewedAt: row.reviewed_at ?? null,
+    country: storeCountry(row),
   };
 }
 

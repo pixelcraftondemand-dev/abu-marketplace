@@ -19,6 +19,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { NotificationBell } from './NotificationBell';
 import { ThemeMode } from '../lib/theme';
 import type { AppNotification } from '../services/api';
+import { deliveryLabel } from '../lib/market';
 
 interface HeaderProps {
   currentLocation: LocationNode;
@@ -192,7 +193,7 @@ export const Header: React.FC<HeaderProps> = ({
               <MapPin className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
               <div className="flex flex-col text-left leading-tight">
                 <span className="text-[10px] text-[#7fa6d0]">Deliver to</span>
-                <span className="truncate max-w-[85px] sm:max-w-[100px] font-semibold">{currentLocation.name.split('(')[0].trim()}</span>
+                <span className="truncate max-w-[85px] sm:max-w-[100px] font-semibold">{deliveryLabel(currentLocation)}</span>
               </div>
               <ChevronDown className="w-3 h-3 text-[#7fa6d0] shrink-0" />
             </button>
@@ -364,7 +365,7 @@ export const Header: React.FC<HeaderProps> = ({
               className="flex items-center gap-1 text-[#8df7c1] hover:underline cursor-pointer"
             >
               <MapPin className="w-3 h-3 shrink-0" />
-              <span className="truncate max-w-[200px]">Deliver to: <strong>{currentLocation.name.split('(')[0].trim()}</strong></span>
+              <span className="truncate max-w-[200px]">Deliver to: <strong>{deliveryLabel(currentLocation)}</strong></span>
               <span className="text-[10px] text-white/60">({currentLocation.transitTime})</span>
             </button>
             <button

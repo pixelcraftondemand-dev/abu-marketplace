@@ -1,6 +1,8 @@
 import React, { useState, memo } from 'react';
 import { Heart, Plus, CheckCircle2, Sparkles, Sun, Smartphone, Headphones, UtensilsCrossed, ShoppingBag } from 'lucide-react';
 import { Product } from '../types';
+import { useListingPrice, useMarket } from '../lib/market';
+import { CURRENCIES, countryInfo, countryName, formatAmount, formatMoney } from '../lib/westAfrica';
 
 interface ProductCardProps {
   product: Product;
@@ -19,6 +21,11 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
   onToggleWishlist,
   priority = false,
 }) => {
+  const market = useMarket();
+  const price = useListingPrice(product);
+  const mark = CURRENCIES[price.currency];
+  // A listing from another country says where it is, since it is delivered there.
+  const elsewhere = price.country !== market.country;
   const [currentImgSrc, setCurrentImgSrc] = useState(product.image);
   const [hasTriedAlternativeExt, setHasTriedAlternativeExt] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -136,6 +143,11 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
               <CheckCircle2 className="w-3 h-3 text-[#00875A] shrink-0" />
             )}
           </div>
+          {elsewhere && (
+            <div className="text-[10px] text-[#5A6872] dark:text-slate-400 truncate mb-0.5">
+              {countryInfo(price.country).flag} Delivered in {countryName(price.country)}
+            </div>
+          )}
 
           {/* Clean 2-line title with snug line height */}
           <h3 className="text-xs sm:text-[13px] font-semibold text-[#1A242D] dark:text-[#F1F5F9] line-clamp-2 leading-snug group-hover:text-[#0B3B60] dark:group-hover:text-[#38BDF8] transition-colors min-h-[32px] sm:min-h-[36px]">
@@ -147,12 +159,22 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
         <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-[#F0F4F8] dark:border-[#1E2E3D] gap-1">
           <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-1 min-w-0">
             <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs sm:text-sm tabular-nums whitespace-nowrap">
-              <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400 mr-0.5">SLE</span>
-              {new Intl.NumberFormat('en-US').format(product.priceSLE)}
+              {!mark.markAfter && (
+                <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400 mr-0.5">{mark.mark}</span>
+              )}
+              {formatAmount(product.priceSLE, market.language)}
+              {mark.markAfter && (
+                <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400 ml-0.5">{mark.mark}</span>
+              )}
             </span>
             {product.originalPriceSLE > product.priceSLE && (
               <span className="text-[9px] sm:text-[10px] text-[#8A99A8] dark:text-slate-400 line-through tabular-nums whitespace-nowrap hidden sm:inline">
-                SLE {new Intl.NumberFormat('en-US').format(product.originalPriceSLE)}
+                {formatMoney(product.originalPriceSLE, price.currency, market.language)}
+              </span>
+            )}
+            {price.estimate && (
+              <span className="text-[10px] text-[#5A6872] dark:text-slate-400 tabular-nums whitespace-nowrap" title="Estimate in your currency at today's rate">
+                {price.estimate}
               </span>
             )}
           </div>

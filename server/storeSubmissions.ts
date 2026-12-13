@@ -13,16 +13,29 @@ import {
 } from './mailer.js';
 import { categorizeProduct } from '../src/lib/autoCategory.js';
 import type { VendorStore, Product, BlueCollarService } from '../src/types.js';
+import { countryInfo, countryName, currencyOf, toCountryCode, type CountryCode } from '../src/lib/westAfrica.js';
 
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 /** Store applications, single-item listings and artisan registrations share one queue. */
 export type SubmissionKind = 'store' | 'product' | 'service';
 
+/** What a store application keeps in `payload`: the country the store trades in. */
+export interface StorePayload {
+  country: CountryCode;
+}
+
+/** The country a store application trades in; older applications are Sierra Leone's. */
+export function storeCountry(row: Pick<SubmissionRow, 'payload'>): CountryCode {
+  const payload = row.payload as { country?: unknown } | null;
+  return toCountryCode(payload?.country);
+}
+
 export interface SubmissionRow {
   id: string;
   kind: SubmissionKind;
   /** The normalised Product/BlueCollarService saved for a listing submission. */
-  payload: Product | BlueCollarService | null;
+  /** The listing for product/service rows; for a store, where it trades. */
+  payload: Product | BlueCollarService | StorePayload | null;
   owner_id: string | null;
   owner_email: string;
   owner_name: string | null;
@@ -57,6 +70,8 @@ export interface SubmissionInput {
   payoutProvider?: string;
   payoutPhone?: string;
   logo?: string;
+  /** One of the 16 West African country codes; Sierra Leone when missing. */
+  country?: string;
 }
 
 export interface Actor {
@@ -298,7 +313,13 @@ export async function createListingSubmission(
 
   const name = clean(item.title, 120);
   if (!name) throw new SubmissionError('A title is required', 400, 'MISSING_NAME');
-  const payload = kind === 'product' ? withAutoCategory(item as Product) : item;
+  // A listing is priced in its seller's currency, which follows from the country; a
+  // currency sent with the listing is not trusted.
+  const country = toCountryCode((item as { country?: unknown }).country);
+  const payload =
+    kind === 'product'
+      ? { ...withAutoCategory(item as Product), country, currency: currencyOf(country) }
+      : { ...(item as BlueCollarService), country };
   const phone = clean('phone' in item ? item.phone : '', 40) || 'N/A';
   const image = clean('image' in item ? item.image : item.avatar, 400);
   const logo = image;
@@ -388,9 +409,10 @@ export async function createSubmission(
   const slug = slugify(name);
   const now = new Date().toISOString();
 
+  const country = toCountryCode(input.country);
   const { data, error } = await storeFor(seams).insert({
     kind: 'store',
-    payload: null,
+    payload: { country },
     owner_id: owner.id,
     owner_email: ownerEmail,
     owner_name: clean(owner.name, 120),
@@ -627,15 +649,18 @@ export async function rejectSubmission(
 
 /** Maps an approved submission onto the storefront shape the client expects. */
 export function submissionToStore(row: SubmissionRow): VendorStore {
+  const country = storeCountry(row);
+  const city = countryInfo(country).mainCity;
+  const inSierraLeone = country === 'SL';
   return {
     id: row.created_store_id || `store-${row.id.slice(0, 8)}`,
     name: row.name,
     slug: row.slug,
-    tagline: row.tagline || 'Verified Sierra Leone Merchant Store',
+    tagline: row.tagline || `Verified ${countryName(storeCountry(row))} merchant store`,
     description: row.description || 'Authorized storefront on Abu Marketplace.',
-    locationHub: row.location_hub || 'Freetown Central',
-    province: (row.province as VendorStore['province']) || 'Western Area',
-    streetAddress: row.street_address || 'Freetown',
+    locationHub: row.location_hub || (inSierraLeone ? 'Freetown Central' : city),
+    province: (row.province as VendorStore['province']) || (inSierraLeone ? 'Western Area' : city),
+    streetAddress: row.street_address || city,
     phone: row.phone,
     payoutProvider: (row.payout_provider as VendorStore['payoutProvider']) || 'orange',
     payoutPhone: row.payout_phone || row.phone,
@@ -650,6 +675,7 @@ export function submissionToStore(row: SubmissionRow): VendorStore {
     productCount: 0,
     // Go-live date, so the storefront can mark recently approved merchants as new.
     createdAt: row.reviewed_at || row.created_at,
+    country,
   };
 }
 

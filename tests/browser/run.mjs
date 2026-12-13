@@ -1769,6 +1769,98 @@ async function openHeaderSearch(viewport, label) {
   }
 }
 
+
+/**
+ * West Africa: a shopper switches to Nigeria. Nigerian listings come first, priced in
+ * naira; a Sierra Leone listing shows an estimate in naira and where it is delivered;
+ * a basket holds one country's items only.
+ */
+async function openWestAfricaMarket(viewport, label) {
+  if (!MOCK_API) return;
+  const lagosProduct = {
+    ...fixtureProduct,
+    id: 'prod-browser-lagos',
+    title: 'Tecno Spark Phone',
+    category: 'Phones & Tablets',
+    priceSLE: 95000,
+    originalPriceSLE: 95000,
+    sellerName: 'Lagos Gadgets',
+    sellerLocation: 'Lagos',
+    storeId: undefined,
+    country: 'NG',
+    currency: 'NGN',
+    description: 'Dual SIM phone, delivered by the seller in Lagos.',
+  };
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  // Later routes win: serve both listings and today's rates.
+  await page.route('**/api/products**', (route) =>
+    route.fulfill({ json: { success: true, count: 2, data: [fixtureProduct, lagosProduct] } }),
+  );
+  await page.route('**/api/locale', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          country: null,
+          rates: { USD: 1, SLE: 23.65877, NGN: 1386.901274, GHS: 12.034535, LRD: 164.07895, GMD: 75.010457, GNF: 8904.199683, XOF: 607.587008, CVE: 102.134106, MRU: 41.124935 },
+          ratesAsOf: '2026-12-13T00:00:00.000Z',
+          ratesSource: 'reference',
+        },
+      },
+    }),
+  );
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    // The home page's first shelf lists the newest items in the shopper's market order.
+    const results = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Latest on ABU' }) }).first();
+    await results.getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 });
+
+    const picker = page.getByRole('button', { name: /Deliver to/ }).filter({ visible: true }).first();
+    await picker.click();
+    await page.locator('#market-country').selectOption('NG');
+    await page.getByRole('button', { name: 'Shop in Nigeria' }).click();
+    await page.getByRole('button', { name: /Deliver to.*Nigeria/ }).filter({ visible: true }).first()
+      .waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: the header shows the chosen country`, await visible(page, page.getByRole('button', { name: /Deliver to.*Nigeria/ }).filter({ visible: true })));
+
+    const titles = await results.locator('h3').allInnerTexts();
+    const first = titles.findIndex((text) => /Tecno Spark Phone/.test(text));
+    const second = titles.findIndex((text) => /Marble Tiles/.test(text));
+    check(`${label}: Nigerian listings come first`, first >= 0 && second >= 0 && first < second, JSON.stringify(titles.slice(0, 4)));
+
+    const lagosCard = results.locator('article').filter({ hasText: 'Tecno Spark Phone' }).first();
+    check(`${label}: a Nigerian listing is priced in naira`, /₦\s?95,000/.test(await lagosCard.innerText()));
+    const marbleCard = results.locator('article').filter({ hasText: 'Marble Tiles' }).first();
+    const marbleText = (await marbleCard.innerText().catch(() => '')).replace(/\s+/g, ' ');
+    check(`${label}: a Sierra Leone listing says where it is delivered`, /Delivered in Sierra Leone/.test(marbleText), marbleText.slice(0, 160));
+    check(`${label}: and shows an estimate in naira`, /≈ ₦\s?[\d,]+/.test(marbleText), marbleText.slice(0, 160));
+    await page.screenshot({ path: `${OUT}/${label}-nigeria.png` });
+
+    await lagosCard.getByRole('button', { name: 'Add to cart' }).click();
+    await marbleCard.getByRole('button', { name: 'Add to cart' }).click();
+    const refused = page.getByText(/Your basket has items from Nigeria/);
+    await refused.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    check(`${label}: a basket keeps to one country`, await visible(page, refused));
+
+    await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
+    const drawer = page.getByText('Delivered by the seller in').first();
+    await drawer.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+    check(`${label}: the basket is delivered by the seller in Nigeria`, await visible(page, drawer));
+    check(`${label}: the basket total is in naira`, await visible(page, page.getByText(/₦\s?95,000/).filter({ visible: true })));
+    await page.screenshot({ path: `${OUT}/${label}-basket.png` });
+
+    const { scrollWidth, innerWidth } = await overflow(page);
+    check(`${label}: the market view fits the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
   await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
@@ -1780,6 +1872,8 @@ try {
   await openSingleListingSeller({ width: 1440, height: 900 }, 'listing-desktop');
   await openHeaderSearch({ width: 390, height: 844 }, 'search-phone');
   await openHeaderSearch({ width: 1440, height: 900 }, 'search-desktop');
+  await openWestAfricaMarket({ width: 390, height: 844 }, 'market-phone');
+  await openWestAfricaMarket({ width: 1440, height: 900 }, 'market-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();
