@@ -20,7 +20,9 @@ import {
   currencyOf,
   destinationCountry,
   hasAbuDelivery,
+  isLaunched,
   listingCountry,
+  type CountryCode,
 } from '../src/lib/westAfrica.js';
 
 /** A checkout request the shopper can fix (bad address, missing stock, sold-out item). */
@@ -121,6 +123,8 @@ export interface PlaceOrderDeps {
   findOrder: (orderId: string) => Promise<Order | null>;
   /** Best-effort stock decrement; a failure here must not fail the order. */
   decrementStock?: (lines: Array<{ productId: string; quantity: number }>) => Promise<void>;
+  /** Countries ABU has launched in; defaults to the switches in westAfrica.ts. */
+  launched?: readonly CountryCode[];
   log?: (message: string, details?: Record<string, unknown>) => void;
 }
 
@@ -333,9 +337,18 @@ export async function placeOrder(
     throw new OrderRequestError('Choose a delivery destination.', 400, 'INVALID_DESTINATION');
   }
 
+  const orderCountry = destinationCountry(destination.id);
+  // ABU delivers only where it has launched; elsewhere the shop says "coming soon".
+  if (!isLaunched(orderCountry, deps.launched)) {
+    throw new OrderRequestError(
+      `ABU is not in ${countryName(orderCountry)} yet. It is coming soon.`,
+      400,
+      'COUNTRY_NOT_LAUNCHED',
+    );
+  }
+
   // Each country is its own market: an order is delivered inside the sellers' country, in
   // its currency, so every item has to come from the country the order goes to.
-  const orderCountry = destinationCountry(destination.id);
   const elsewhere = lines.find((line) => listingCountry(line.product) !== orderCountry);
   if (elsewhere) {
     const sellerCountry = countryName(listingCountry(elsewhere.product));

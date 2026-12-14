@@ -1,9 +1,13 @@
 /**
- * The 16 West African countries ABU serves, their currencies and how money is written in
- * each. Shared by the server, the shop and the seller forms, so a price is formatted the
- * same way on a product card, in checkout and in an email.
+ * The 16 West African countries ABU is built for, their currencies and how money is
+ * written in each. Shared by the server, the shop and the seller forms, so a price is
+ * formatted the same way on a product card, in checkout and in an email.
  *
- * Each country is its own market: a shopper sees sellers in their own country first, and
+ * ABU launches in Sierra Leone first. Each other country opens when its `launched` switch
+ * below is turned on; until then its visitors see a coming-soon page and may browse the
+ * Sierra Leone shop.
+ *
+ * Each launched country is its own market: a shopper sees only that country's sellers, and
  * an order is delivered inside one country, in that country's currency. Anbarr Pay's
  * mobile money (Orange Money, Afrimoney) and ABU's riders are in Sierra Leone only, so
  * orders elsewhere are paid on delivery and delivered by the seller.
@@ -20,6 +24,13 @@ export type LanguageCode = 'en' | 'fr' | 'pt';
 
 export interface Country {
   code: CountryCode;
+  /**
+   * The launch switch. On: the country is its own market, with its own sellers, currency
+   * and language, and orders can be delivered there. Off: its visitors see "coming soon"
+   * and browse the Sierra Leone shop, the location picker marks it "Coming soon", and the
+   * server refuses orders to it. Sierra Leone, the home market, always stays on.
+   */
+  launched: boolean;
   /** Name in English, French and Portuguese. */
   name: Record<LanguageCode, string>;
   currency: CurrencyCode;
@@ -42,27 +53,50 @@ export const HOME_COUNTRY: CountryCode = 'SL';
 
 /** Sierra Leone first (ABU's home), then the rest alphabetically by English name. */
 export const COUNTRIES: Country[] = [
-  { code: 'SL', name: { en: 'Sierra Leone', fr: 'Sierra Leone', pt: 'Serra Leoa' }, currency: 'SLE', language: 'en', dialCode: '232', mainCity: 'Freetown', flag: '🇸🇱', phoneDigits: [8, 8], trunkZero: true, phoneExample: '76 123 456' },
-  { code: 'BJ', name: { en: 'Benin', fr: 'Bénin', pt: 'Benim' }, currency: 'XOF', language: 'fr', dialCode: '229', mainCity: 'Cotonou', flag: '🇧🇯', phoneDigits: [8, 10], trunkZero: false, phoneExample: '01 97 12 34 56' },
-  { code: 'BF', name: { en: 'Burkina Faso', fr: 'Burkina Faso', pt: 'Burkina Faso' }, currency: 'XOF', language: 'fr', dialCode: '226', mainCity: 'Ouagadougou', flag: '🇧🇫', phoneDigits: [8, 8], trunkZero: false, phoneExample: '70 12 34 56' },
-  { code: 'CV', name: { en: 'Cabo Verde', fr: 'Cap-Vert', pt: 'Cabo Verde' }, currency: 'CVE', language: 'pt', dialCode: '238', mainCity: 'Praia', flag: '🇨🇻', phoneDigits: [7, 7], trunkZero: false, phoneExample: '991 12 34' },
-  { code: 'CI', name: { en: "Côte d'Ivoire", fr: "Côte d'Ivoire", pt: 'Costa do Marfim' }, currency: 'XOF', language: 'fr', dialCode: '225', mainCity: 'Abidjan', flag: '🇨🇮', phoneDigits: [10, 10], trunkZero: false, phoneExample: '07 07 12 34 56' },
-  { code: 'GM', name: { en: 'The Gambia', fr: 'Gambie', pt: 'Gâmbia' }, currency: 'GMD', language: 'en', dialCode: '220', mainCity: 'Banjul', flag: '🇬🇲', phoneDigits: [7, 7], trunkZero: false, phoneExample: '770 1234' },
-  { code: 'GH', name: { en: 'Ghana', fr: 'Ghana', pt: 'Gana' }, currency: 'GHS', language: 'en', dialCode: '233', mainCity: 'Accra', flag: '🇬🇭', phoneDigits: [9, 9], trunkZero: true, phoneExample: '24 123 4567' },
-  { code: 'GN', name: { en: 'Guinea', fr: 'Guinée', pt: 'Guiné' }, currency: 'GNF', language: 'fr', dialCode: '224', mainCity: 'Conakry', flag: '🇬🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '620 12 34 56' },
-  { code: 'GW', name: { en: 'Guinea-Bissau', fr: 'Guinée-Bissau', pt: 'Guiné-Bissau' }, currency: 'XOF', language: 'pt', dialCode: '245', mainCity: 'Bissau', flag: '🇬🇼', phoneDigits: [9, 9], trunkZero: false, phoneExample: '955 12 34 56' },
-  { code: 'LR', name: { en: 'Liberia', fr: 'Libéria', pt: 'Libéria' }, currency: 'LRD', language: 'en', dialCode: '231', mainCity: 'Monrovia', flag: '🇱🇷', phoneDigits: [7, 9], trunkZero: true, phoneExample: '77 012 3456' },
-  { code: 'ML', name: { en: 'Mali', fr: 'Mali', pt: 'Mali' }, currency: 'XOF', language: 'fr', dialCode: '223', mainCity: 'Bamako', flag: '🇲🇱', phoneDigits: [8, 8], trunkZero: false, phoneExample: '76 12 34 56' },
+  { code: 'SL', launched: true, name: { en: 'Sierra Leone', fr: 'Sierra Leone', pt: 'Serra Leoa' }, currency: 'SLE', language: 'en', dialCode: '232', mainCity: 'Freetown', flag: '🇸🇱', phoneDigits: [8, 8], trunkZero: true, phoneExample: '76 123 456' },
+  { code: 'BJ', launched: false, name: { en: 'Benin', fr: 'Bénin', pt: 'Benim' }, currency: 'XOF', language: 'fr', dialCode: '229', mainCity: 'Cotonou', flag: '🇧🇯', phoneDigits: [8, 10], trunkZero: false, phoneExample: '01 97 12 34 56' },
+  { code: 'BF', launched: false, name: { en: 'Burkina Faso', fr: 'Burkina Faso', pt: 'Burkina Faso' }, currency: 'XOF', language: 'fr', dialCode: '226', mainCity: 'Ouagadougou', flag: '🇧🇫', phoneDigits: [8, 8], trunkZero: false, phoneExample: '70 12 34 56' },
+  { code: 'CV', launched: false, name: { en: 'Cabo Verde', fr: 'Cap-Vert', pt: 'Cabo Verde' }, currency: 'CVE', language: 'pt', dialCode: '238', mainCity: 'Praia', flag: '🇨🇻', phoneDigits: [7, 7], trunkZero: false, phoneExample: '991 12 34' },
+  { code: 'CI', launched: false, name: { en: "Côte d'Ivoire", fr: "Côte d'Ivoire", pt: 'Costa do Marfim' }, currency: 'XOF', language: 'fr', dialCode: '225', mainCity: 'Abidjan', flag: '🇨🇮', phoneDigits: [10, 10], trunkZero: false, phoneExample: '07 07 12 34 56' },
+  { code: 'GM', launched: false, name: { en: 'The Gambia', fr: 'Gambie', pt: 'Gâmbia' }, currency: 'GMD', language: 'en', dialCode: '220', mainCity: 'Banjul', flag: '🇬🇲', phoneDigits: [7, 7], trunkZero: false, phoneExample: '770 1234' },
+  { code: 'GH', launched: false, name: { en: 'Ghana', fr: 'Ghana', pt: 'Gana' }, currency: 'GHS', language: 'en', dialCode: '233', mainCity: 'Accra', flag: '🇬🇭', phoneDigits: [9, 9], trunkZero: true, phoneExample: '24 123 4567' },
+  { code: 'GN', launched: false, name: { en: 'Guinea', fr: 'Guinée', pt: 'Guiné' }, currency: 'GNF', language: 'fr', dialCode: '224', mainCity: 'Conakry', flag: '🇬🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '620 12 34 56' },
+  { code: 'GW', launched: false, name: { en: 'Guinea-Bissau', fr: 'Guinée-Bissau', pt: 'Guiné-Bissau' }, currency: 'XOF', language: 'pt', dialCode: '245', mainCity: 'Bissau', flag: '🇬🇼', phoneDigits: [9, 9], trunkZero: false, phoneExample: '955 12 34 56' },
+  { code: 'LR', launched: false, name: { en: 'Liberia', fr: 'Libéria', pt: 'Libéria' }, currency: 'LRD', language: 'en', dialCode: '231', mainCity: 'Monrovia', flag: '🇱🇷', phoneDigits: [7, 9], trunkZero: true, phoneExample: '77 012 3456' },
+  { code: 'ML', launched: false, name: { en: 'Mali', fr: 'Mali', pt: 'Mali' }, currency: 'XOF', language: 'fr', dialCode: '223', mainCity: 'Bamako', flag: '🇲🇱', phoneDigits: [8, 8], trunkZero: false, phoneExample: '76 12 34 56' },
   // Arabic is Mauritania's official language; until the shop is written in Arabic,
   // visitors get French, which is widely used in business there.
-  { code: 'MR', name: { en: 'Mauritania', fr: 'Mauritanie', pt: 'Mauritânia' }, currency: 'MRU', language: 'fr', dialCode: '222', mainCity: 'Nouakchott', flag: '🇲🇷', phoneDigits: [8, 8], trunkZero: false, phoneExample: '22 12 34 56' },
-  { code: 'NE', name: { en: 'Niger', fr: 'Niger', pt: 'Níger' }, currency: 'XOF', language: 'fr', dialCode: '227', mainCity: 'Niamey', flag: '🇳🇪', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
-  { code: 'NG', name: { en: 'Nigeria', fr: 'Nigéria', pt: 'Nigéria' }, currency: 'NGN', language: 'en', dialCode: '234', mainCity: 'Lagos', flag: '🇳🇬', phoneDigits: [10, 10], trunkZero: true, phoneExample: '803 123 4567' },
-  { code: 'SN', name: { en: 'Senegal', fr: 'Sénégal', pt: 'Senegal' }, currency: 'XOF', language: 'fr', dialCode: '221', mainCity: 'Dakar', flag: '🇸🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '77 123 45 67' },
-  { code: 'TG', name: { en: 'Togo', fr: 'Togo', pt: 'Togo' }, currency: 'XOF', language: 'fr', dialCode: '228', mainCity: 'Lomé', flag: '🇹🇬', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
+  { code: 'MR', launched: false, name: { en: 'Mauritania', fr: 'Mauritanie', pt: 'Mauritânia' }, currency: 'MRU', language: 'fr', dialCode: '222', mainCity: 'Nouakchott', flag: '🇲🇷', phoneDigits: [8, 8], trunkZero: false, phoneExample: '22 12 34 56' },
+  { code: 'NE', launched: false, name: { en: 'Niger', fr: 'Niger', pt: 'Níger' }, currency: 'XOF', language: 'fr', dialCode: '227', mainCity: 'Niamey', flag: '🇳🇪', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
+  { code: 'NG', launched: false, name: { en: 'Nigeria', fr: 'Nigéria', pt: 'Nigéria' }, currency: 'NGN', language: 'en', dialCode: '234', mainCity: 'Lagos', flag: '🇳🇬', phoneDigits: [10, 10], trunkZero: true, phoneExample: '803 123 4567' },
+  { code: 'SN', launched: false, name: { en: 'Senegal', fr: 'Sénégal', pt: 'Senegal' }, currency: 'XOF', language: 'fr', dialCode: '221', mainCity: 'Dakar', flag: '🇸🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '77 123 45 67' },
+  { code: 'TG', launched: false, name: { en: 'Togo', fr: 'Togo', pt: 'Togo' }, currency: 'XOF', language: 'fr', dialCode: '228', mainCity: 'Lomé', flag: '🇹🇬', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
 ];
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((country) => [country.code, country]));
+
+/** The countries ABU has launched in, Sierra Leone first: the switches above. */
+export const LAUNCHED_COUNTRIES: readonly CountryCode[] = COUNTRIES.filter((country) => country.launched).map(
+  (country) => country.code,
+);
+
+/**
+ * Whether ABU has launched in a country. The shop passes the list the server sent with
+ * the visitor's country, so a shop page opened before a launch still learns of it.
+ */
+export function isLaunched(code: CountryCode, launched: readonly CountryCode[] = LAUNCHED_COUNTRIES): boolean {
+  return launched.includes(code);
+}
+
+/**
+ * A launched-country list from the server's reply. Anything unusable gives the switches
+ * above; Sierra Leone is always in it, since visitors from elsewhere browse its shop.
+ */
+export function toLaunchedCountries(value: unknown): CountryCode[] {
+  if (!Array.isArray(value)) return [...LAUNCHED_COUNTRIES];
+  const codes = value.map((code) => (typeof code === 'string' ? code.trim().toUpperCase() : '')).filter(isCountryCode);
+  return COUNTRIES.map((country) => country.code).filter((code) => code === HOME_COUNTRY || codes.includes(code));
+}
 
 export interface Currency {
   code: CurrencyCode;

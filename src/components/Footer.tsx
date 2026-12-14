@@ -119,7 +119,7 @@ export const Footer: React.FC<FooterProps> = ({
               </div>
             </div>
             <p className="text-xs text-[#7fa6d0] leading-relaxed max-w-md">
-              {t('Digital commerce and artisan trade across West Africa, starting from Sierra Leone. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers in 16 countries.')}
+              {t('Digital commerce and artisan trade, starting in Sierra Leone and coming soon to the rest of West Africa. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers.')}
             </p>
             <div className="inline-flex flex-wrap items-center gap-2 pt-1">
               <span className="text-[11px] text-[#7fa6d0]">{t('Your currency:')}</span>

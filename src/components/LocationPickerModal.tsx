@@ -7,10 +7,12 @@ import {
   CURRENCIES,
   destinationCountry,
   formatMoney,
+  isLaunched,
   sellerDeliveryDestination,
   type CountryCode,
 } from '../lib/westAfrica';
 import { countryLabel, currencyLabel, t } from '../lib/i18n';
+import { useMarket } from '../lib/market';
 
 interface LocationPickerModalProps {
   currentLocation: LocationNode;
@@ -23,11 +25,17 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   onSelectLocation,
   onClose,
 }) => {
-  // The country comes first: Sierra Leone has ABU's delivery areas; in the other 15
-  // countries sellers deliver themselves, so there is one choice per country.
+  // The country comes first: Sierra Leone has ABU's delivery areas; in the other
+  // launched countries sellers deliver themselves, so there is one choice per country.
+  // Countries ABU has not launched in are listed as "Coming soon" and cannot be chosen.
+  const { launched } = useMarket();
   const [country, setCountry] = useState<CountryCode>(
     currentLocation.country ?? destinationCountry(currentLocation.id),
   );
+  const countries = [
+    ...COUNTRIES.filter((option) => isLaunched(option.code, launched)),
+    ...COUNTRIES.filter((option) => !isLaunched(option.code, launched)),
+  ];
   const provinces: Province[] = [
     'Western Area',
     'Southern Province',
@@ -50,7 +58,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                 {t('Where are you shopping?')}
               </h2>
               <p className="text-[11px] text-[#d0e4ff]">
-                {t('ABU is open across West Africa. Each country is its own market.')}
+                {t('Each country is its own market. More West African countries are coming soon.')}
               </p>
             </div>
           </div>
@@ -75,11 +83,17 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               onChange={(event) => setCountry(event.target.value as CountryCode)}
               className="w-full h-11 rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-3 text-sm font-semibold text-[#1A242D] dark:text-slate-100 focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             >
-              {COUNTRIES.map((option) => (
-                <option key={option.code} value={option.code}>
-                  {option.flag} {countryLabel(option.code)} · {CURRENCIES[option.currency].mark}
-                </option>
-              ))}
+              {countries.map((option) =>
+                isLaunched(option.code, launched) ? (
+                  <option key={option.code} value={option.code}>
+                    {option.flag} {countryLabel(option.code)} · {CURRENCIES[option.currency].mark}
+                  </option>
+                ) : (
+                  <option key={option.code} value={option.code} disabled>
+                    {option.flag} {countryLabel(option.code)} · {t('Coming soon')}
+                  </option>
+                ),
+              )}
             </select>
           </div>
 

@@ -45,6 +45,7 @@ import { AuthHealthBanner } from './components/AuthHealthBanner';
 import { NotificationInbox } from './components/NotificationInbox';
 import { OrderMilestoneToast } from './components/OrderMilestoneToast';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
+import { ComingSoonPage } from './components/ComingSoonPage';
 import { lazyNamed, MountWhenOpened, DeferredView } from './components/Deferred';
 import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
 import { getProductOptions } from './lib/productOptions';
@@ -72,11 +73,14 @@ import { isOrderMilestoneNotification, isSaleNotification } from './lib/orderMil
 import { ADD_PRODUCT_PARAM } from './lib/emptyStore';
 import { rankServices, suggestQuery } from './lib/search';
 import {
-  ALL_DESTINATIONS,
-
   MarketProvider,
+  arrivalFor,
   deliveryLabel,
+  inMarket,
   marketForLocation,
+  readComingSoonSeen,
+  saveComingSoonSeen,
+  savedDestination,
   type MarketContextValue,
 } from './lib/market';
 import {
@@ -92,9 +96,12 @@ import {
 import {
   countryInfo,
   formatMoney,
+  isLaunched,
+  LAUNCHED_COUNTRIES,
   listingCountry,
   listingCurrency,
-  sellerDeliveryDestination,
+  toLaunchedCountries,
+  type CountryCode,
 } from './lib/westAfrica';
 import { mergeInboxMessages } from './lib/inbox';
 
@@ -711,8 +718,7 @@ export default function App() {
     if (chosen) return chosen;
     const fromBrowser = browserLanguage();
     if (fromBrowser) return fromBrowser;
-    const savedId = readSavedLocationId();
-    const destination = savedId ? ALL_DESTINATIONS.find((location) => location.id === savedId) : undefined;
+    const destination = savedDestination(readSavedLocationId());
     return destination?.country ? countryInfo(destination.country).language : 'en';
   });
   const [textVersion, setTextVersion] = useState(0);
@@ -743,6 +749,14 @@ export default function App() {
       live = false;
     };
   }, [language]);
+  // The countries ABU has launched in, as the server last said (the built-in switches
+  // until it answers).
+  const launched = useMemo(
+    () => (locale?.launched ? toLaunchedCountries(locale.launched) : LAUNCHED_COUNTRIES),
+    [locale],
+  );
+  // A visitor from a country ABU has not launched in sees the coming-soon page first.
+  const [comingSoonCountry, setComingSoonCountry] = useState<CountryCode | null>(null);
   // Where the shopper delivers to decides their market: its country and currency.
   const market = useMemo<MarketContextValue>(
     () =>
@@ -751,18 +765,24 @@ export default function App() {
         rates: locale?.rates ?? null,
         ratesAsOf: locale?.ratesAsOf ?? null,
         ratesSource: locale?.ratesSource ?? null,
+        launched,
         setLanguage: chooseLanguage,
         textVersion,
       }),
-    [currentLocation, locale, language, chooseLanguage, textVersion],
+    [currentLocation, locale, launched, language, chooseLanguage, textVersion],
   );
-  // Each country is its own market: the shopper's own country's listings come first,
-  // in the order the catalog already had them.
-  const marketProducts = useMemo(() => {
-    const own = products.filter((product) => listingCountry(product) === market.country);
-    if (own.length === products.length) return products;
-    return [...own, ...products.filter((product) => listingCountry(product) !== market.country)];
-  }, [products, market.country]);
+  // Each launched country is its own market: the shop, its search and the store and
+  // technician directories show only that country's sellers. Seller and admin tools
+  // keep the full lists.
+  const marketProducts = useMemo(() => inMarket(products, market.country), [products, market.country]);
+  const marketStores = useMemo(() => inMarket(stores, market.country), [stores, market.country]);
+  const marketServices = useMemo(() => inMarket(services, market.country), [services, market.country]);
+  // A shared storefront link opens from any launched market; one in a country ABU has not
+  // launched in does not.
+  const launchedStores = useMemo(
+    () => stores.filter((store) => isLaunched(listingCountry(store), launched)),
+    [stores, launched],
+  );
 
   // Storefront filters, the open store's own catalog and the address-bar sync.
   const {
@@ -786,7 +806,8 @@ export default function App() {
     storefrontSharePath,
   } = useStorefront({
     products: marketProducts,
-    stores,
+    stores: launchedStores,
+    searchStores: marketStores,
     activeView,
     setActiveView,
     viewPath: VIEW_PATHS[activeView] ?? '/',
@@ -795,8 +816,8 @@ export default function App() {
   // The header bar promises products, stores and services, so a search lists matching
   // technicians too, and a search on another page brings the visitor to the results.
   const matchingServices = useMemo(
-    () => (searchQuery.trim() ? rankServices(services, searchQuery) : []),
-    [services, searchQuery],
+    () => (searchQuery.trim() ? rankServices(marketServices, searchQuery) : []),
+    [marketServices, searchQuery],
   );
   const [servicesSearchSeed, setServicesSearchSeed] = useState('');
   const handleHeaderSearch = useCallback(
@@ -815,11 +836,11 @@ export default function App() {
     if (!searchQuery.trim() || selectedStoreFilter) return null;
     if (filteredProducts.length > 0 || matchingStores.length > 0 || matchingServices.length > 0) return null;
     return suggestQuery(searchQuery, [
-      ...products.map((product) => `${product.title} ${product.category}`),
-      ...stores.map((store) => store.name),
-      ...services.map((service) => `${service.title} ${service.tradeCategory}`),
+      ...marketProducts.map((product) => `${product.title} ${product.category}`),
+      ...marketStores.map((store) => store.name),
+      ...marketServices.map((service) => `${service.title} ${service.tradeCategory}`),
     ]);
-  }, [searchQuery, selectedStoreFilter, filteredProducts, matchingStores, matchingServices, products, stores, services]);
+  }, [searchQuery, selectedStoreFilter, filteredProducts, matchingStores, matchingServices, marketProducts, marketStores, marketServices]);
 
 
   // Cart & Wishlist
@@ -994,38 +1015,43 @@ export default function App() {
     if (sharedProductIdFrom(window.location)) window.history.replaceState({}, '', '/');
   };
 
-  // The delivery destination picks itself: a saved choice from an earlier visit wins,
-  // otherwise the browser position is matched to the nearest delivery hub. Both outcomes
-  // are stored, so the shopper is never asked twice and a manual pick is never overridden.
+  // The delivery destination picks itself (rules in arrivalFor): a saved choice from an
+  // earlier visit wins; a visitor from another launched country starts in that market; a
+  // visitor from a country ABU has not launched in sees the coming-soon page and stays in
+  // the Sierra Leone shop; otherwise the browser position picks the nearest delivery hub.
+  // Outcomes are stored, so the shopper is never asked twice and a manual pick is never
+  // overridden.
   const autoLocationResolvedRef = useRef(false);
   useEffect(() => {
     if (autoLocationResolvedRef.current) return;
     autoLocationResolvedRef.current = true;
 
     const savedId = readSavedLocationId();
-    const saved = savedId
-      ? ALL_DESTINATIONS.find((location) => location.id === savedId)
-      : undefined;
-    // Rates and the visitor's country load either way; a saved choice still wins.
-    const localeRequest = api.getLocale().then((result) => {
-      setLocale(result);
-      return result;
-    });
-    if (saved) {
-      setCurrentLocation(saved);
-      return;
-    }
+    // A saved market shows at once, by the switches built into this page; the server's
+    // launch list, which wins, comes with the visitor's country.
+    const saved = savedDestination(savedId);
+    if (saved) setCurrentLocation(saved);
 
-    void localeRequest.then((result) => {
-      // A visitor connecting from another West African country starts in that market.
-      if (result?.country && result.country !== 'SL') {
-        const destination = sellerDeliveryDestination(result.country);
-        setCurrentLocation(destination);
-        saveLocationId(destination.id);
-        followCountryLanguage(result.country);
-        showToast(t('Shopping in {0} — change it anytime from the location picker.', { '0': countryLabel(result.country) }));
+    void api.getLocale().then((result) => {
+      setLocale(result);
+      const arrival = arrivalFor({
+        savedId,
+        visitorCountry: result?.country ?? null,
+        launched: toLaunchedCountries(result?.launched),
+        comingSoonSeen: readComingSoonSeen(),
+      });
+      if (arrival.languageCountry) followCountryLanguage(arrival.languageCountry);
+      if (arrival.comingSoon) setComingSoonCountry(arrival.comingSoon);
+      const { location } = arrival;
+      if (location && location.id !== saved?.id) setCurrentLocation(location);
+      // A saved market the server says has not launched (switched off since) is left.
+      if (!location && saved) setCurrentLocation(SIERRA_LEONE_LOCATIONS[0]);
+      if (location && arrival.isNew) {
+        saveLocationId(location.id);
+        showToast(t('Shopping in {0} — change it anytime from the location picker.', { '0': countryLabel(location.country ?? 'SL') }));
         return;
       }
+      if (!arrival.detectArea) return;
       void detectDeliveryLocation(SIERRA_LEONE_LOCATIONS).then((detected) => {
         if (!detected) return;
         setCurrentLocation(detected);
@@ -1034,6 +1060,12 @@ export default function App() {
       });
     });
   }, []);
+
+  /** The visitor read the coming-soon page and goes on to the Sierra Leone shop. */
+  const closeComingSoon = useCallback(() => {
+    if (comingSoonCountry) saveComingSoonSeen(comingSoonCountry);
+    setComingSoonCountry(null);
+  }, [comingSoonCountry]);
 
   /** Opens a store's catalog from the homepage shelf or a search result. */
   const handleSelectStore = (store: VendorStore) => {
@@ -1175,7 +1207,7 @@ export default function App() {
   // Product counts per category
   const productCounts = useMemo(() => {
     const counts: Record<Category, number> = {
-      'All': products.length,
+      'All': marketProducts.length,
       'Groceries & Non-Perishables': 0,
       'Home & Office Furniture': 0,
       'Appliances & Utensils': 0,
@@ -1190,16 +1222,16 @@ export default function App() {
       'Phones & Tablets': 0,
       'Electronics & Audio': 0,
       'Home & Living': 0,
-      'Blue Collar Services': services.length,
+      'Blue Collar Services': marketServices.length,
       'Others': 0,
     };
-    products.forEach((p) => {
+    marketProducts.forEach((p) => {
       if (counts[p.category] !== undefined) {
         counts[p.category] += 1;
       }
     });
     return counts;
-  }, [products, services]);
+  }, [marketProducts, marketServices]);
 
   // Approved merchant shopfronts, newest decision first, lead the homepage shelf so a
   // merchant who was just approved is visible without a manual search.
@@ -1208,8 +1240,8 @@ export default function App() {
       const time = store.createdAt ? Date.parse(store.createdAt) : NaN;
       return Number.isNaN(time) ? 0 : time;
     };
-    return [...stores].sort((a, b) => approvedAt(b) - approvedAt(a));
-  }, [stores]);
+    return [...marketStores].sort((a, b) => approvedAt(b) - approvedAt(a));
+  }, [marketStores]);
 
   // Every live listing belongs on the homepage. Products in a category without its own
   // section ("Others" or an older label) are collected here so they cannot go missing.
@@ -1525,7 +1557,7 @@ export default function App() {
       {activeView === 'services' && (
         <DeferredView>
         <BlueCollarServicesView
-          services={services}
+          services={marketServices}
           onBookService={(srv) => setSelectedServiceToBook(srv)}
           onOpenRegisterModal={() => handleOpenMerchantHub('service')}
           showRegisterCta={intent === 'seller'}
@@ -1540,7 +1572,7 @@ export default function App() {
         <DeferredView>
         <StoresDirectoryView
           // Stores with something to buy first; the newest-first order holds within each group.
-          stores={[...stores].sort(
+          stores={[...marketStores].sort(
             (a, b) => Number((b.productCount ?? 0) > 0) - Number((a.productCount ?? 0) > 0),
           )}
           onSelectStore={handleSelectStore}
@@ -1788,7 +1820,7 @@ export default function App() {
           {isSectionedHome ? (
             isProductsLoading ? (
               <MarketplaceCatalogSkeleton />
-            ) : products.length === 0 ? (
+            ) : marketProducts.length === 0 ? (
               <>
                 <MarketplaceEmptyState
                   onStartSelling={() => handleOpenMerchantHub('store')}
@@ -2328,7 +2360,7 @@ export default function App() {
               )}
 
               {/* SECTION 7: Certified Blue-Collar Technicians Strip */}
-              {services.length > 0 && (
+              {marketServices.length > 0 && (
               <section className="bg-white dark:bg-[#0F1B26] rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] p-4 sm:p-5 shadow-[var(--shadow-card)]">
                 <div className="flex items-center justify-between mb-3 gap-2">
                   <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
@@ -2347,7 +2379,7 @@ export default function App() {
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {services.slice(0, 3).map((srv) => (
+                  {marketServices.slice(0, 3).map((srv) => (
                     <div
                       key={srv.id}
                       className="p-3 rounded border border-[#E7ECF0] dark:border-[#1E2E3D] bg-[#FAF9F6] dark:bg-[#0E1720] flex items-center justify-between gap-3 hover:border-[#0B3B60] dark:hover:border-[#38BDF8] transition-colors"
@@ -2845,6 +2877,9 @@ export default function App() {
         onChoose={handleChooseIntent}
         onSkip={handleSkipIntent}
       />
+
+      {/* A visitor from a country ABU has not launched in: "coming soon", then this shop. */}
+      {comingSoonCountry && <ComingSoonPage country={comingSoonCountry} onBrowse={closeComingSoon} />}
 
       {/* Buyer dispute queue */}
       <MountWhenOpened open={isDisputesOpen && isAdmin}>

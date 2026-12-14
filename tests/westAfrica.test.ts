@@ -13,6 +13,7 @@ import {
   sellerDeliveryDestinations,
   toCountryCode,
   westAfricanCountry,
+  type CountryCode,
 } from '../src/lib/westAfrica.ts';
 import { exchangeRates, pickRates, REFERENCE_RATES, resetRatesCache } from '../server/fxRates.ts';
 import { OrderRequestError, placeOrder, toApiOrder, type StoredOrderRow } from '../server/orders.ts';
@@ -146,6 +147,8 @@ function deps(catalog: Product[]) {
         saved.push(order);
       },
       findOrder: async () => null,
+      // Nigeria switched on for these tests: ABU has launched in Sierra Leone only.
+      launched: ['SL', 'NG'] as CountryCode[],
     },
   };
 }

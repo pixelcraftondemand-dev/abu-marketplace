@@ -8,9 +8,14 @@ import {
   currencyOf,
   destinationCountry,
   formatMoney,
+  HOME_COUNTRY,
+  isCountryCode,
+  isLaunched,
+  LAUNCHED_COUNTRIES,
   listingCountry,
   listingCurrency,
   priceEstimate,
+  sellerDeliveryDestination,
   sellerDeliveryDestinations,
   type CountryCode,
   type CurrencyCode,
@@ -30,6 +35,8 @@ export interface MarketContextValue {
   rates: ExchangeRates | null;
   ratesAsOf: string | null;
   ratesSource: 'exchangerate-api' | 'reference' | null;
+  /** The countries ABU has launched in: the only ones the location picker offers. */
+  launched: readonly CountryCode[];
   /** Switches the shop language and remembers the choice. */
   setLanguage?: (language: LanguageCode) => void;
   /** Changes when a dictionary finishes loading, so memoised screens redraw their text. */
@@ -43,6 +50,7 @@ export const DEFAULT_MARKET: MarketContextValue = {
   rates: null,
   ratesAsOf: null,
   ratesSource: null,
+  launched: LAUNCHED_COUNTRIES,
 };
 
 const MarketContext = createContext<MarketContextValue>(DEFAULT_MARKET);
@@ -139,4 +147,97 @@ export function destinationForBasket(
   if (country === shopperCountry) return currentLocation;
   if (country === 'SL') return SIERRA_LEONE_LOCATIONS[0];
   return ALL_DESTINATIONS.find((location) => location.country === country) ?? currentLocation;
+}
+
+/**
+ * A market's own listings, stores or technicians. Each launched country is its own
+ * market, so everything from another country is left out. The same array comes back when
+ * nothing is left out, so screens built from it do not redraw for nothing.
+ */
+export function inMarket<T extends { country?: unknown }>(items: T[], country: CountryCode): T[] {
+  const own = items.filter((item) => listingCountry(item) === country);
+  return own.length === items.length ? items : own;
+}
+
+/** A saved delivery destination, unless it is in a country ABU has not launched in. */
+export function savedDestination(
+  savedId: string | null,
+  launched: readonly CountryCode[] = LAUNCHED_COUNTRIES,
+): LocationNode | undefined {
+  const saved = savedId ? ALL_DESTINATIONS.find((location) => location.id === savedId) : undefined;
+  if (!saved) return undefined;
+  return isLaunched(saved.country ?? destinationCountry(saved.id), launched) ? saved : undefined;
+}
+
+/** Where a first page load puts the shopper, decided once the visitor's country is known. */
+export interface Arrival {
+  /** The destination to shop in: the saved one, or a new market. Null: Sierra Leone's default or detected area. */
+  location: LocationNode | null;
+  /** Whether `location` is new: remember it and tell the shopper. */
+  isNew: boolean;
+  /** The country whose language the shop switches to, unless the shopper chose one. */
+  languageCountry: CountryCode | null;
+  /** Show the coming-soon page: the visitor is from this country and ABU has not launched there. */
+  comingSoon: CountryCode | null;
+  /** Ask the browser for a position, to pick the nearest Sierra Leone delivery area. */
+  detectArea: boolean;
+}
+
+/**
+ * The arrival rules. A saved choice in a launched market wins. A visitor from another
+ * launched country starts in that country's market, in its currency and language. A
+ * visitor from a country ABU has not launched in stays in the Sierra Leone shop and sees
+ * the coming-soon page once, in their country's language. Everyone else (Sierra Leone,
+ * abroad, unknown) gets their Sierra Leone delivery area from their position.
+ */
+export function arrivalFor({
+  savedId,
+  visitorCountry,
+  launched = LAUNCHED_COUNTRIES,
+  comingSoonSeen = null,
+}: {
+  savedId: string | null;
+  visitorCountry: CountryCode | null;
+  launched?: readonly CountryCode[];
+  comingSoonSeen?: CountryCode | null;
+}): Arrival {
+  const notLaunched = visitorCountry !== null && !isLaunched(visitorCountry, launched);
+  const comingSoon = notLaunched && comingSoonSeen !== visitorCountry ? visitorCountry : null;
+  const saved = savedDestination(savedId, launched);
+  if (saved) {
+    return { location: saved, isNew: false, languageCountry: null, comingSoon, detectArea: false };
+  }
+  if (notLaunched) {
+    return { location: null, isNew: false, languageCountry: visitorCountry, comingSoon, detectArea: false };
+  }
+  if (visitorCountry && visitorCountry !== HOME_COUNTRY) {
+    return {
+      location: sellerDeliveryDestination(visitorCountry),
+      isNew: true,
+      languageCountry: visitorCountry,
+      comingSoon: null,
+      detectArea: false,
+    };
+  }
+  return { location: null, isNew: false, languageCountry: null, comingSoon: null, detectArea: true };
+}
+
+const COMING_SOON_STORAGE_KEY = 'abu_coming_soon_seen';
+
+/** The country whose coming-soon page the visitor already closed, if any. */
+export function readComingSoonSeen(): CountryCode | null {
+  try {
+    const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(COMING_SOON_STORAGE_KEY);
+    return isCountryCode(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveComingSoonSeen(country: CountryCode): void {
+  try {
+    localStorage.setItem(COMING_SOON_STORAGE_KEY, country);
+  } catch {
+    // Private mode or a full quota: the page shows again next visit, and closes the same way.
+  }
 }

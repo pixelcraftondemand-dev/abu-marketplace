@@ -487,11 +487,12 @@ export const api = {
 
   /**
    * The visitor's West African country (from their connection, when it is one of the
-   * 16) and today's exchange rates. Null when the server cannot be reached: the shop
-   * then keeps its defaults and shows no estimates.
+   * 16), the countries ABU has launched in, and today's exchange rates. Null when the
+   * server cannot be reached: the shop then keeps its defaults and shows no estimates.
    */
   async getLocale(): Promise<{
     country: CountryCode | null;
+    launched?: CountryCode[];
     rates: ExchangeRates;
     ratesAsOf: string;
     ratesSource: 'exchangerate-api' | 'reference';

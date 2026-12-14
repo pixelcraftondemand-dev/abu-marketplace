@@ -17,9 +17,8 @@ import {
   currencyOf,
   sellerDeliveryDestinations,
   toCountryCode,
-  westAfricanCountry,
 } from './src/lib/westAfrica.js';
-import { exchangeRates } from './server/fxRates.js';
+import { visitorLocale } from './server/locale.js';
 import { categorizeProduct } from './src/lib/autoCategory.js';
 
 import {
@@ -955,20 +954,12 @@ app.get('/api/cms/media', requireSupabaseForBearer, async (req: Request, res: Re
 });
 
 // The visitor's country (from the hosting platform's IP country header, when it is one of
-// ABU's 16) and today's exchange rates for the "≈ in your currency" estimates. Private
-// caching only: the country differs per visitor.
+// ABU's 16), the countries ABU has launched in, and today's exchange rates for the
+// "≈ in your currency" estimates. Private caching only: the country differs per visitor.
 app.get('/api/locale', async (req: Request, res: Response) => {
-  const snapshot = await exchangeRates();
+  const data = await visitorLocale(req.headers);
   res.setHeader('Cache-Control', 'private, max-age=600');
-  res.json({
-    success: true,
-    data: {
-      country: westAfricanCountry(req.headers['x-vercel-ip-country']),
-      rates: snapshot.rates,
-      ratesAsOf: snapshot.asOf,
-      ratesSource: snapshot.source,
-    },
-  });
+  res.json({ success: true, data });
 });
 
 // 3. Locations API

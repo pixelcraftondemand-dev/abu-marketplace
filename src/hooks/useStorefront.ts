@@ -67,6 +67,8 @@ export interface UseStorefrontOptions {
   products: Product[];
   /** Approved stores, so a storefront deep link can resolve a slug. */
   stores: VendorStore[];
+  /** The stores a search lists: the shopper's own market. Defaults to `stores`. */
+  searchStores?: VendorStore[];
   /** Opening a storefront leaves whatever view the visitor was on. */
   activeView: ViewMode;
   setActiveView: (view: ViewMode) => void;
@@ -109,6 +111,7 @@ export interface UseStorefrontResult {
 export function useStorefront({
   products,
   stores,
+  searchStores = stores,
   activeView,
   setActiveView,
   viewPath,
@@ -282,8 +285,8 @@ export function useStorefront({
   // Search covers the store directory too: an approved store may not have listed a
   // product yet, so its shop name has to be findable on its own.
   const matchingStores = useMemo(
-    () => (deferredQuery.trim() ? rankStores(stores, deferredQuery) : []),
-    [stores, deferredQuery],
+    () => (deferredQuery.trim() ? rankStores(searchStores, deferredQuery) : []),
+    [searchStores, deferredQuery],
   );
 
   // Categories actually stocked by the selected storefront, so its filter can never

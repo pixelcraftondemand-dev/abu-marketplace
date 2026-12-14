@@ -1771,10 +1771,25 @@ async function openHeaderSearch(viewport, label) {
 }
 
 
+/** Today's rates, as /api/locale sends them, for the market checks below. */
+const LOCALE_RATES = {
+  rates: { USD: 1, SLE: 23.65877, NGN: 1386.901274, GHS: 12.034535, LRD: 164.07895, GMD: 75.010457, GNF: 8904.199683, XOF: 607.587008, CVE: 102.134106, MRU: 41.124935 },
+  ratesAsOf: '2026-12-13T00:00:00.000Z',
+  ratesSource: 'reference',
+};
+
+/** Fakes the visitor's country (Vercel's IP country header) and the launch switches. */
+const mockLocale = (page, country, launched = ['SL']) =>
+  page.route('**/api/locale', (route) =>
+    route.fulfill({ json: { success: true, data: { country, launched, ...LOCALE_RATES } } }),
+  );
+
 /**
- * West Africa: a shopper switches to Nigeria. Nigerian listings come first, priced in
- * naira; a Sierra Leone listing shows an estimate in naira and where it is delivered;
- * a basket holds one country's items only.
+ * West Africa: ABU has launched in Sierra Leone only, so Nigeria is switched on here
+ * through the mocked /api/locale. A visitor from Nigeria starts in the Nigerian market:
+ * only Nigerian listings and stores, in search too, priced in naira, delivered by the
+ * seller. The location picker offers launched countries only and takes them back to
+ * Sierra Leone, where only Sierra Leone's sellers show.
  */
 async function openWestAfricaMarket(viewport, label) {
   if (!MOCK_API) return;
@@ -1792,65 +1807,99 @@ async function openWestAfricaMarket(viewport, label) {
     currency: 'NGN',
     description: 'Dual SIM phone, delivered by the seller in Lagos.',
   };
+  const lagosStore = {
+    ...fixtureStores[0],
+    id: 'store-browser-lagos',
+    name: 'Lagos Gadgets',
+    slug: 'lagos-gadgets',
+    tagline: 'Phones and accessories',
+    locationHub: 'Lagos',
+    streetAddress: '12 Allen Avenue, Ikeja',
+    phone: '2348031234567',
+    payoutPhone: '2348031234567',
+    country: 'NG',
+  };
   const { context, page } = await open(viewport, viewport.width < 768, () => {
     localStorage.setItem('abu_visitor_intent', 'buyer');
   });
-  // Later routes win: serve both listings and today's rates.
+  // Later routes win: serve both countries' listings and stores.
   await page.route('**/api/products**', (route) =>
     route.fulfill({ json: { success: true, count: 2, data: [fixtureProduct, lagosProduct] } }),
   );
-  await page.route('**/api/locale', (route) =>
-    route.fulfill({
-      json: {
-        success: true,
-        data: {
-          country: null,
-          rates: { USD: 1, SLE: 23.65877, NGN: 1386.901274, GHS: 12.034535, LRD: 164.07895, GMD: 75.010457, GNF: 8904.199683, XOF: 607.587008, CVE: 102.134106, MRU: 41.124935 },
-          ratesAsOf: '2026-12-13T00:00:00.000Z',
-          ratesSource: 'reference',
-        },
-      },
-    }),
+  await page.route('**/api/stores', (route) =>
+    route.fulfill({ json: { success: true, count: fixtureStores.length + 1, data: [...fixtureStores, lagosStore] } }),
   );
+  await mockLocale(page, 'NG', ['SL', 'NG']);
   try {
     await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-    // The home page's first shelf lists the newest items in the shopper's market order.
     const results = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Latest on ABU' }) }).first();
-    await results.getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 });
-
-    const picker = page.getByRole('button', { name: /Deliver to/ }).filter({ visible: true }).first();
-    await picker.click();
-    await page.locator('#market-country').selectOption('NG');
-    await page.getByRole('button', { name: 'Shop in Nigeria' }).click();
-    await page.getByRole('button', { name: /Deliver to.*Nigeria/ }).filter({ visible: true }).first()
-      .waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    check(`${label}: the header shows the chosen country`, await visible(page, page.getByRole('button', { name: /Deliver to.*Nigeria/ }).filter({ visible: true })));
+    await results.getByText('Tecno Spark Phone').first().waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    const nigeria = page.getByRole('button', { name: /Deliver to.*Nigeria/ }).filter({ visible: true });
+    await nigeria.first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: a visitor from a launched country starts in its market`, await visible(page, nigeria));
+    check(`${label}: no coming-soon page in a launched country`, !(await visible(page, page.getByRole('dialog', { name: /coming to your country/ }))));
 
     const titles = await results.locator('h3').allInnerTexts();
-    const first = titles.findIndex((text) => /Tecno Spark Phone/.test(text));
-    const second = titles.findIndex((text) => /Marble Tiles/.test(text));
-    check(`${label}: Nigerian listings come first`, first >= 0 && second >= 0 && first < second, JSON.stringify(titles.slice(0, 4)));
-
+    check(
+      `${label}: only Nigerian listings show`,
+      titles.some((text) => /Tecno Spark Phone/.test(text)) && !titles.some((text) => /Marble Tiles/.test(text)),
+      JSON.stringify(titles.slice(0, 4)),
+    );
     const lagosCard = results.locator('article').filter({ hasText: 'Tecno Spark Phone' }).first();
-    check(`${label}: a Nigerian listing is priced in naira`, /₦\s?95,000/.test(await lagosCard.innerText()));
-    const marbleCard = results.locator('article').filter({ hasText: 'Marble Tiles' }).first();
-    const marbleText = (await marbleCard.innerText().catch(() => '')).replace(/\s+/g, ' ');
-    check(`${label}: a Sierra Leone listing says where it is delivered`, /Delivered in Sierra Leone/.test(marbleText), marbleText.slice(0, 160));
-    check(`${label}: and shows an estimate in naira`, /≈ ₦\s?[\d,]+/.test(marbleText), marbleText.slice(0, 160));
+    check(`${label}: a Nigerian listing is priced in naira`, /₦\s?95,000/.test(await lagosCard.innerText().catch(() => '')));
     await page.screenshot({ path: `${OUT}/${label}-nigeria.png` });
 
-    await lagosCard.getByRole('button', { name: 'Add to cart' }).click();
-    await marbleCard.getByRole('button', { name: 'Add to cart' }).click();
-    const refused = page.getByText(/Your basket has items from Nigeria/);
-    await refused.first().waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
-    check(`${label}: a basket keeps to one country`, await visible(page, refused));
+    // Search stays inside the market: the Sierra Leone listing and store are not found.
+    const box = page.getByRole('textbox', { name: 'Search products, stores and services' }).filter({ visible: true }).first();
+    await box.fill('tecno');
+    const found = page.locator('#catalog-results').getByText('Tecno Spark Phone');
+    await found.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: search finds the Nigerian listing`, await visible(page, found));
+    await box.fill('marble');
+    const nothing = page.getByText(/No items found matching criteria|No products match this search/).filter({ visible: true });
+    await nothing.first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: search leaves out the Sierra Leone listing`, await visible(page, nothing));
+    check(`${label}: and the Sierra Leone store`, !(await visible(page, page.getByText('Anbarr Islamic micro-finance').filter({ visible: true }))));
+    await box.fill('');
 
+    await lagosCard.getByRole('button', { name: 'Add to cart' }).click();
     await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
     const drawer = page.getByText('Delivered by the seller in').first();
     await drawer.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
     check(`${label}: the basket is delivered by the seller in Nigeria`, await visible(page, drawer));
     check(`${label}: the basket total is in naira`, await visible(page, page.getByText(/₦\s?95,000/).filter({ visible: true })));
     await page.screenshot({ path: `${OUT}/${label}-basket.png` });
+    await page.keyboard.press('Escape');
+
+    // The store directory lists Nigerian stores only.
+    await page.goto(`${BASE}/stores`, { waitUntil: 'domcontentloaded' });
+    const lagos = page.getByText('Lagos Gadgets').filter({ visible: true });
+    await lagos.first().waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: the store directory lists the Nigerian store`, await visible(page, lagos));
+    check(`${label}: and no Sierra Leone store`, !(await visible(page, page.getByText('Anbarr Islamic micro-finance').filter({ visible: true }))));
+    await page.screenshot({ path: `${OUT}/${label}-stores.png` });
+
+    // The picker offers launched countries; the rest are "Coming soon".
+    await page.getByRole('button', { name: /Deliver to/ }).filter({ visible: true }).first().click();
+    const country = page.locator('#market-country');
+    await country.waitFor({ state: 'visible', timeout: 10000 });
+    const ghana = country.locator('option[value="GH"]');
+    check(`${label}: the picker offers Nigeria`, !(await country.locator('option[value="NG"]').isDisabled()));
+    check(
+      `${label}: and marks Ghana "Coming soon"`,
+      (await ghana.isDisabled()) && /Coming soon/.test(await ghana.innerText()),
+      await ghana.innerText(),
+    );
+    await country.selectOption('SL');
+    await page.getByRole('button', { name: /Freetown \(Central/ }).first().click();
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await results.getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    const homeTitles = await results.locator('h3').allInnerTexts();
+    check(
+      `${label}: back in Sierra Leone, only Sierra Leone listings show`,
+      homeTitles.some((text) => /Marble Tiles/.test(text)) && !homeTitles.some((text) => /Tecno Spark Phone/.test(text)),
+      JSON.stringify(homeTitles.slice(0, 4)),
+    );
 
     const { scrollWidth, innerWidth } = await overflow(page);
     check(`${label}: the market view fits the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
@@ -1859,6 +1908,80 @@ async function openWestAfricaMarket(viewport, label) {
     await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
   } finally {
     await context.close();
+  }
+}
+
+/**
+ * A visitor from a country ABU has not launched in (Guinea, Ghana) sees the coming-soon
+ * page in their language, then browses the Sierra Leone shop. The page shows once.
+ */
+async function openComingSoon(viewport, label) {
+  if (!MOCK_API) return;
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  await mockLocale(page, 'GN');
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    const dialog = page.getByRole('dialog', { name: 'ABU arrive bientôt dans votre pays' });
+    await dialog.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: a visitor from Guinea sees the coming-soon page`, await visible(page, dialog));
+    check(`${label}: in French, naming Guinea`, await visible(page, dialog.getByText('Guinée')));
+    check(`${label}: the page is marked as French`, (await page.locator('html').getAttribute('lang')) === 'fr');
+    const { scrollWidth, innerWidth } = await overflow(page);
+    check(`${label}: the page fits the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-guinea.png` });
+
+    await dialog.getByRole('button', { name: 'Parcourir la boutique de Sierra Leone' }).click();
+    const shelf = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Nouveautés sur ABU' }) }).first();
+    await shelf.getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: the page closes onto the Sierra Leone shop`, !(await visible(page, dialog)) && (await visible(page, shelf.getByText('Marble Tiles'))));
+    check(`${label}: delivering in Sierra Leone`, await visible(page, page.getByRole('button', { name: /Livrer à.*Freetown/ }).filter({ visible: true })));
+    check(`${label}: prices in leones`, /SLE/.test(await shelf.locator('article').first().innerText().catch(() => '')));
+    await page.screenshot({ path: `${OUT}/${label}-sierra-leone-shop.png` });
+
+    await page.getByRole('button', { name: /Livrer à/ }).filter({ visible: true }).first().click();
+    const guinea = page.locator('#market-country option[value="GN"]');
+    await guinea.waitFor({ state: 'attached', timeout: 10000 });
+    check(
+      `${label}: the picker marks Guinea "Bientôt disponible"`,
+      (await guinea.isDisabled()) && /Guinée · Bientôt disponible/.test(await guinea.innerText()),
+      await guinea.innerText(),
+    );
+    await page.getByRole('button', { name: 'Fermer le choix du lieu' }).click();
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await shelf.getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: the page shows only once`, !(await visible(page, page.getByRole('dialog', { name: /ABU arrive bientôt/ }))));
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+
+  // Ghana: the same page in English; Escape closes it too.
+  const second = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  await mockLocale(second.page, 'GH');
+  try {
+    await second.page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    const dialog = second.page.getByRole('dialog', { name: 'ABU is coming to your country soon' });
+    await dialog.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: a visitor from Ghana sees the page in English`, await visible(second.page, dialog.getByText('Ghana')));
+    await second.page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden', timeout: 5000 }).catch(() => {});
+    check(`${label}: Escape closes it`, !(await visible(second.page, dialog)));
+    check(
+      `${label}: onto the Sierra Leone shop`,
+      await visible(second.page, second.page.getByRole('button', { name: /Deliver to.*Freetown/ }).filter({ visible: true })),
+    );
+  } catch (err) {
+    check(`${label} Ghana flow completed without throwing`, false, err.message);
+    await second.page.screenshot({ path: `${OUT}/${label}-ghana-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await second.context.close();
   }
 }
 
@@ -1895,11 +2018,10 @@ async function openShopInFrench(viewport, label) {
     check(`${label}: the choice is kept after a reload`, await visible(page, shelf('Nouveautés sur ABU')));
 
     await page.getByRole('button', { name: /Livrer à/ }).filter({ visible: true }).first().click();
-    await page.locator('#market-country').selectOption('SN');
-    await page.getByRole('button', { name: 'Acheter : Sénégal' }).click();
-    const senegal = page.getByRole('button', { name: /Livrer à.*Sénégal/ }).filter({ visible: true }).first();
-    await senegal.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
-    check(`${label}: country names are in French`, await visible(page, senegal));
+    const senegal = page.locator('#market-country option[value="SN"]');
+    await senegal.waitFor({ state: 'attached', timeout: 10000 }).catch(() => {});
+    check(`${label}: country names are in French`, /Sénégal/.test(await senegal.innerText().catch(() => '')));
+    await page.getByRole('button', { name: 'Fermer le choix du lieu' }).click();
 
     await languageSelect.selectOption('pt');
     const portuguese = shelf('Novidades no ABU');
@@ -1941,6 +2063,8 @@ try {
   await openHeaderSearch({ width: 1440, height: 900 }, 'search-desktop');
   await openWestAfricaMarket({ width: 390, height: 844 }, 'market-phone');
   await openWestAfricaMarket({ width: 1440, height: 900 }, 'market-desktop');
+  await openComingSoon({ width: 390, height: 844 }, 'coming-soon-phone');
+  await openComingSoon({ width: 1440, height: 900 }, 'coming-soon-desktop');
   await openShopInFrench({ width: 390, height: 844 }, 'french-phone');
   await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
   await openDesktop();
