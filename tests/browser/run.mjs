@@ -1758,7 +1758,10 @@ async function openHeaderSearch(viewport, label) {
     await page.screenshot({ path: `${OUT}/${label}-did-you-mean.png` });
     if (await visible(page, suggestion)) await suggestion.click();
     check(`${label}: taking the suggestion fills the box`, (await box.inputValue()) === 'tiles');
-    check(`${label}: and shows the product`, await visible(page, page.locator('#catalog-results').getByText('Marble Tiles')));
+    // The results redraw after the box changes; on a slower machine they are not there at the click.
+    const product = page.locator('#catalog-results').getByText('Marble Tiles');
+    await product.first().waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: and shows the product`, await visible(page, product));
 
     const { scrollWidth, innerWidth } = await overflow(page);
     check(`${label}: search results fit the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
