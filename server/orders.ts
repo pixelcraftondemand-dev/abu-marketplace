@@ -134,7 +134,7 @@ export interface PlaceOrderResult {
   duplicate: boolean;
 }
 
-const ALLOWED_PAYMENT_METHODS = ['cash', 'orange', 'afrimoney'];
+const ALLOWED_PAYMENT_METHODS = ['cash', 'anbarr', 'orange', 'afrimoney'];
 const TRACKING_ATTEMPTS = 3;
 
 /**
@@ -365,10 +365,10 @@ export async function placeOrder(
   const paymentMethod = ALLOWED_PAYMENT_METHODS.includes(String(input.paymentMethod ?? ''))
     ? String(input.paymentMethod)
     : 'cash';
-  // Anbarr Pay's mobile money and ABU's riders are in Sierra Leone only for now.
+  // Anbarr Pay and ABU's riders are in Sierra Leone only for now.
   if (!hasAbuDelivery(orderCountry) && paymentMethod !== 'cash') {
     throw new OrderRequestError(
-      `Mobile money works in Sierra Leone only for now. In ${countryName(orderCountry)}, choose pay on delivery.`,
+      `${paymentMethod === 'anbarr' ? 'Anbarr Pay' : 'Mobile money'} works in Sierra Leone only for now. In ${countryName(orderCountry)}, choose pay on delivery.`,
       400,
       'PAYMENT_UNAVAILABLE',
     );
@@ -400,8 +400,8 @@ export async function placeOrder(
     streetAddress,
     landmark,
     paymentMethod,
-    // Pay on Delivery is unpaid until the shopper inspects and pays on arrival. Mobile money is
-    // unpaid until Anbarr Pay confirms the collection (server/payments.ts).
+    // Pay on Delivery is unpaid until the shopper inspects and pays on arrival. Everything else
+    // is unpaid until Anbarr Pay confirms the money arrived (server/payments.ts).
     paymentStatus: paymentMethod === 'cash' ? 'pending_delivery_inspection' : 'awaiting_payment',
     orderStatus: 'placed',
     subtotalSLE: subtotal,

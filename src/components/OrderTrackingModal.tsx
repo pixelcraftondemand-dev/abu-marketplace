@@ -26,6 +26,8 @@ import {
   scheduleState,
 } from '../lib/liveEta';
 import { i18nKey, t } from '../lib/i18n';
+import { isOnlineMethod, isWaitingForPayment, paymentMethodLabel } from '../lib/paymentMethods';
+import { OnlinePayment } from './OnlinePayment';
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -324,14 +326,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
         title: t(stage.title),
         desc:
           stage.status === 'placed'
-            ? t('Payment method: {method}', {
-                method:
-                  displayOrder.paymentMethod === 'orange'
-                    ? 'Orange Money'
-                    : displayOrder.paymentMethod === 'afrimoney'
-                      ? 'Afrimoney'
-                      : t('Pay on Delivery'),
-              })
+            ? t('Payment method: {method}', { method: paymentMethodLabel(displayOrder.paymentMethod) })
             : stage.status === 'packed'
               ? milestone('packed')?.message || t('Preparing at {hub}', { hub: displayOrder.destination.hubName })
               : stage.status === 'in_transit'
@@ -341,9 +336,9 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
         time:
           stage.status === 'placed'
             ? when('placed') ||
-              (displayOrder.placedAt
-                ? new Date(displayOrder.placedAt).toLocaleDateString()
-                : t('Placed'))
+              (Number.isNaN(Date.parse(displayOrder.placedAt || ''))
+                ? displayOrder.placedAt || t('Placed')
+                : new Date(displayOrder.placedAt).toLocaleDateString())
             : stage.status === 'delivered'
               ? when('delivered') ||
                 (displayOrder.orderStatus === 'delivered' ? t('Delivered') : t(displayOrder.estimatedDelivery))
@@ -491,6 +486,27 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   </div>
                 </div>
               </div>
+
+              {/* Paid online: the buyer can finish a payment they left, or see it arrived */}
+              {currentUser && isWaitingForPayment(displayOrder) ? (
+                <div className="rounded border border-[#DCE1E5] px-3">
+                  <OnlinePayment
+                    key={displayOrder.id}
+                    order={displayOrder}
+                    initialPayment={null}
+                    payerPhone={displayOrder.phone}
+                    onDone={setSelectedOrder}
+                  />
+                </div>
+              ) : (
+                isOnlineMethod(displayOrder.paymentMethod) &&
+                displayOrder.paymentStatus === 'paid' && (
+                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#00875A]">
+                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    {t('Paid with {method}', { method: paymentMethodLabel(displayOrder.paymentMethod) })}
+                  </p>
+                )
+              )}
 
               {/* Timeline Milestones */}
               <div className="space-y-4 pl-2">

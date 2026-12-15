@@ -2053,6 +2053,136 @@ async function openShopInFrench(viewport, label) {
   }
 }
 
+/**
+ * Paying with Anbarr Pay: the checkout hands the buyer to Anbarr Pay's own page, which sends
+ * them back to /order/<id>. Coming back without paying keeps the order and offers to carry on;
+ * coming back paid shows it as paid.
+ */
+async function openAnbarrPayCheckout(viewport, label) {
+  if (!MOCK_API) return;
+  const payPage = 'https://pay.example/?mode=gateway&session=CHK-BROWSER';
+  const state = { order: null, body: null, paid: false };
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_buyer',
+      fullName: 'Browser Buyer',
+      primaryEmailAddress: { emailAddress: 'browser.buyer@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  const payment = () => ({
+    status: state.paid ? 'paid' : 'awaiting_payment',
+    method: 'anbarr',
+    attempt: 1,
+    instruction: null,
+    checkoutUrl: state.paid ? null : payPage,
+    message: '',
+    canRetry: false,
+    updatedAt: new Date().toISOString(),
+  });
+  await page.route('https://pay.example/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Anbarr Pay</title><h1>Pay ABU Marketplace</h1>' }));
+  await page.route('**/api/payments/options', (route) =>
+    route.fulfill({ json: { success: true, data: { methods: ['cash', 'anbarr'] } } }));
+  await page.route('**/api/notifications**', (route) =>
+    route.fulfill({ json: { success: true, data: [], unreadCount: 0, count: 0 } }));
+  await page.route('**/api/orders**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/orders/ord-browser-pay/payment') {
+      return route.fulfill({ json: { success: true, data: { paymentMethod: 'anbarr', payment: payment() } } });
+    }
+    if (path === '/api/orders' && request.method() === 'POST') {
+      state.body = JSON.parse(request.postData() || '{}');
+      state.order = {
+        id: 'ord-browser-pay',
+        trackingNumber: 'ABU-SL-PAY1-TEST',
+        items: state.body.items,
+        subtotalSLE: 15000,
+        deliveryFeeSLE: 35,
+        totalSLE: 15035,
+        recipientName: state.body.recipientName,
+        phone: state.body.phone,
+        destination: { id: 'freetown-central', name: 'Freetown (Central)', hubName: 'Freetown Hub', transitTime: 'Same-Day (2–4 hrs)', deliveryFeeSLE: 35 },
+        streetAddress: state.body.streetAddress,
+        landmark: state.body.landmark,
+        paymentMethod: 'anbarr',
+        paymentStatus: 'awaiting_payment',
+        orderStatus: 'placed',
+        placedAt: '10:00',
+        estimatedDelivery: 'Same-Day (2–4 hrs)',
+      };
+      return route.fulfill({ status: 201, json: { success: true, data: state.order, payment: payment() } });
+    }
+    const mine = state.order ? [{ ...state.order, paymentStatus: payment().status }] : [];
+    return route.fulfill({ json: { success: true, count: mine.length, data: mine } });
+  });
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    const card = page.locator('article').filter({ hasText: 'Marble Tiles' }).filter({ visible: true }).first();
+    await card.waitFor({ state: 'visible', timeout: 30000 });
+    await card.getByRole('button', { name: 'Add to cart' }).click();
+    await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: 'Proceed to Checkout' }).click();
+
+    await page.getByPlaceholder('Enter mobile number').fill('076123456');
+    await page.getByPlaceholder('e.g. 24 Campbell Street, Brookfields').fill('24 Campbell Street');
+    await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
+    await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
+
+    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*wallet/ });
+    await anbarr.waitFor({ state: 'visible' });
+    check(`${label}: the checkout offers Anbarr Pay`, await anbarr.isEnabled());
+    check(
+      `${label}: methods that are switched off say "Coming soon"`,
+      (await page.getByRole('button', { name: /Orange Money.*Coming soon/ }).isDisabled()) &&
+        (await page.getByRole('button', { name: /Afrimoney.*Coming soon/ }).isDisabled()),
+    );
+    const logo = anbarr.locator('img');
+    check(`${label}: with its logo`, await logo.evaluate((img) => img.complete && img.naturalWidth > 0));
+    await anbarr.click();
+    check(`${label}: it says what happens next`, await visible(page, page.getByText(/Anbarr Pay opens next/)));
+    check(`${label}: and asks for no phone number to charge`, !(await visible(page, page.locator('#payer-phone'))));
+    const { scrollWidth, innerWidth } = await overflow(page);
+    check(`${label}: the payment step fits the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-choose.png` });
+
+    await page.getByRole('button', { name: /Pay .* with Anbarr Pay/ }).click();
+    await page.waitForURL('https://pay.example/**', { timeout: 15000 });
+    check(`${label}: paying opens the Anbarr Pay page`, page.url() === payPage, page.url());
+    check(`${label}: the order was sent as an Anbarr Pay order`, state.body?.paymentMethod === 'anbarr' && !state.body?.paymentPhone);
+
+    // Back without paying: the order is there, still payable, and the basket is empty.
+    await page.goto(`${BASE}/order/ord-browser-pay`, { waitUntil: 'domcontentloaded' });
+    const carryOn = page.getByRole('link', { name: 'Open Anbarr Pay' });
+    await carryOn.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: coming back unpaid offers to carry on`, (await carryOn.getAttribute('href').catch(() => '')) === payPage);
+    check(`${label}: or to pay on delivery`, await visible(page, page.getByRole('button', { name: 'Pay on Delivery instead' })));
+    check(`${label}: the ordered basket is empty`, !(await page.evaluate(() => JSON.stringify(localStorage))).includes('prod-browser-marble'));
+    await page.screenshot({ path: `${OUT}/${label}-unpaid.png` });
+
+    // The payment lands while the order is open: the screen says so by itself.
+    state.paid = true;
+    const paid = page.getByText('Paid with Anbarr Pay');
+    await paid.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: the order turns paid by itself`, await visible(page, paid));
+    check(`${label}: and stops asking for money`, !(await visible(page, carryOn)));
+
+    // The usual way back: already paid when the buyer returns.
+    await page.goto(`${BASE}/order/ord-browser-pay`, { waitUntil: 'domcontentloaded' });
+    await paid.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
+    check(`${label}: coming back paid shows the order as paid`, await visible(page, paid));
+    await page.screenshot({ path: `${OUT}/${label}-paid.png` });
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
   await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
@@ -2070,6 +2200,8 @@ try {
   await openComingSoon({ width: 1440, height: 900 }, 'coming-soon-desktop');
   await openShopInFrench({ width: 390, height: 844 }, 'french-phone');
   await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
+  await openAnbarrPayCheckout({ width: 390, height: 844 }, 'anbarr-pay-phone');
+  await openAnbarrPayCheckout({ width: 1440, height: 900 }, 'anbarr-pay-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();

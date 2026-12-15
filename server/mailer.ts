@@ -569,6 +569,7 @@ export async function sendListingRejected(input: ListingMailInput): Promise<Mail
 /** The payment method as a shopper or merchant reads it. */
 function paymentLabel(method: string): string {
   if (method === 'cash') return 'Pay on Delivery';
+  if (method === 'anbarr') return 'Anbarr Pay';
   if (method === 'orange') return 'Orange Money';
   if (method === 'afrimoney') return 'Afrimoney';
   return 'Mobile Money';

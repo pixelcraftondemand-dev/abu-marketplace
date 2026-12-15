@@ -113,11 +113,15 @@ import {
   AnbarrPayError,
   anbarrConfigFromEnv,
   createAnbarrClient,
+  isOnlineMethod,
+  methodName,
   verifyAnbarrSignature,
   normalizeAnbarrEvent,
+  type OnlineMethod,
 } from './server/anbarrPay.js';
 import {
   PaymentRequestError,
+  closeOpenPayment,
   defaultPaymentStore,
   handlePaymentWebhook,
   paymentView,
@@ -333,11 +337,11 @@ let products: Product[] = [];
 // In-memory orders store (orders placed through this server process)
 let orders: any[] = [];
 
-// ---- Anbarr Pay (Orange Money / Afrimoney) -------------------------------------------
+// ---- Anbarr Pay (its wallet, Orange Money, Afrimoney) ---------------------------------
 const anbarrSetup = anbarrConfigFromEnv();
 const anbarrGateway = anbarrSetup.config ? createAnbarrClient(anbarrSetup.config) : null;
 if (!anbarrGateway) {
-  console.warn(`[payments] ${anbarrSetup.problem} Mobile money is off; checkout offers Pay on Delivery only.`);
+  console.warn(`[payments] ${anbarrSetup.problem} Online payment is off; checkout offers Pay on Delivery only.`);
 }
 // DealGuard: holds named `anbarr:<checkout>` move real money through Anbarr Pay.
 escrowProvider.useAnbarr(anbarrGateway ? new AnbarrEscrowProvider(anbarrGateway) : null);
@@ -350,7 +354,16 @@ const paymentStore = defaultPaymentStore((orderId, status, method) => {
   }
 });
 
-const MOBILE_MONEY_METHODS = ['orange', 'afrimoney'];
+/** The online payment methods this deployment offers (ANBARR_PAY_METHODS). */
+const onlineMethods: OnlineMethod[] = anbarrSetup.config?.methods ?? [];
+
+function methodUnavailable(res: Response, method: OnlineMethod) {
+  return res.status(503).json({
+    success: false,
+    error: `${methodName(method)} is coming soon. Please choose another way to pay for now.`,
+    code: 'PAYMENT_METHOD_UNAVAILABLE',
+  });
+}
 
 /** The order as the payment routes need it, only for its own buyer. */
 async function loadOrderForBuyer(orderId: string, buyerId: string) {
@@ -1214,7 +1227,7 @@ async function tellSellersAboutNewOrder(order: Order): Promise<void> {
       trackingNumber: order.trackingNumber,
       recipientName: order.recipientName,
       destinationName,
-      awaitingPayment: MOBILE_MONEY_METHODS.includes(order.paymentMethod),
+      awaitingPayment: isOnlineMethod(order.paymentMethod),
       currency: order.currency,
     },
     order.items.map((line) => ({
@@ -1261,13 +1274,8 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     'items', 'recipientName', 'phone', 'destinationId',
     'streetAddress', 'landmark', 'paymentMethod', 'idempotencyKey', 'email', 'paymentPhone',
   ]);
-  const wantsMobileMoney = MOBILE_MONEY_METHODS.includes(String(body.paymentMethod || ''));
-  if (wantsMobileMoney && !anbarrGateway) {
-    return res.status(503).json({
-      success: false,
-      error: 'Orange Money and Afrimoney are coming soon. Please choose Pay on Delivery for now.',
-      code: 'MOBILE_MONEY_UNAVAILABLE',
-    });
+  if (isOnlineMethod(body.paymentMethod) && !onlineMethods.includes(body.paymentMethod)) {
+    return methodUnavailable(res, body.paymentMethod);
   }
 
   try {
@@ -1334,11 +1342,12 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
       }
     }
 
-    // Mobile money: ask the buyer's network to collect the total now. The order is saved
-    // either way; a payment that cannot start is retried from the checkout screen.
+    // Paying online: open the checkout at Anbarr Pay now, and for mobile money ask the buyer's
+    // network to collect it. The order is saved either way; a payment that cannot start is
+    // retried from the checkout screen.
     let payment: ReturnType<typeof paymentView> | { status: 'failed'; message: string; canRetry: true } | null = null;
     let paymentError: string | undefined;
-    if (MOBILE_MONEY_METHODS.includes(result.order.paymentMethod) && anbarrGateway) {
+    if (isOnlineMethod(result.order.paymentMethod) && anbarrGateway) {
       try {
         const record = await startPayment(
           {
@@ -1351,7 +1360,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           },
           { store: paymentStore, gateway: anbarrGateway },
         );
-        payment = paymentView(record);
+        payment = paymentView(record, anbarrGateway);
       } catch (error) {
         paymentError =
           error instanceof PaymentRequestError
@@ -2394,10 +2403,10 @@ installOpsRoutes(app, async (req, res) => {
 
 /** Tells the checkout which payment methods it may offer. */
 app.get('/api/payments/options', (_req: Request, res: Response) => {
-  res.json({ success: true, data: { mobileMoney: Boolean(anbarrGateway), methods: anbarrGateway ? ['cash', 'orange', 'afrimoney'] : ['cash'] } });
+  res.json({ success: true, data: { methods: ['cash', ...onlineMethods] } });
 });
 
-/** The buyer's checkout polls this while the phone prompt is open. */
+/** The buyer's checkout polls this while a payment is open. */
 app.get('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'payment-read', 90, 60 * 1000)) return;
   const buyer = await currentActor(req);
@@ -2407,15 +2416,15 @@ app.get('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Re
     if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
     const { record, changed } = await refreshPayment(order.id, { store: paymentStore, gateway: anbarrGateway });
     if (changed && record?.status === 'paid') afterReply(secureOrderWithDealGuard(record), 'holding a payment');
-    res.json({ success: true, data: { paymentMethod: order.paymentMethod, payment: paymentView(record) } });
+    res.json({ success: true, data: { paymentMethod: order.paymentMethod, payment: paymentView(record, anbarrGateway) } });
   } catch (error) {
     paymentErrorResponse(res, error);
   }
 });
 
 /**
- * Retry a failed or expired mobile-money payment (optionally on another number or
- * network), or switch the order to Pay on Delivery with `{ method: 'cash' }`.
+ * Retry a failed or expired payment (optionally with another method or number), or switch
+ * the order to Pay on Delivery with `{ method: 'cash' }`.
  */
 app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'payment-start', 10, 10 * 60 * 1000)) return;
@@ -2432,16 +2441,10 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
       await switchToCash(order.id, { store: paymentStore, gateway: anbarrGateway });
       return res.json({ success: true, data: { paymentMethod: 'cash', payment: null } });
     }
-    if (!MOBILE_MONEY_METHODS.includes(method)) {
-      return res.status(400).json({ success: false, error: 'Choose Orange Money, Afrimoney or Pay on Delivery.' });
+    if (!isOnlineMethod(method)) {
+      return res.status(400).json({ success: false, error: 'Choose Anbarr Pay, Orange Money, Afrimoney or Pay on Delivery.' });
     }
-    if (!anbarrGateway) {
-      return res.status(503).json({
-        success: false,
-        error: 'Orange Money and Afrimoney are coming soon. Please choose Pay on Delivery for now.',
-        code: 'MOBILE_MONEY_UNAVAILABLE',
-      });
-    }
+    if (!anbarrGateway || !onlineMethods.includes(method)) return methodUnavailable(res, method);
     const record = await startPayment(
       {
         orderId: order.id,
@@ -2453,7 +2456,7 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
       },
       { store: paymentStore, gateway: anbarrGateway },
     );
-    res.json({ success: true, data: { paymentMethod: method, payment: paymentView(record) } });
+    res.json({ success: true, data: { paymentMethod: method, payment: paymentView(record, anbarrGateway) } });
   } catch (error) {
     paymentErrorResponse(res, error);
   }
@@ -2510,11 +2513,9 @@ app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Re
       });
     }
     if (decision.closePayment) {
+      // Refuses when the buyer has just paid: the order then stays open with its money secured.
       const latest = await paymentStore.latest(orderId);
-      if (latest && anbarrGateway) {
-        await anbarrGateway.cancelCheckout(latest.checkoutId).catch(() => undefined);
-        await paymentStore.update(latest.checkoutId, { status: 'cancelled', updatedAt: new Date().toISOString() });
-      }
+      if (latest) await closeOpenPayment(latest, { store: paymentStore, gateway: anbarrGateway });
     }
 
     const now = new Date().toISOString();
@@ -2557,7 +2558,9 @@ app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Re
     res.json({
       success: true,
       message: refunded
-        ? 'Order cancelled and refunded. The money is on its way back to the mobile-money number you paid with.'
+        ? order.payment_method === 'anbarr'
+          ? 'Order cancelled and refunded. The money is back in your Anbarr Pay wallet.'
+          : 'Order cancelled and refunded. The money is on its way back to the mobile-money number you paid with.'
         : 'Order cancelled.',
       data: { orderStatus: 'cancelled', refunded },
     });

@@ -1,20 +1,30 @@
 import React from 'react';
-import { CheckCircle2, Loader2, RefreshCw, ShieldCheck, Smartphone, Wallet, XCircle } from 'lucide-react';
+import { CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck, Smartphone, Wallet, XCircle } from 'lucide-react';
 import type { Order, OrderPaymentView } from '../types';
 import { ApiError, api } from '../services/api';
+import { ONLINE_PAYMENTS, type OnlineMethod } from '../lib/paymentMethods';
 import { t } from '../lib/i18n';
 
 const POLL_MS = 4000;
-/** Monime payment codes last 30 minutes; stop asking a little after that. */
-const GIVE_UP_MS = 32 * 60 * 1000;
+/** Monime payment codes last 30 minutes, wallet checkouts an hour; stop asking a little after. */
+const GIVE_UP_MS = { phone: 32 * 60 * 1000, wallet: 62 * 60 * 1000 };
 
-const BRAND = {
-  orange: { name: 'Orange Money', color: '#FF6600' },
-  afrimoney: { name: 'Afrimoney', color: '#7A1CAC' },
-} as const;
+/** An order whose payment never got as far as a request: nothing was charged, so offer it again. */
+function notStarted(method: OnlineMethod): OrderPaymentView {
+  return {
+    status: 'failed',
+    method,
+    attempt: 0,
+    instruction: null,
+    message: t('The payment did not go through.'),
+    canRetry: true,
+    updatedAt: '',
+  };
+}
 
 interface Props {
   order: Order;
+  /** Null when the screen opens on an order placed earlier: the server is asked at once. */
   initialPayment: OrderPaymentView | null;
   payerPhone: string;
   /** Payment confirmed, or the buyer switched to Pay on Delivery. */
@@ -22,10 +32,11 @@ interface Props {
 }
 
 /**
- * Waits for an Anbarr Pay mobile-money payment: shows the buyer what to do on the phone,
- * polls until the payment settles, and offers a retry or Pay on Delivery if it fails.
+ * Waits for an online payment: tells the buyer what to do on their phone, or links to Anbarr
+ * Pay's page for a wallet payment, polls until it settles, and offers a retry or Pay on
+ * Delivery if it does not.
  */
-export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, payerPhone, onDone }) => {
+export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPhone, onDone }) => {
   const [payment, setPayment] = React.useState<OrderPaymentView | null>(initialPayment);
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState('');
@@ -33,9 +44,11 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
   const startedAt = React.useRef(Date.now());
   const finished = React.useRef(false);
 
-  const method = (payment?.method || order.paymentMethod) as 'orange' | 'afrimoney';
-  const brand = BRAND[method] || BRAND.orange;
+  const method = (payment?.method || order.paymentMethod) as OnlineMethod;
+  const brand = ONLINE_PAYMENTS[method] || ONLINE_PAYMENTS.anbarr;
+  const wallet = method === 'anbarr';
   const waiting = !payment || payment.status === 'awaiting_payment' || payment.status === 'processing';
+  const known = payment !== null;
 
   const finish = React.useCallback(
     (next: Order) => {
@@ -53,23 +66,27 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
   React.useEffect(() => {
     if (!waiting || timedOut) return;
     let cancelled = false;
-    const timer = window.setInterval(async () => {
-      if (Date.now() - startedAt.current > GIVE_UP_MS) {
+    const ask = async () => {
+      if (Date.now() - startedAt.current > GIVE_UP_MS[wallet ? 'wallet' : 'phone']) {
         setTimedOut(true);
         return;
       }
       try {
         const latest = await api.getOrderPayment(order.id);
-        if (!cancelled && latest.payment) setPayment(latest.payment);
+        if (cancelled) return;
+        if (latest.payment) setPayment(latest.payment);
+        else if (!known) setPayment(notStarted(method));
       } catch {
         // A dropped poll is retried on the next tick; the webhook settles the order anyway.
       }
-    }, POLL_MS);
+    };
+    if (!known) void ask();
+    const timer = window.setInterval(ask, POLL_MS);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [waiting, timedOut, order.id]);
+  }, [waiting, timedOut, order.id, method, wallet, known]);
 
   const retry = async () => {
     setBusy(true);
@@ -79,6 +96,7 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
       startedAt.current = Date.now();
       setTimedOut(false);
       setPayment(next.payment);
+      if (next.payment?.checkoutUrl) window.location.assign(next.payment.checkoutUrl);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : t('The payment could not be started. Please try again.'));
     } finally {
@@ -111,7 +129,7 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
           {payment?.status === 'paid' ? (
             <CheckCircle2 className="w-6 h-6" />
           ) : waiting ? (
-            <Smartphone className="w-6 h-6" />
+            wallet ? <Wallet className="w-6 h-6" /> : <Smartphone className="w-6 h-6" />
           ) : (
             <XCircle className="w-6 h-6" />
           )}
@@ -121,7 +139,9 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
             {payment?.status === 'paid'
               ? t('Payment received')
               : waiting
-                ? t('Approve SLE {amount} on your phone', { amount })
+                ? wallet
+                  ? t('Finish paying SLE {amount} in Anbarr Pay', { amount })
+                  : t('Approve SLE {amount} on your phone', { amount })
                 : t('Payment not completed')}
           </h3>
           <p className="text-xs text-[#5A6872] dark:text-slate-400">
@@ -130,7 +150,29 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
         </div>
       </div>
 
-      {waiting && (
+      {waiting && wallet && (
+        <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#f5faff] dark:bg-[#0E1720] p-3 space-y-3">
+          <p className="text-xs text-[#33414D] dark:text-slate-300">
+            {t('Sign in to Anbarr Pay and confirm with your PIN. Your order updates here by itself once it is paid.')}
+          </p>
+          {payment?.checkoutUrl && (
+            <a
+              href={payment.checkoutUrl}
+              className="w-full h-11 rounded font-bold text-sm text-white flex items-center justify-center gap-2"
+              style={{ backgroundColor: brand.color }}
+            >
+              <ExternalLink className="w-4 h-4" aria-hidden="true" />
+              {t('Open Anbarr Pay')}
+            </a>
+          )}
+          <div className="flex items-center gap-2 text-xs text-[#5A6872] dark:text-slate-400">
+            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+            <span>{t('Waiting for the payment…')}</span>
+          </div>
+        </div>
+      )}
+
+      {waiting && !wallet && (
         <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#f5faff] dark:bg-[#0E1720] p-3 space-y-2">
           <p className="text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8]">
             {payment?.instruction || t('Check your phone for the {name} prompt and enter your PIN to approve.', { name: brand.name })}
@@ -160,14 +202,15 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
 
       {error && <p className="text-xs text-[#B42318] dark:text-red-300" role="alert">{error}</p>}
 
-      {(!waiting || timedOut) && payment?.status !== 'paid' && (
+      {/* A prompt on a phone cannot be withdrawn; an unpaid wallet checkout can be closed. */}
+      {(!waiting || timedOut || (wallet && known)) && payment?.status !== 'paid' && (
         <div className="flex flex-col sm:flex-row gap-2">
           {(payment?.canRetry || timedOut) && (
             <button
               type="button"
               disabled={busy}
               onClick={retry}
-              className="flex-1 h-11 rounded font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+              className="sm:flex-1 h-11 shrink-0 rounded font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
               style={{ backgroundColor: brand.color }}
             >
               <RefreshCw className="w-4 h-4" />
@@ -178,7 +221,7 @@ export const MobileMoneyPayment: React.FC<Props> = ({ order, initialPayment, pay
             type="button"
             disabled={busy}
             onClick={payOnDelivery}
-            className="flex-1 h-11 rounded font-bold text-sm border border-[#00875A] text-[#00875A] dark:text-emerald-400 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+            className="sm:flex-1 h-11 shrink-0 rounded font-bold text-sm border border-[#00875A] text-[#00875A] dark:text-emerald-400 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
           >
             <Wallet className="w-4 h-4" />
             {t('Pay on Delivery instead')}

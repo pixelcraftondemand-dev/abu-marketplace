@@ -1,4 +1,4 @@
-import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
+import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
 import type { CountryCode, ExchangeRates } from '../lib/westAfrica';
 
@@ -767,14 +767,15 @@ export const api = {
 
   // 6. Payments through Anbarr Pay
   /** Which payment methods this deployment can take. Falls back to cash only. */
-  async getPaymentOptions(): Promise<{ mobileMoney: boolean }> {
+  async getPaymentOptions(): Promise<{ methods: PaymentMethod[] }> {
+    const cashOnly: { methods: PaymentMethod[] } = { methods: ['cash'] };
     try {
       const res = await fetch('/api/payments/options');
-      if (!res.ok) return { mobileMoney: false };
+      if (!res.ok) return cashOnly;
       const data = await res.json();
-      return { mobileMoney: Boolean(data?.data?.mobileMoney) };
+      return Array.isArray(data?.data?.methods) ? { methods: data.data.methods } : cashOnly;
     } catch {
-      return { mobileMoney: false };
+      return cashOnly;
     }
   },
 
@@ -787,7 +788,7 @@ export const api = {
     return data.data;
   },
 
-  /** Retry on mobile money (optionally another number or network), or switch to cash. */
+  /** Pay again online (optionally another method or number), or switch to cash. */
   async retryOrderPayment(
     orderId: string,
     method: MobileMoneyProvider,

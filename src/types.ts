@@ -86,11 +86,13 @@ export interface CartItem {
   variant?: string;
 }
 
-export type MobileMoneyProvider = 'orange' | 'afrimoney' | 'cash';
+/** `anbarr` is the buyer's Anbarr Pay wallet; the others are mobile money and cash. */
+export type PaymentMethod = 'anbarr' | 'orange' | 'afrimoney' | 'cash';
+export type MobileMoneyProvider = PaymentMethod;
 
 /**
- * Cash orders stay `pending_delivery_inspection` until the rider is paid. Mobile-money
- * orders move through Anbarr Pay: awaiting_payment → processing → paid (or failed,
+ * Cash orders stay `pending_delivery_inspection` until the rider is paid. Orders paid
+ * online move through Anbarr Pay: awaiting_payment → processing → paid (or failed,
  * expired, cancelled). Older rows may still carry the legacy values.
  */
 export type PaymentStatus =
@@ -106,12 +108,14 @@ export type PaymentStatus =
   | 'authorized'
   | 'completed';
 
-/** What the checkout shows while a mobile-money payment is in progress. */
+/** What the checkout shows while an online payment is in progress. */
 export interface OrderPaymentView {
   status: PaymentStatus;
-  method: 'orange' | 'afrimoney';
+  method: 'anbarr' | 'orange' | 'afrimoney';
   attempt: number;
   instruction: string | null;
+  /** Anbarr Pay's page for an open wallet payment. */
+  checkoutUrl?: string | null;
   message: string;
   canRetry: boolean;
   updatedAt: string;

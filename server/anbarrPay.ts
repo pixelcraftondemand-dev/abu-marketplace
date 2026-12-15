@@ -1,8 +1,12 @@
 /**
  * Anbarr Pay (github.com/pixelcraftondemand-dev/anbarr-pay): ABU Marketplace's payment gateway
- * for Orange Money and Afrimoney.
+ * for Anbarr Pay wallets, Orange Money and Afrimoney.
  *
- * Flow: the order is saved as `awaiting_payment`; ABU creates an Anbarr Pay checkout session for
+ * Wallet flow: ABU creates the same checkout session and sends the buyer to Anbarr Pay's own
+ * checkout page, where they sign in and confirm with their PIN. Anbarr Pay then sends them back
+ * to `/order/<id>` on ABU. ABU never sees the buyer's Anbarr Pay sign-in.
+ *
+ * Mobile-money flow: the order is saved as `awaiting_payment`; ABU creates an Anbarr Pay checkout session for
  * the order total with DealGuard on (merchant secret key, idempotent per order and attempt), then
  * asks Anbarr Pay to collect it from the buyer's phone. Anbarr Pay answers with what the buyer
  * must do (for example "Dial *715*1*12345# … and approve"). The outcome arrives as a signed
@@ -13,18 +17,41 @@
  *   ANBARR_PAY_BASE_URL        https://… the Anbarr Pay app (http://localhost allowed for development)
  *   ANBARR_PAY_API_KEY         ABU's secret key from Anbarr Pay (sk_anbarr_…)
  *   ANBARR_PAY_WEBHOOK_SECRET  the key's webhook signing secret (whsec_anbarr_…)
- *   ANBARR_PAY_RETURN_URL      optional; where a hosted checkout returns the buyer
+ *   ANBARR_PAY_METHODS         optional; which to offer, for example "anbarr" or
+ *                              "anbarr,orange,afrimoney" (all three when not set)
+ *   ANBARR_PAY_RETURN_URL      optional; the order page Anbarr Pay returns the buyer to. The
+ *                              order id is added to the end (https://…/order → /order/<id>)
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 export type MobileMoneyMethod = 'orange' | 'afrimoney';
+/** Every way to pay online through Anbarr Pay: its own wallet, or a mobile-money phone. */
+export type OnlineMethod = 'anbarr' | MobileMoneyMethod;
+export const ONLINE_METHODS: readonly OnlineMethod[] = ['anbarr', 'orange', 'afrimoney'];
+
+export function isOnlineMethod(method: unknown): method is OnlineMethod {
+  return ONLINE_METHODS.includes(method as OnlineMethod);
+}
+
+/** What a buyer reads for a payment method. */
+export function methodName(method: OnlineMethod): string {
+  return method === 'anbarr' ? 'Anbarr Pay' : method === 'orange' ? 'Orange Money' : 'Afrimoney';
+}
 
 export interface AnbarrConfig {
   baseUrl: string;
   apiKey: string;
   webhookSecret: string;
+  /** The order page on ABU; `/<order id>` is added. */
   returnUrl: string;
+  methods: OnlineMethod[];
+}
+
+/** The methods named in ANBARR_PAY_METHODS, or all of them when it is empty or names none. */
+function methodsFromEnv(value: string | undefined): OnlineMethod[] {
+  const named = String(value || '').toLowerCase().split(/[\s,]+/).filter(isOnlineMethod);
+  return ONLINE_METHODS.filter((method) => !named.length || named.includes(method));
 }
 
 /** Reads the configuration, or explains what is missing. Never throws. */
@@ -53,7 +80,8 @@ export function anbarrConfigFromEnv(
       baseUrl,
       apiKey,
       webhookSecret,
-      returnUrl: (env.ANBARR_PAY_RETURN_URL || `${site}/orders`).trim(),
+      returnUrl: (env.ANBARR_PAY_RETURN_URL || `${site}/order`).trim().replace(/\/+$/, ''),
+      methods: methodsFromEnv(env.ANBARR_PAY_METHODS),
     },
     problem: null,
   };
@@ -225,6 +253,10 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
   const sessionPath = (id: string) => `/api/v1/checkout/sessions/${encodeURIComponent(id)}`;
 
   return {
+    /** Anbarr Pay's own page for a checkout, where the buyer pays from their wallet. */
+    checkoutPage(checkoutId: string): string {
+      return `${config.baseUrl}/?mode=gateway&session=${encodeURIComponent(checkoutId)}`;
+    },
     async createCheckout(input: {
       orderId: string;
       attempt: number;
@@ -234,6 +266,7 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       paymentCode: string;
       escrow?: boolean;
     }): Promise<AnbarrCheckout> {
+      const orderPage = `${config.returnUrl}/${encodeURIComponent(input.orderId)}`;
       return session(await call(
         'POST',
         '/api/v1/checkout/sessions',
@@ -243,8 +276,9 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
           reference: input.orderId.slice(0, 64),
           customerEmail: input.buyerEmail || undefined,
           metadata: { order_id: input.orderId, attempt: String(input.attempt), source: 'abu-marketplace' },
-          successUrl: config.returnUrl,
-          // Long enough for the buyer to dial and approve; ABU expires it itself when switching.
+          successUrl: orderPage,
+          cancelUrl: orderPage,
+          // Long enough for the buyer to approve; ABU expires it itself when switching.
           expiresInMinutes: 60,
           // DealGuard: the money is held at Anbarr Pay until ABU releases it on delivery.
           escrow: input.escrow ?? true,

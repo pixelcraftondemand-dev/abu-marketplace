@@ -802,7 +802,7 @@ async function recordTrackingEvent(input: {
  */
 /**
  * Why a merchant may not work on an order yet, or null when they may. Cash orders are paid
- * at the door, so only mobile-money orders wait for the payment.
+ * at the door, so only orders paid online wait for the payment.
  */
 export function paymentGate(order: { payment_method?: string | null; payment_status?: string | null } | null): string | null {
   if (!order) return null;
@@ -810,7 +810,7 @@ export function paymentGate(order: { payment_method?: string | null; payment_sta
   if (method === 'cash') return null;
   // Rows written before Anbarr Pay used 'authorized' / 'completed' for the simulated flow.
   if (['paid', 'authorized', 'completed'].includes(String(order.payment_status))) return null;
-  return 'This order is waiting for its mobile-money payment. Do not pack it until it shows as paid.';
+  return `This order is waiting for its ${method === 'anbarr' ? 'Anbarr Pay' : 'mobile-money'} payment. Do not pack it until it shows as paid.`;
 }
 
 export async function updateOrderFulfillment(
@@ -837,7 +837,7 @@ export async function updateOrderFulfillment(
   if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
   if (!mine?.length) throw new Error('That order does not contain anything you sold');
 
-  // A mobile-money order is not a sale until Anbarr Pay confirms the money arrived.
+  // An order paid online is not a sale until Anbarr Pay confirms the money arrived.
   const { data: paymentRow, error: paymentError } = await supabaseAdmin
     .from('orders')
     .select('payment_method, payment_status')

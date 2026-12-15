@@ -1,6 +1,17 @@
 # Payments and DealGuard
 
-ABU takes **Orange Money and Afrimoney through Anbarr Pay**, and protects both sides of every mobile-money order with **DealGuard**. Pay on Delivery is unchanged.
+ABU takes **Anbarr Pay wallets, Orange Money and Afrimoney through Anbarr Pay**, and protects both sides of every order paid online with **DealGuard**. Pay on Delivery is unchanged.
+
+## How an Anbarr Pay wallet order works
+
+1. The buyer chooses Anbarr Pay at checkout. ABU saves the order as `awaiting_payment` and creates an Anbarr Pay **escrow** checkout for the total.
+2. ABU sends the buyer to Anbarr Pay's own page (`<base URL>/?mode=gateway&session=…`). They sign in there and confirm with their PIN; ABU never sees those details.
+3. Anbarr Pay takes the money from their wallet, holds all of it for DealGuard, and sends ABU the signed `payment.succeeded` webhook.
+4. The buyer comes back to `/order/<id>` on ABU, which opens that order. It shows the payment as received, or the buttons to carry on paying, try again or pay on delivery.
+
+Only one attempt per order can ever be payable. Before ABU starts another attempt, switches the order to cash or cancels it, it closes the open checkout at Anbarr Pay. If Anbarr Pay answers that the buyer has already paid, ABU refuses the change and keeps the payment (`closeOpenPayment` in `server/payments.ts`).
+
+Refunds go back to the buyer's Anbarr Pay wallet at once.
 
 ## How a mobile-money order works
 
@@ -26,12 +37,12 @@ Holds live in Anbarr Pay's ledger, not in ABU, so a restart or a bug in ABU cann
 
 ## Setup
 
-Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay, live at anbarr-pay-eight.vercel.app).
+Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay, live at anbarrpay.com).
 
-1. In Anbarr Pay, connect Monime (its `MONIME_*` settings; see that repo's `.env.example`), so it can collect from phones and pay refunds back.
+1. For Orange Money and Afrimoney: in Anbarr Pay, connect Monime (its `MONIME_*` settings; see that repo's `.env.example`), so it can collect from phones and pay refunds back. Anbarr Pay wallets do not need it.
 2. Sign in to Anbarr Pay as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
-3. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarr-pay-eight.vercel.app`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
-4. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`.
+3. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarrpay.com`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy. To offer only some methods, also set `ANBARR_PAY_METHODS` (for example `anbarr`); the rest show "Coming soon".
+4. Apply `supabase/migrations/20261208120000_anbarr_payments.sql` and `20261215120000_anbarr_wallet_payments.sql`.
 
 How the two talk: ABU creates a checkout session with `escrow: true` (`POST /api/v1/checkout/sessions`), asks Anbarr Pay to collect it from the buyer's phone (`/pay-mobile-money`), and receives signed `payment.succeeded` / `payment.failed` / `checkout.session.expired` webhooks (`X-Anbarr-Signature: t=…,v1=…`). On delivery ABU calls `/release`; refunds go through `POST /api/v1/refunds` and Anbarr Pay pays them back to the phone.
 
@@ -51,7 +62,7 @@ Note: Vercel's Hobby plan runs crons only once a day; hourly needs Pro. A daily 
 
 ## Refunds
 
-When a mobile-money order is refunded (buyer cancels in time, or support resolves a dispute), Anbarr Pay reverses the payment in its ledger and **pays the money back to the phone that paid** through Monime payouts. If a payout fails (for example the Monime account is short of funds), the refund still stands and the payout is retried with `POST /v1/checkouts/{id}/refund-payouts/retry` on Anbarr Pay.
+A wallet payment is refunded to the wallet that paid, at once. When a mobile-money order is refunded (buyer cancels in time, or support resolves a dispute), Anbarr Pay reverses the payment in its ledger and **pays the money back to the phone that paid** through Monime payouts. If a payout fails (for example the Monime account is short of funds), the refund still stands and the payout is retried with `POST /v1/checkouts/{id}/refund-payouts/retry` on Anbarr Pay.
 
 ## Not done yet
 

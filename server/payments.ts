@@ -1,5 +1,6 @@
 /**
- * Mobile-money payments for orders, through Anbarr Pay (server/anbarrPay.ts).
+ * Online payments for orders, through Anbarr Pay (server/anbarrPay.ts): from the buyer's
+ * Anbarr Pay wallet, or collected from an Orange Money or Afrimoney phone.
  *
  * One row per payment attempt (`public.order_payments`); the newest attempt is the order's
  * current payment. Every state change is mirrored onto `orders.payment_status`, which is
@@ -14,12 +15,14 @@ import {
   AnbarrPayError,
   failureMessage,
   isFinalPaymentState,
+  isOnlineMethod,
   paymentStateFor,
   railFor,
   toMinorUnits,
   toSierraLeoneE164,
   type AnbarrCheckout,
   type AnbarrClient,
+  type OnlineMethod,
   type PaymentState,
 } from './anbarrPay.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
@@ -28,7 +31,8 @@ export interface PaymentRecord {
   orderId: string;
   attempt: number;
   checkoutId: string;
-  method: 'orange' | 'afrimoney';
+  method: OnlineMethod;
+  /** The phone asked to pay; empty for an Anbarr Pay wallet. */
   phone: string;
   amountMinor: number;
   status: PaymentState;
@@ -56,19 +60,26 @@ export class PaymentRequestError extends Error {
   }
 }
 
-/** What the buyer's screen needs. Never includes the gateway's internal ids beyond the checkout. */
-export function paymentView(record: PaymentRecord | null) {
+/**
+ * What the buyer's screen needs. Never includes the gateway's internal ids beyond the checkout.
+ * An open wallet payment carries the link to Anbarr Pay's page, so the buyer can always get back.
+ */
+export function paymentView(record: PaymentRecord | null, gateway?: Pick<AnbarrClient, 'checkoutPage'> | null) {
   if (!record) return null;
+  const open = !isFinalPaymentState(record.status);
   return {
     status: record.status,
     method: record.method,
     attempt: record.attempt,
     instruction: record.payerInstruction,
+    checkoutUrl: record.method === 'anbarr' && open && gateway ? gateway.checkoutPage(record.checkoutId) : null,
     message:
       record.status === 'paid'
         ? 'Payment received.'
         : record.status === 'processing' || record.status === 'awaiting_payment'
-          ? 'Waiting for you to approve the payment on your phone.'
+          ? record.method === 'anbarr'
+            ? 'Waiting for you to finish the payment in Anbarr Pay.'
+            : 'Waiting for you to approve the payment on your phone.'
           : failureMessage(record.status, record.failureReason),
     canRetry: ['failed', 'expired', 'cancelled'].includes(record.status),
     updatedAt: record.updatedAt,
@@ -78,12 +89,54 @@ export function paymentView(record: PaymentRecord | null) {
 const MAX_ATTEMPTS = 5;
 
 function promptStillOpen(record: PaymentRecord): PaymentRequestError {
+  if (record.method === 'anbarr') {
+    return new PaymentRequestError(
+      'Your Anbarr Pay payment is still open. Finish it, or try again in a moment.',
+      409,
+      'PAYMENT_IN_FLIGHT',
+    );
+  }
   const tail = record.phone.slice(-3);
   return new PaymentRequestError(
     `A payment request is still open on the number ending ${tail}. Approve or reject it on that phone, or wait for it to expire, then try again.`,
     409,
     'PAYMENT_IN_FLIGHT',
   );
+}
+
+/**
+ * Closes an attempt the buyer is leaving for another way to pay, or for a cancelled order.
+ * Anbarr Pay must agree that it can no longer be paid: a buyer may have paid on its page a
+ * moment ago, and dropping that attempt here would take the money twice or lose it.
+ */
+export async function closeOpenPayment(
+  record: PaymentRecord,
+  deps: { store: PaymentStore; gateway: AnbarrClient | null; now?: () => Date },
+): Promise<void> {
+  if (isFinalPaymentState(record.status)) return;
+  // A prompt already sent to a phone cannot be withdrawn.
+  if (record.status === 'processing') throw promptStillOpen(record);
+  if (deps.gateway) {
+    try {
+      await deps.gateway.cancelCheckout(record.checkoutId);
+    } catch (error) {
+      if (!(error instanceof AnbarrPayError) || error.status >= 500) throw error;
+      const state = paymentStateFor((await deps.gateway.getCheckout(record.checkoutId)).status);
+      if (state === 'paid' || state === 'refunded') {
+        // The webhook, or the buyer's next poll, marks the order paid and secures the money.
+        throw new PaymentRequestError(
+          'Your payment has just gone through, so this order is already paid.',
+          409,
+          'ALREADY_PAID',
+        );
+      }
+      if (!isFinalPaymentState(state)) throw promptStillOpen(record);
+    }
+  }
+  await deps.store.update(record.checkoutId, {
+    status: 'cancelled',
+    updatedAt: (deps.now ?? (() => new Date()))().toISOString(),
+  });
 }
 
 export interface StartPaymentInput {
@@ -96,19 +149,23 @@ export interface StartPaymentInput {
 }
 
 /**
- * Creates a checkout for the order and asks the buyer's network to collect it. Safe to
- * call again: an attempt still in progress is returned as it is, and a finished one that
- * failed starts the next attempt with a fresh checkout.
+ * Creates a checkout for the order. For mobile money it then asks the buyer's network to
+ * collect it; for a wallet the buyer pays on Anbarr Pay's page (`paymentView().checkoutUrl`).
+ * Safe to call again: an attempt still in progress is returned as it is, and a finished one
+ * that failed starts the next attempt with a fresh checkout.
  */
 export async function startPayment(
   input: StartPaymentInput,
   deps: { store: PaymentStore; gateway: AnbarrClient; now?: () => Date },
 ): Promise<PaymentRecord> {
   const now = deps.now ?? (() => new Date());
-  const rail = railFor(input.method);
-  if (!rail) throw new PaymentRequestError('Choose Orange Money or Afrimoney.', 400, 'INVALID_METHOD');
-  const phone = toSierraLeoneE164(input.phone);
-  if (!phone) {
+  const { method } = input;
+  if (!isOnlineMethod(method)) {
+    throw new PaymentRequestError('Choose Anbarr Pay, Orange Money or Afrimoney.', 400, 'INVALID_METHOD');
+  }
+  const rail = railFor(method);
+  const phone = rail ? toSierraLeoneE164(input.phone) : '';
+  if (phone === null) {
     throw new PaymentRequestError(
       'Enter the Sierra Leone mobile number that will pay, for example 076 123 456.',
       400,
@@ -120,7 +177,7 @@ export async function startPayment(
   if (current?.status === 'paid' || current?.status === 'refunded') {
     throw new PaymentRequestError('This order is already paid.', 409, 'ALREADY_PAID');
   }
-  if (current && !isFinalPaymentState(current.status) && current.method === input.method && current.phone === phone) {
+  if (current && !isFinalPaymentState(current.status) && current.method === method && current.phone === phone) {
     return current;
   }
   const attempt = (current?.attempt ?? 0) + 1;
@@ -131,14 +188,9 @@ export async function startPayment(
       'TOO_MANY_ATTEMPTS',
     );
   }
-  // A different phone or network while an attempt is still open. A prompt already sent to
-  // a phone cannot be withdrawn, so the buyer must finish or let it expire first; anything
-  // else could take the money twice.
-  if (current && !isFinalPaymentState(current.status)) {
-    if (current.status === 'processing') throw promptStillOpen(current);
-    await deps.gateway.cancelCheckout(current.checkoutId).catch(() => undefined);
-    await deps.store.update(current.checkoutId, { status: 'cancelled', updatedAt: now().toISOString() });
-  }
+  // A different phone, network or wallet while an attempt is still open: only one may ever
+  // be payable, or the buyer could pay twice.
+  if (current) await closeOpenPayment(current, deps);
 
   const amountMinor = toMinorUnits(input.totalSLE);
   const checkout = await deps.gateway.createCheckout({
@@ -153,7 +205,7 @@ export async function startPayment(
     orderId: input.orderId,
     attempt,
     checkoutId: checkout.id,
-    method: input.method as PaymentRecord['method'],
+    method,
     phone,
     amountMinor,
     status: 'awaiting_payment',
@@ -162,6 +214,11 @@ export async function startPayment(
     updatedAt: now().toISOString(),
   };
   await deps.store.insert(record);
+
+  if (!rail) {
+    await deps.store.setOrderPayment(input.orderId, record.status, method);
+    return record;
+  }
 
   let started: AnbarrCheckout;
   try {
@@ -180,7 +237,7 @@ export async function startPayment(
     updatedAt: now().toISOString(),
   };
   await deps.store.update(checkout.id, patch);
-  await deps.store.setOrderPayment(input.orderId, status, input.method);
+  await deps.store.setOrderPayment(input.orderId, status, method);
   return { ...record, ...patch } as PaymentRecord;
 }
 
@@ -305,29 +362,17 @@ export async function handlePaymentWebhook(
   }
 }
 
-/** The buyer gives up on mobile money for this order and pays the rider in cash instead. */
+/** The buyer gives up on paying online for this order and pays the rider in cash instead. */
 export async function switchToCash(
   orderId: string,
   deps: { store: PaymentStore; gateway: AnbarrClient | null; now?: () => Date },
 ): Promise<void> {
-  const now = deps.now ?? (() => new Date());
   const current = await deps.store.latest(orderId);
   if (current?.status === 'paid' || current?.status === 'refunded') {
     throw new PaymentRequestError('This order is already paid.', 409, 'ALREADY_PAID');
   }
-  if (current && !isFinalPaymentState(current.status)) {
-    // An open prompt could still be approved after the switch and take the money as well.
-    if (current.status === 'processing') throw promptStillOpen(current);
-    if (deps.gateway) {
-      try {
-        await deps.gateway.cancelCheckout(current.checkoutId);
-      } catch (error) {
-        if (error instanceof AnbarrPayError && error.status === 409) throw promptStillOpen(current);
-        throw error;
-      }
-    }
-    await deps.store.update(current.checkoutId, { status: 'cancelled', updatedAt: now().toISOString() });
-  }
+  // An open payment could still be approved after the switch and take the money as well.
+  if (current) await closeOpenPayment(current, deps);
   await deps.store.setOrderPayment(orderId, 'pending_delivery_inspection', 'cash');
 }
 

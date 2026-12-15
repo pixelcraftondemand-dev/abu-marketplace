@@ -151,6 +151,7 @@ import {
   PackagePlus
 } from 'lucide-react';
 import { countryLabel, t } from './lib/i18n';
+import { orderIdFromPath } from './lib/paymentMethods';
 
 // Panels most shoppers never open load on first use instead of in the main bundle.
 const CheckoutModal = lazyNamed(() => import('./components/CheckoutModal'), 'CheckoutModal');
@@ -1362,6 +1363,43 @@ export default function App() {
     void buyerOrders.refresh();
     void notifications.refresh();
   };
+
+  /** Saved, with its online payment still open: the basket must not be ordered twice. */
+  const handleOrderPlaced = () => {
+    clearCart();
+    void buyerOrders.refresh();
+  };
+
+  // An /order/<id> address opens that order's tracker. Anbarr Pay sends the buyer back to
+  // one, whether they paid or changed their mind.
+  const [linkedOrderId, setLinkedOrderId] = useState(() =>
+    typeof window === 'undefined' ? null : orderIdFromPath(window.location.pathname),
+  );
+  const activeUserId = activeUser?.id;
+  useEffect(() => {
+    if (!linkedOrderId || !clerkLoaded) return;
+    if (!activeUserId) {
+      handleOpenAuthModal('signin');
+      return;
+    }
+    let live = true;
+    void api.getOrders().then((mine) => {
+      if (!live) return;
+      setLinkedOrderId(null);
+      window.history.replaceState({}, '', '/');
+      const order = mine.find((candidate) => candidate.id === linkedOrderId);
+      if (!order) {
+        showToast(t('We could not open that order just now. Look for it under your orders.'));
+        return;
+      }
+      setTrackingOrder(order);
+      setIsOrderTrackingOpen(true);
+    });
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedOrderId, clerkLoaded, activeUserId]);
 
   // Creation track handlers
   const handleAddNewProduct = (newProd: Product) => {
@@ -2672,6 +2710,7 @@ export default function App() {
           currentLocation={currentLocation}
           initialPaymentMethod={checkoutInitialMethod}
           onOrderSuccess={handleOrderSuccess}
+          onOrderPlaced={handleOrderPlaced}
           currentUser={activeUser}
           onOpenAuth={() => handleOpenAuthModal('signin')}
         />

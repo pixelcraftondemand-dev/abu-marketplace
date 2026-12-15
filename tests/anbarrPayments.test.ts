@@ -15,8 +15,10 @@ import {
 } from '../server/anbarrPay.ts';
 import {
   PaymentRequestError,
+  closeOpenPayment,
   handlePaymentWebhook,
   memoryPaymentStore,
+  paymentView,
   refreshPayment,
   startPayment,
   switchToCash,
@@ -31,6 +33,7 @@ function fakeGateway(overrides: Partial<Record<keyof AnbarrClient, (...args: any
   let n = 0;
   const statuses = new Map<string, AnbarrCheckout>();
   const gateway: AnbarrClient = {
+    checkoutPage: (id) => `https://pay.example/?mode=gateway&session=${id}`,
     async createCheckout(input) {
       calls.push({ op: 'create', args: [input] });
       if (overrides.createCheckout) return overrides.createCheckout(input);
@@ -94,6 +97,11 @@ test('configuration refuses to run half-set or over plain http', () => {
   assert.match(String(anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example', ANBARR_PAY_WEBHOOK_SECRET: 'short' }).problem), /32/);
   const ok = anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example/' });
   assert.equal(ok.config?.baseUrl, 'https://pay.example');
+  assert.equal(ok.config?.returnUrl, 'https://abumarketplace.shop/order');
+  assert.deepEqual(ok.config?.methods, ['anbarr', 'orange', 'afrimoney'], 'everything unless told otherwise');
+  const only = (value: string) => anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example', ANBARR_PAY_METHODS: value }).config?.methods;
+  assert.deepEqual(only('anbarr'), ['anbarr']);
+  assert.deepEqual(only(' Afrimoney, anbarr '), ['anbarr', 'afrimoney']);
   assert.ok(anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'http://localhost:8080' }).config);
 });
 
@@ -278,4 +286,100 @@ test('merchants cannot work on a mobile-money order until it is paid', () => {
   assert.match(String(paymentGate({ payment_method: 'afrimoney', payment_status: 'failed' })), /waiting/);
   assert.equal(paymentGate({ payment_method: 'orange', payment_status: 'paid' }), null);
   assert.equal(paymentGate(null), null);
+});
+
+// ---- Anbarr Pay wallets ------------------------------------------------------------------
+
+const WALLET_ORDER = { ...ORDER, method: 'anbarr', phone: '' };
+
+test('a wallet payment opens a checkout, asks no phone for money and links to the Anbarr Pay page', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, calls } = fakeGateway();
+  const record = await startPayment(WALLET_ORDER, { store, gateway });
+  assert.equal(record.status, 'awaiting_payment');
+  assert.equal(record.phone, '');
+  assert.deepEqual(calls.map((c) => c.op), ['create'], 'no mobile-money prompt');
+  assert.deepEqual(store.orderPayments.get('ord-1'), { status: 'awaiting_payment', method: 'anbarr' });
+  const view = paymentView(record, gateway)!;
+  assert.equal(view.checkoutUrl, 'https://pay.example/?mode=gateway&session=chk_1');
+  assert.equal(view.canRetry, false);
+  assert.match(view.message, /Anbarr Pay/);
+
+  // Asking again (a reload, a double tap) keeps the same checkout.
+  assert.equal((await startPayment(WALLET_ORDER, { store, gateway })).checkoutId, 'chk_1');
+  assert.equal(calls.length, 1);
+
+  // The signed webhook marks it paid; the link is gone.
+  const paid: string[] = [];
+  const outcome = await handlePaymentWebhook(event('evt-w1', 'chk_1', 'succeeded', { amount_minor: 125050 }), {
+    store, onPaid: (r) => { paid.push(r.checkoutId); },
+  });
+  assert.equal(outcome.result, 'applied');
+  assert.deepEqual(paid, ['chk_1']);
+  assert.equal(store.orderPayments.get('ord-1')?.status, 'paid');
+  assert.equal(paymentView(await store.latest('ord-1'), gateway)!.checkoutUrl, null);
+});
+
+test('leaving a wallet payment closes it at Anbarr Pay first, so only one way to pay stays open', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, calls } = fakeGateway();
+  await startPayment(WALLET_ORDER, { store, gateway });
+  const phone = await startPayment(ORDER, { store, gateway });
+  assert.equal(phone.method, 'orange');
+  assert.equal(phone.attempt, 2);
+  assert.deepEqual(calls.map((c) => c.op), ['create', 'cancel', 'create', 'pay']);
+  assert.equal((await store.byCheckout('chk_1'))?.status, 'cancelled');
+});
+
+test('a buyer who has just paid at Anbarr Pay cannot pay again, switch to cash or lose the payment by cancelling', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, calls } = fakeGateway({
+    // What Anbarr Pay answers once the checkout is paid: closing is refused.
+    cancelCheckout: async () => {
+      throw new AnbarrPayError('Cannot expire session with status "paid".', 400, 'x');
+    },
+    getCheckout: async (id) => ({ id, status: 'succeeded', amount_minor: 125050 }),
+  });
+  const open = await startPayment(WALLET_ORDER, { store, gateway });
+  const alreadyPaid = (error: unknown) => error instanceof PaymentRequestError && error.code === 'ALREADY_PAID';
+  await assert.rejects(startPayment(ORDER, { store, gateway }), alreadyPaid);
+  await assert.rejects(switchToCash('ord-1', { store, gateway }), alreadyPaid);
+  await assert.rejects(closeOpenPayment(open, { store, gateway }), alreadyPaid);
+  assert.equal(calls.filter((c) => c.op === 'create').length, 1, 'no second checkout was opened');
+  assert.equal((await store.latest('ord-1'))?.status, 'awaiting_payment', 'left for the webhook to secure');
+
+  // The buyer's screen asks, and the order is paid exactly as a webhook would have done it.
+  const later = () => new Date(Date.now() + 60_000);
+  const { record, changed } = await refreshPayment('ord-1', { store, gateway, now: later });
+  assert.equal(changed, true);
+  assert.equal(record?.status, 'paid');
+});
+
+test('an unreachable Anbarr Pay keeps the open payment instead of guessing', async () => {
+  const store = memoryPaymentStore();
+  const { gateway } = fakeGateway({
+    cancelCheckout: async () => {
+      throw new AnbarrPayError('unreachable', 503, 'Mobile money is not responding right now.');
+    },
+  });
+  await startPayment(WALLET_ORDER, { store, gateway });
+  await assert.rejects(switchToCash('ord-1', { store, gateway }), AnbarrPayError);
+  assert.equal((await store.latest('ord-1'))?.status, 'awaiting_payment');
+  assert.equal(store.orderPayments.get('ord-1')?.method, 'anbarr');
+});
+
+test('an expired wallet checkout can be paid again with a new one', async () => {
+  const store = memoryPaymentStore();
+  const { gateway } = fakeGateway();
+  await startPayment(WALLET_ORDER, { store, gateway });
+  await handlePaymentWebhook(event('evt-x', 'chk_1', 'expired'), { store });
+  const view = paymentView(await store.latest('ord-1'), gateway)!;
+  assert.equal(view.canRetry, true);
+  assert.equal(view.checkoutUrl, null);
+  assert.equal((await startPayment(WALLET_ORDER, { store, gateway })).checkoutId, 'chk_2');
+});
+
+test('a seller waits for an Anbarr Pay order to be paid', () => {
+  assert.match(String(paymentGate({ payment_method: 'anbarr', payment_status: 'awaiting_payment' })), /Anbarr Pay/);
+  assert.equal(paymentGate({ payment_method: 'anbarr', payment_status: 'paid' }), null);
 });

@@ -60,7 +60,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
             <div className="flex justify-between items-center text-[#5A6872]">
               <span>{t('Payment Mode:')}</span>
               <span className="font-bold uppercase text-[#0B3B60]">
-                {order.paymentMethod === 'orange' ? t('Orange Money (*144#)') : order.paymentMethod === 'afrimoney' ? t('Afrimoney (*161#)') : t('Pay on Delivery')}
+                {order.paymentMethod === 'anbarr' ? 'Anbarr Pay' : order.paymentMethod === 'orange' ? t('Orange Money (*144#)') : order.paymentMethod === 'afrimoney' ? t('Afrimoney (*161#)') : t('Pay on Delivery')}
               </span>
             </div>
             <div className="flex justify-between items-center text-[#5A6872] pt-1 border-t border-[#DCE1E5]">
