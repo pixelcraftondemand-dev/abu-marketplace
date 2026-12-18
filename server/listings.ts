@@ -10,13 +10,15 @@ import { countryName, formatMoneyText, listingCountry, listingCurrency } from '.
  * every listing is served without it: the price is the price, and ratings, reviews and
  * deals appear only once something real stands behind them.
  */
-export function honestListing<T extends Product>(product: T): T {
+export function honestListing<T extends Product>(product: T, reviews?: { rating: number; count: number }): T {
+  const real = reviews && reviews.count > 0 ? reviews : null;
   return {
     ...product,
     originalPriceSLE: product.priceSLE,
     discountPercent: 0,
-    rating: 0,
-    reviewCount: 0,
+    // Only the averages of buyers whose order was delivered (server/reviews.ts).
+    rating: real ? real.rating : 0,
+    reviewCount: real ? real.count : 0,
     isFlashDeal: false,
     sellerRating: 0,
     sellerLocation: plainArea(product.sellerLocation),

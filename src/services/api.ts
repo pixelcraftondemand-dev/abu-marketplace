@@ -854,6 +854,24 @@ export const api = {
     }
   },
 
+  async getProductReviews(
+    productId: string,
+  ): Promise<{ reviews: StoreReview[]; rating: number; count: number } | null> {
+    try {
+      const res = await fetch(`/api/products/${encodeURIComponent(productId)}/reviews`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        reviews: (data.data || []) as StoreReview[],
+        rating: Number(data.summary?.rating) || 0,
+        count: Number(data.summary?.count) || 0,
+      };
+    } catch (err) {
+      console.warn('API error fetching product reviews:', err);
+      return null;
+    }
+  },
+
   async createStore(storeData: Partial<VendorStore>): Promise<VendorStore> {
     const res = await authFetch('/api/stores', {
       method: 'POST',

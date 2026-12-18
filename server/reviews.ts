@@ -4,8 +4,9 @@ import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
  * Buyer ratings.
  *
  * A rating belongs to a delivered order, and is written once for every store that sold
- * something in it. That is what the storefront averages, so a store's score is always
- * built from buyers who actually received its goods rather than from a seeded number.
+ * something in it and once for every product in it. That is what storefronts and product
+ * pages average, so a score is always built from buyers who actually received the goods
+ * rather than from a seeded number.
  */
 
 export interface StoreRating {
@@ -23,7 +24,13 @@ export interface OrderRatingInput {
 export interface OrderRatingResult {
   orderId: string;
   storeIds: string[];
+  productIds: string[];
   rating: number;
+}
+
+/** True when Supabase says the table is not there yet (its migration has not been run). */
+function missingTable(error: { code?: string; message?: string }): boolean {
+  return error.code === '42P01' || error.code === 'PGRST205' || /does not exist|schema cache/i.test(error.message || '');
 }
 
 /** Rounds to two decimals so a storefront never shows a repeating average. */
@@ -64,20 +71,41 @@ export async function recordOrderRating(input: OrderRatingInput): Promise<OrderR
 
   const { data: lines, error: linesError } = await supabaseAdmin
     .from('order_items')
-    .select('store_id')
+    .select('store_id, product_id')
     .eq('order_id', input.orderId);
   if (linesError) throw new Error(`Could not load the order items: ${linesError.message}`);
 
-  const storeIds = [
-    ...new Set(
-      ((lines || []) as Array<{ store_id: string | null }>)
-        .map((line) => line.store_id)
-        .filter((id): id is string => Boolean(id)),
-    ),
-  ];
-  if (storeIds.length === 0) return { orderId: input.orderId, storeIds, rating };
-
+  const rows = (lines || []) as Array<{ store_id: string | null; product_id: string | null }>;
+  const storeIds = [...new Set(rows.map((line) => line.store_id).filter((id): id is string => Boolean(id)))];
+  const products = new Map<string, string | null>();
+  for (const line of rows) if (line.product_id && !products.has(line.product_id)) products.set(line.product_id, line.store_id);
+  const productIds = [...products.keys()];
   const comment = String(input.comment ?? '').trim().slice(0, 500) || null;
+  const createdAt = new Date().toISOString();
+
+  if (productIds.length > 0) {
+    const { error: productError } = await supabaseAdmin.from('product_reviews').upsert(
+      productIds.map((productId) => ({
+        order_id: input.orderId,
+        product_id: productId,
+        store_id: products.get(productId) ?? null,
+        buyer_id: input.buyerId,
+        rating,
+        comment,
+        created_at: createdAt,
+      })),
+      { onConflict: 'order_id,product_id' },
+    );
+    if (productError) {
+      // Until the product_reviews migration runs, the store rating still saves.
+      if (!missingTable(productError)) throw new Error(`Could not save your rating: ${productError.message}`);
+      console.error('[reviews] product_reviews table is missing; run its migration:', productError.message);
+    } else {
+      productCache = null;
+    }
+  }
+  if (storeIds.length === 0) return { orderId: input.orderId, storeIds, productIds, rating };
+
   const { error: writeError } = await supabaseAdmin.from('order_reviews').upsert(
     storeIds.map((storeId) => ({
       order_id: input.orderId,
@@ -85,13 +113,62 @@ export async function recordOrderRating(input: OrderRatingInput): Promise<OrderR
       buyer_id: input.buyerId,
       rating,
       comment,
-      created_at: new Date().toISOString(),
+      created_at: createdAt,
     })),
     { onConflict: 'order_id,store_id' },
   );
   if (writeError) throw new Error(`Could not save your rating: ${writeError.message}`);
 
-  return { orderId: input.orderId, storeIds, rating };
+  return { orderId: input.orderId, storeIds, productIds, rating };
+}
+
+/** Product averages, read at most once a minute: every catalog page needs them. */
+let productCache: { at: number; map: Map<string, StoreRating> } | null = null;
+const PRODUCT_CACHE_MS = 60_000;
+
+/** Average rating and review count per product, for product cards and pages. */
+export async function productRatings(): Promise<Map<string, StoreRating>> {
+  if (!isSupabaseConfigured()) return new Map();
+  if (productCache && Date.now() - productCache.at < PRODUCT_CACHE_MS) return productCache.map;
+
+  const { data, error } = await supabaseAdmin.from('product_reviews').select('product_id, rating').limit(50_000);
+  if (error) {
+    // A product with no reachable ratings is shown as unrated, never with a made-up score.
+    if (!missingTable(error)) console.error('[reviews] could not load product ratings:', error.message);
+    return productCache?.map ?? new Map();
+  }
+
+  const totals = new Map<string, { sum: number; count: number }>();
+  for (const row of (data || []) as Array<{ product_id: string; rating: number | string }>) {
+    const value = Number(row.rating);
+    if (!Number.isFinite(value) || value < 1) continue;
+    const entry = totals.get(row.product_id) || { sum: 0, count: 0 };
+    entry.sum += value;
+    entry.count += 1;
+    totals.set(row.product_id, entry);
+  }
+  const map = new Map<string, StoreRating>();
+  for (const [productId, entry] of totals) map.set(productId, { rating: round(entry.sum / entry.count), count: entry.count });
+  productCache = { at: Date.now(), map };
+  return map;
+}
+
+/** The most recent buyer reviews of one product: stars, comment and date only. */
+export async function productReviewFeed(productId: string, limit = 20): Promise<StoreReview[]> {
+  if (!isSupabaseConfigured() || !productId) return [];
+  const { data, error } = await supabaseAdmin
+    .from('product_reviews')
+    .select('rating, comment, created_at')
+    .eq('product_id', productId)
+    .order('created_at', { ascending: false })
+    .limit(Math.min(Math.max(limit, 1), 50));
+  if (error) {
+    if (missingTable(error)) return [];
+    throw new Error(`Could not load product reviews: ${error.message}`);
+  }
+  return ((data || []) as Array<{ rating: number | string; comment: string | null; created_at: string }>)
+    .map((row) => ({ rating: Number(row.rating) || 0, comment: (row.comment || '').trim(), createdAt: row.created_at }))
+    .filter((review) => review.rating >= 1);
 }
 
 /** Average rating and review count per store, for the directory and the storefront. */

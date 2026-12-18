@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Product, LocationNode, MobileMoneyProvider } from '../types';
 import { getProductOptions } from '../lib/productOptions';
+import { ProductReviews } from './ProductReviews';
 import { SHARE_ORIGIN } from '../lib/share';
 import { useListingPrice, useMarket } from '../lib/market';
 import { CURRENCIES, formatAmount, formatMoney } from '../lib/westAfrica';
@@ -503,9 +504,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
               </div>
             </div>
           ) : (
-            <p className="max-w-[60ch] text-sm leading-relaxed text-[#42474e] dark:text-slate-300">
-              {t('Buyers rate the store once their order arrives. Open the store of {seller} to read what they said.', { seller: product.sellerName })}
-            </p>
+            <ProductReviews product={product} />
           )}
         </div>
       </div>

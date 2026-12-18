@@ -144,7 +144,7 @@ import {
   sendOrderConfirmation,
   sendOrderStatusUpdate,
 } from './server/mailer.js';
-import { recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
+import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
 import {
   AiToolsError,
@@ -713,9 +713,10 @@ async function merchantCatalog(): Promise<Product[]> {
 app.get('/api/products', async (req: Request, res: Response) => {
   const { category, search, flashDeals } = req.query;
   // Approved merchant listings live in the review table, not in the seeded array.
-  const [approved, merchant] = await Promise.all([
+  const [approved, merchant, ratings] = await Promise.all([
     approvedListings<Product>('product'),
     merchantCatalog(),
+    productRatings(),
   ]);
   let result = [...merchant, ...approved, ...products];
 
@@ -734,20 +735,34 @@ app.get('/api/products', async (req: Request, res: Response) => {
   }
 
   cachePublicly(res);
-  res.json({ success: true, count: result.length, data: result.map(honestListing) });
+  res.json({ success: true, count: result.length, data: result.map((p) => honestListing(p, ratings.get(p.id))) });
+});
+
+/** A product's public reviews: stars, comment and date, never the buyer's identity. */
+app.get('/api/products/:id/reviews', async (req: Request, res: Response) => {
+  try {
+    const productId = sanitizeText(req.params.id, 120);
+    const [reviews, ratings] = await Promise.all([productReviewFeed(productId, 20), productRatings()]);
+    const summary = ratings.get(productId) ?? { rating: 0, count: 0 };
+    res.json({ success: true, count: reviews.length, data: reviews, summary });
+  } catch (err) {
+    console.error('[products] review feed failed:', err);
+    res.status(503).json({ success: false, error: 'Could not load reviews just now. Please try again.' });
+  }
 });
 
 app.get('/api/products/:id', async (req: Request, res: Response) => {
-  const [approved, merchant] = await Promise.all([
+  const [approved, merchant, ratings] = await Promise.all([
     approvedListings<Product>('product'),
     merchantCatalog(),
+    productRatings(),
   ]);
   const product = [...merchant, ...approved, ...products].find((p) => p.id === req.params.id);
   if (!product) {
     return res.status(404).json({ success: false, error: 'Product not found' });
   }
   cachePublicly(res);
-  res.json({ success: true, data: honestListing(product) });
+  res.json({ success: true, data: honestListing(product, ratings.get(product.id)) });
 });
 
 /**
@@ -2663,7 +2678,7 @@ app.get('/api/stores/:idOrSlug', async (req: Request, res: Response) => {
     ? byStoreId
     : all.filter((p) => p.sellerName.trim().toLowerCase() === storeName);
   cachePublicly(res);
-  res.json({ success: true, data: { store, products: catalog.map(honestListing) } });
+  res.json({ success: true, data: { store, products: catalog.map((p) => honestListing(p)) } });
 });
 
 /** A store's public review feed: stars, comment and date, never the buyer's identity. */
@@ -3203,7 +3218,7 @@ app.post('/api/orders/:orderId/review', async (req: Request, res: Response) => {
     });
     res.json({
       success: true,
-      message: 'Thanks! Your rating is now on the store page.',
+      message: 'Thanks! Your rating is now on the store and product pages.',
       data: result,
     });
   } catch (err) {

@@ -76,42 +76,47 @@ export const StoreReviewsFeed: React.FC<StoreReviewsFeedProps> = ({ store }) => 
           {t('Nobody has rated this store yet. Buyers can rate it after their delivery is confirmed, and their stars appear here.')}
         </p>
       ) : (
-        <ul className="mt-2 space-y-2">
-          {reviews.map((review, index) => (
-            <li
-              key={`${review.createdAt}-${index}`}
-              className="rounded-lg border border-[#E7ECF0] bg-[#F8FAFC] p-2.5 dark:border-[#1E2E3D] dark:bg-[#0A141D]"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="flex items-center gap-0.5" aria-label={t('{rating} out of 5 stars', { rating: review.rating })}>
-                  {[1, 2, 3, 4, 5].map((star) => (
-                    <Star
-                      key={star}
-                      className={`h-3 w-3 ${
-                        star <= review.rating
-                          ? 'fill-[#d97706] text-[#d97706]'
-                          : 'text-[#c2c7cf] dark:text-slate-600'
-                      }`}
-                      aria-hidden="true"
-                    />
-                  ))}
-                  <span className="ml-1 text-[10px] font-semibold text-[#42474e] dark:text-slate-300">
-                    {t('Verified buyer')}
-                  </span>
-                </span>
-                <span className="text-[10px] text-[#5A6872] dark:text-slate-500">
-                  {relativeDate(review.createdAt)}
-                </span>
-              </div>
-              {review.comment && (
-                <p className="mt-1 text-[11px] leading-relaxed text-[#42474e] dark:text-slate-300">
-                  {review.comment}
-                </p>
-              )}
-            </li>
-          ))}
-        </ul>
+        <ReviewList reviews={reviews} />
       )}
     </div>
   );
 };
+
+/** Buyer reviews as a list: stars, "Verified buyer", the date and the comment. */
+export const ReviewList: React.FC<{ reviews: StoreReview[] }> = ({ reviews }) => (
+    <ul className="mt-2 space-y-2">
+      {reviews.map((review, index) => (
+        <li
+          key={`${review.createdAt}-${index}`}
+          className="rounded-lg border border-[#E7ECF0] bg-[#F8FAFC] p-2.5 dark:border-[#1E2E3D] dark:bg-[#0A141D]"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="flex items-center gap-0.5" aria-label={t('{rating} out of 5 stars', { rating: review.rating })}>
+              {[1, 2, 3, 4, 5].map((star) => (
+                <Star
+                  key={star}
+                  className={`h-3 w-3 ${
+                    star <= review.rating
+                      ? 'fill-[#d97706] text-[#d97706]'
+                      : 'text-[#c2c7cf] dark:text-slate-600'
+                  }`}
+                  aria-hidden="true"
+                />
+              ))}
+              <span className="ml-1 text-[10px] font-semibold text-[#42474e] dark:text-slate-300">
+                {t('Verified buyer')}
+              </span>
+            </span>
+            <span className="text-[10px] text-[#5A6872] dark:text-slate-500">
+              {relativeDate(review.createdAt)}
+            </span>
+          </div>
+          {review.comment && (
+            <p className="mt-1 text-[11px] leading-relaxed text-[#42474e] dark:text-slate-300">
+              {review.comment}
+            </p>
+          )}
+        </li>
+      ))}
+    </ul>
+);

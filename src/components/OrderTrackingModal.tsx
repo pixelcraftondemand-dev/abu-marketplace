@@ -264,7 +264,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     setRatingError('');
     try {
       await api.rateOrder(selectedOrder.id, rating, ratingComment.trim());
-      setRatingMessage(t('Thanks! Your rating is now shown on the store page.'));
+      setRatingMessage(t('Thanks! Your review now shows on the store and on each item you bought.'));
     } catch (error) {
       setRatingError(error instanceof Error ? error.message : t('Could not save your rating'));
     } finally {
@@ -747,7 +747,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       ) : (
                         <>
                           <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
-                            {t('How was the item and the delivery? Your stars are averaged into the store\'s rating for other buyers.')}
+                            {t('How was the item and the delivery? Your stars and comment show on each item in this order and on the store, without your name.')}
                           </p>
                           <div className="flex items-center gap-1" role="group" aria-label={t('Star rating')}>
                             {[1, 2, 3, 4, 5].map((star) => (
