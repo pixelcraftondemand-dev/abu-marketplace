@@ -4,6 +4,7 @@ import { Product } from '../types';
 import { useListingPrice, useMarket } from '../lib/market';
 import { CURRENCIES, countryInfo, formatAmount, formatMoney } from '../lib/westAfrica';
 import { countryLabel, t } from '../lib/i18n';
+import { imageSrcSet, sizedImage } from '../lib/imageUrl';
 
 interface ProductCardProps {
   product: Product;
@@ -85,7 +86,11 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
       <div className="relative aspect-square w-full bg-[#F4F6F8] dark:bg-[#091118] overflow-hidden flex items-center justify-center">
         {currentImgSrc && !imageError ? (
           <img
-            src={currentImgSrc}
+            src={sizedImage(currentImgSrc, 480)}
+            srcSet={imageSrcSet(currentImgSrc, 720)}
+            sizes="(min-width: 1280px) 16vw, (min-width: 1024px) 20vw, (min-width: 768px) 25vw, (min-width: 640px) 33vw, 50vw"
+            width={480}
+            height={480}
             alt={product.title}
             referrerPolicy="no-referrer"
             loading={priority ? 'eager' : 'lazy'}

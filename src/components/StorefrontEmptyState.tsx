@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import type { VendorStore } from '../types';
 import { t } from '../lib/i18n';
+import { sizedImage } from '../lib/imageUrl';
 
 interface StorefrontEmptyStateProps {
   store: VendorStore;
@@ -67,7 +68,9 @@ export const StorefrontEmptyState: React.FC<StorefrontEmptyStateProps> = ({
       <div className="relative flex flex-col gap-5 p-5 sm:flex-row sm:items-start sm:gap-6 sm:p-8">
         <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E3E9EF] bg-[#F5F8FC] dark:border-[#1C2C3A] dark:bg-[#0A141D] sm:h-16 sm:w-16">
           <img
-            src={store.logo}
+            src={sizedImage(store.logo, 160)}
+            width={64}
+            height={64}
             alt=""
             referrerPolicy="no-referrer"
             onError={(e) => {

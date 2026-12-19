@@ -1,0 +1,5 @@
+# ABU Marketplace
+User-agent: *
+Allow: /
+
+Sitemap: https://www.abumarketplace.shop/sitemap.xml

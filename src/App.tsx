@@ -10,23 +10,8 @@ import {
   ProductCard 
 } from './components/ProductCard';
 import { 
-  ProductDetailModal 
-} from './components/ProductDetailModal';
-import { 
-  CartDrawer 
-} from './components/CartDrawer';
-import { 
-  OrderConfirmationModal 
-} from './components/OrderConfirmationModal';
-import { 
   StoreReviewsFeed 
 } from './components/StoreReviewsFeed';
-import { 
-  LocationPickerModal 
-} from './components/LocationPickerModal';
-import { 
-  WishlistDrawer 
-} from './components/WishlistDrawer';
 import { WelcomeGreeting } from './components/WelcomeGreeting';
 import { StoreSpotlight } from './components/StoreSpotlight';
 import { StorefrontCatalogSkeleton, StorefrontEmptyState } from './components/StorefrontEmptyState';
@@ -37,12 +22,8 @@ import {
 import { 
   Footer 
 } from './components/Footer';
-import { 
-  WhatsAppAuthModal 
-} from './components/WhatsAppAuthModal';
 import { MobileBottomBar } from './components/MobileBottomBar';
 import { AuthHealthBanner } from './components/AuthHealthBanner';
-import { NotificationInbox } from './components/NotificationInbox';
 import { OrderMilestoneToast } from './components/OrderMilestoneToast';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { ComingSoonPage } from './components/ComingSoonPage';
@@ -56,6 +37,7 @@ import { isSavedProduct, useSavedList } from './hooks/useSavedList';
 import { useStorefront } from './hooks/useStorefront';
 import { useVisibilityRefresh } from './hooks/useVisibilityRefresh';
 import { useNotifications } from './hooks/useNotifications';
+import { usePageMeta } from './hooks/usePageMeta';
 import { useBuyerOrders } from './hooks/useBuyerOrders';
 import { categorizeProduct } from './lib/autoCategory';
 import {
@@ -152,6 +134,7 @@ import {
 } from 'lucide-react';
 import { countryLabel, t } from './lib/i18n';
 import { orderIdFromPath } from './lib/paymentMethods';
+import { sizedImage } from './lib/imageUrl';
 
 // Panels most shoppers never open load on first use instead of in the main bundle.
 const CheckoutModal = lazyNamed(() => import('./components/CheckoutModal'), 'CheckoutModal');
@@ -168,6 +151,35 @@ const AdminDisputes = lazyNamed(() => import('./components/AdminDisputes'), 'Adm
 const AdminStoreApprovals = lazyNamed(() => import('./components/AdminStoreApprovals'), 'AdminStoreApprovals');
 const ApplicationInbox = lazyNamed(() => import('./components/ApplicationInbox'), 'ApplicationInbox');
 const PhotographyCreditsView = lazy(() => import('./components/PhotographyCreditsView'));
+// Dialogs and drawers that open on a tap, kept out of the first download so the shop shows
+// sooner on a phone. Each one is fetched in the background once the page is up.
+const loadProductDetail = () => import('./components/ProductDetailModal');
+const ProductDetailModal = lazyNamed(loadProductDetail, 'ProductDetailModal');
+const loadCartDrawer = () => import('./components/CartDrawer');
+const CartDrawer = lazyNamed(loadCartDrawer, 'CartDrawer');
+const WishlistDrawer = lazyNamed(() => import('./components/WishlistDrawer'), 'WishlistDrawer');
+const OrderConfirmationModal = lazyNamed(() => import('./components/OrderConfirmationModal'), 'OrderConfirmationModal');
+const LocationPickerModal = lazyNamed(() => import('./components/LocationPickerModal'), 'LocationPickerModal');
+const loadAuthModal = () => import('./components/WhatsAppAuthModal');
+const WhatsAppAuthModal = lazyNamed(loadAuthModal, 'WhatsAppAuthModal');
+const NotificationInbox = lazyNamed(() => import('./components/NotificationInbox'), 'NotificationInbox');
+
+/** Fetches the dialogs a shopper is most likely to open next, once the page has settled. */
+function prefetchLikelyDialogs(): () => void {
+  const load = () => {
+    void loadProductDetail();
+    void loadCartDrawer();
+    void loadAuthModal();
+  };
+  const timer = window.setTimeout(() => {
+    if ('requestIdleCallback' in window) window.requestIdleCallback(load, { timeout: 5000 });
+    else load();
+  }, 3000);
+  return () => window.clearTimeout(timer);
+}
+
+// A shared product link opens on that product, so its dialog is fetched alongside the app.
+if (typeof window !== 'undefined' && sharedProductIdFrom(window.location)) void loadProductDetail();
 
 /** Addresses that belong to the property track (short stays, estates, land, vehicles). */
 const PROPERTY_PATHS = ['/property', '/properties', '/real-estate', '/vehicles', '/land', '/stays'];
@@ -858,6 +870,13 @@ export default function App() {
 
   // Modals & Drawers
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  // Title, description and canonical address for search engines and shared links.
+  usePageMeta({
+    view: activeView,
+    store: selectedStoreFilter,
+    product: selectedProduct,
+    routeKey: `${isWhatsAppAuthOpen}:${isCMSOpen}`,
+  });
   const [selectedServiceToBook, setSelectedServiceToBook] = useState<BlueCollarService | null>(null);
   const [isCartOpen, setIsCartOpen] = useState(false);
   // A shopper who opens the cart is likely to check out next: fetch that code now so the
@@ -991,6 +1010,8 @@ export default function App() {
       setToastMessage(null);
     }, 3000);
   };
+
+  useEffect(() => prefetchLikelyDialogs(), []);
 
   // A product link shared on WhatsApp (/p/<id>, or the older ?product=<id>) opens that
   // product, instead of leaving the visitor on the home page to hunt for it.
@@ -1705,7 +1726,9 @@ export default function App() {
                 <div className="flex items-start sm:items-center gap-3">
                   <div className="w-11 h-11 sm:w-12 sm:h-12 shrink-0 overflow-hidden rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#F8F9FA] dark:bg-[#0E1720]">
                     <img
-                      src={selectedStoreFilter.logo}
+                      src={sizedImage(selectedStoreFilter.logo, 128)}
+                      width={48}
+                      height={48}
                       alt={selectedStoreFilter.name}
                       referrerPolicy="no-referrer"
                       onError={(e) => {
@@ -2426,9 +2449,9 @@ export default function App() {
                         <span className="text-[10px] font-semibold text-[#0B3B60] dark:text-[#38BDF8] bg-white dark:bg-[#15222E] px-1.5 py-0.5 rounded border border-[#E7ECF0] dark:border-[#223547]">
                           {srv.tradeCategory}
                         </span>
-                        <h4 className="font-bold text-xs text-[#1A242D] dark:text-[#F1F5F9] mt-1 truncate">
+                        <h3 className="font-bold text-xs text-[#1A242D] dark:text-[#F1F5F9] mt-1 truncate">
                           {srv.providerName}
-                        </h4>
+                        </h3>
                         <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
                           {t('Consultation:')}{' '}<strong className="text-[#0B3B60] dark:text-[#38BDF8]">{formatMoney(srv.calloutFeeSLE, listingCurrency(srv))}</strong> · {srv.locationHub}
                         </div>
@@ -2656,6 +2679,7 @@ export default function App() {
 
       {/* Modals & Slide-Overs */}
       {selectedProduct && (
+        <MountWhenOpened open>
         <ProductDetailModal
           product={selectedProduct}
           onClose={closeProduct}
@@ -2666,6 +2690,7 @@ export default function App() {
           isWishlisted={isWishlisted(selectedProduct)}
           onToggleWishlist={handleToggleWishlist}
         />
+        </MountWhenOpened>
       )}
 
       {/* Blue-Collar Service Booking Modal */}
@@ -2682,6 +2707,7 @@ export default function App() {
       )}
 
       {/* Cart Drawer */}
+      <MountWhenOpened open={isCartOpen}>
       <CartDrawer
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
@@ -2691,8 +2717,10 @@ export default function App() {
         onProceedToCheckout={() => setIsCheckoutOpen(true)}
         currentLocation={currentLocation}
       />
+      </MountWhenOpened>
 
       {/* Wishlist Drawer */}
+      <MountWhenOpened open={isWishlistOpen}>
       <WishlistDrawer
         isOpen={isWishlistOpen}
         onClose={() => setIsWishlistOpen(false)}
@@ -2700,6 +2728,7 @@ export default function App() {
         onRemoveFromWishlist={handleRemoveFromWishlist}
         onAddToCart={(p) => handleAddToCart(p, 1)}
       />
+      </MountWhenOpened>
 
       {/* Multi-Step Checkout Modal */}
       <MountWhenOpened open={isCheckoutOpen}>
@@ -2717,6 +2746,7 @@ export default function App() {
       </MountWhenOpened>
 
       {/* Notification center: order, payment, service and system updates. */}
+      <MountWhenOpened open={isNotificationInboxOpen}>
       <NotificationInbox
         isOpen={isNotificationInboxOpen}
         onClose={() => setIsNotificationInboxOpen(false)}
@@ -2737,6 +2767,7 @@ export default function App() {
           openAddProduct();
         }}
       />
+      </MountWhenOpened>
 
       {/* Merchant application inbox: receipts and review decisions. */}
       <MountWhenOpened open={isInboxOpen}>
@@ -2768,6 +2799,7 @@ export default function App() {
       </MountWhenOpened>
 
       {/* Minimalist Authentication Modal (Google, Facebook, Apple) */}
+      <MountWhenOpened open={isWhatsAppAuthOpen}>
       <WhatsAppAuthModal
         isOpen={isWhatsAppAuthOpen}
         onClose={handleCloseAuth}
@@ -2779,8 +2811,10 @@ export default function App() {
         initialTab={authInitialTab}
         initialEmailMode={authInitialEmailMode}
       />
+      </MountWhenOpened>
 
       {/* Order Confirmation Receipt Modal */}
+      <MountWhenOpened open={confirmedOrder !== null}>
       <OrderConfirmationModal
         order={confirmedOrder}
         onClose={() => setConfirmedOrder(null)}
@@ -2790,6 +2824,7 @@ export default function App() {
           setIsOrderTrackingOpen(true);
         }}
       />
+      </MountWhenOpened>
 
       {/* Live Order Tracker Modal */}
       {isOrderTrackingOpen && (
@@ -2853,6 +2888,7 @@ export default function App() {
 
       {/* Location Picker Modal */}
       {isLocationPickerOpen && (
+        <MountWhenOpened open>
         <LocationPickerModal
           currentLocation={currentLocation}
           onSelectLocation={(loc) => {
@@ -2867,6 +2903,7 @@ export default function App() {
           }}
           onClose={() => setIsLocationPickerOpen(false)}
         />
+        </MountWhenOpened>
       )}
 
       {/* Legal & Trust Center Modal */}

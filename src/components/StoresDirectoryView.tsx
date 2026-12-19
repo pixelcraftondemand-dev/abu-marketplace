@@ -13,6 +13,7 @@ import {
 import { VendorStore } from '../types';
 import { isNewStore } from '../lib/newStores';
 import { t } from '../lib/i18n';
+import { sizedImage } from '../lib/imageUrl';
 
 interface StoresDirectoryViewProps {
   stores: VendorStore[];
@@ -104,7 +105,10 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
               <div className="flex items-start gap-3 mb-3">
                 <div className="w-14 h-14 rounded bg-[#F8F9FA] dark:bg-[#0E1720] overflow-hidden shrink-0 border border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-center">
                   <img
-                    src={store.logo}
+                    src={sizedImage(store.logo, 160)}
+                    width={56}
+                    height={56}
+                    loading="lazy"
                     alt={store.name}
                     referrerPolicy="no-referrer"
                     onError={(e) => {

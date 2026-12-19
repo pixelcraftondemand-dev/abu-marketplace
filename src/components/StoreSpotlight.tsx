@@ -3,6 +3,7 @@ import { ArrowRight, Building2, CheckCircle2, MapPin } from 'lucide-react';
 import { VendorStore } from '../types';
 import { isNewStore } from '../lib/newStores';
 import { t } from '../lib/i18n';
+import { sizedImage } from '../lib/imageUrl';
 
 interface StoreSpotlightProps {
   stores: VendorStore[];
@@ -63,7 +64,9 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
           >
             <div className="w-12 h-12 shrink-0 overflow-hidden rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#F8F9FA] dark:bg-[#0E1720]">
               <img
-                src={store.logo}
+                src={sizedImage(store.logo, 128)}
+                width={48}
+                height={48}
                 alt={store.name}
                 referrerPolicy="no-referrer"
                 loading="lazy"

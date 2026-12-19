@@ -447,7 +447,9 @@ export const api = {
       if (params?.search) query.set('search', params.search);
       if (params?.flashDeals) query.set('flashDeals', 'true');
 
-      const res = await fetch(`/api/products?${query.toString()}`);
+      // index.html preloads exactly `/api/products`, so the unfiltered list asks for that address.
+      const search = query.toString();
+      const res = await fetch(search ? `/api/products?${search}` : '/api/products');
       // Handle non-JSON error responses from the server
       if (!res.ok) {
         const text = await res.text();

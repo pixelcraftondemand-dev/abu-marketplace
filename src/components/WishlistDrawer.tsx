@@ -3,6 +3,7 @@ import { X, Heart, ShoppingCart, Trash2, ArrowRight } from 'lucide-react';
 import { Product } from '../types';
 import { formatMoney, listingCurrency } from '../lib/westAfrica';
 import { t } from '../lib/i18n';
+import { sizedImage } from '../lib/imageUrl';
 
 interface WishlistDrawerProps {
   isOpen: boolean;
@@ -68,7 +69,9 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
               >
                 <div className="w-16 h-16 rounded bg-[#F8F9FA] dark:bg-[#15222E] overflow-hidden shrink-0 border border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-center">
                   <img
-                    src={prod.image}
+                    src={sizedImage(prod.image, 160)}
+                    width={64}
+                    height={64}
                     alt={prod.title}
                     referrerPolicy="no-referrer"
                     onError={(e) => {

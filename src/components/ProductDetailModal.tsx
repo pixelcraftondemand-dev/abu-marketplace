@@ -22,6 +22,7 @@ import { SHARE_ORIGIN } from '../lib/share';
 import { useListingPrice, useMarket } from '../lib/market';
 import { CURRENCIES, formatAmount, formatMoney } from '../lib/westAfrica';
 import { countryLabel, currencyLabel, t } from '../lib/i18n';
+import { imageSrcSet, sizedImage } from '../lib/imageUrl';
 
 // A shared product link must point at the public site, not at whatever host the
 // sharer happens to be browsing (a preview or proxy URL). In development the local
@@ -166,7 +167,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           <div className="md:col-span-6 flex flex-col gap-3">
             <div className="relative aspect-square w-full bg-[#F8F9FA] dark:bg-[#091118] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden flex items-center justify-center">
               <img
-                src={product.image}
+                src={sizedImage(product.image, 720)}
+                srcSet={imageSrcSet(product.image)}
+                sizes="(min-width: 768px) 480px, 92vw"
+                width={720}
+                height={720}
                 alt={product.title}
                 referrerPolicy="no-referrer"
                 onError={(e) => {

@@ -109,6 +109,7 @@ import {
 } from './server/merchant.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
 import { honestListing, withProductPreview } from './server/listings.js';
+import { buildSitemap } from './server/sitemap.js';
 import {
   AnbarrPayError,
   anbarrConfigFromEnv,
@@ -799,6 +800,24 @@ app.get('/p/:id', async (req: Request, res: Response, next: NextFunction) => {
   } catch (err) {
     console.error('[share] product page failed:', err);
     next();
+  }
+});
+
+/** sitemap.xml for search engines: public pages, approved stores and live products. */
+app.get('/sitemap.xml', async (_req: Request, res: Response) => {
+  try {
+    const [approved, merchant, storeList] = await Promise.all([
+      approvedListings<Product>('product'),
+      merchantCatalog(),
+      allStores(),
+    ]);
+    res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=3600, stale-while-revalidate=86400');
+    res.type('application/xml').send(
+      buildSitemap('https://www.abumarketplace.shop', storeList, [...merchant, ...approved, ...products]),
+    );
+  } catch (err) {
+    console.error('[sitemap] failed:', err);
+    res.status(503).type('text/plain').send('Sitemap unavailable, please retry.');
   }
 });
 

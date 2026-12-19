@@ -1,6 +1,8 @@
 import { ClerkProvider } from '@clerk/react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+// Served from this site and preloaded (vite.config.ts), instead of two extra hosts before any text shows.
+import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './index.css';
 import { startInstallSupport } from './lib/installApp';
 

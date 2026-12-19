@@ -12,35 +12,37 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="ABU" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-    <meta name="description" content="ABU Marketplace is an online marketplace for Sierra Leone. Buy from reviewed sellers, sell your own items, hire artisans, and pay when your order is delivered." />
+    <meta name="description" content="ABU Marketplace is launching soon in Sierra Leone: shop reviewed stores, sell your own items, hire artisans and pay when your order is delivered. West Africa coming soon." />
     <meta name="keywords" content="ABU, abu, abu market, abu mart, abu maket, abu markit, abu markte, abu markit place, Abu MARKET, ABU Marketplace, abu marketplace, abu marketplace sl, abu marketplce, ALL BUSINESS UNIT, all business unit, all business units, All Business Unit, Abu Business Hub, Abu Multi-Vendor Market, Sierra Leone online shopping, online marketplace Sierra Leone, buy online Freetown, Sierra Leone ecommerce, solar Sierra Leone, phone shop Freetown" />
     <meta name="author" content="ABU Marketplace SL Ltd." />
     <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
 
     <!-- Canonical Link -->
-    <link rel="canonical" href="https://abumarketplace.shop" />
+    <link rel="canonical" href="https://www.abumarketplace.shop/" />
 
     <!-- OpenGraph Social Card -->
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="ABU Marketplace" />
     <meta property="og:title" content="ABU Marketplace | Buy, sell and hire in Sierra Leone" />
-    <meta property="og:description" content="Buy from reviewed sellers, sell your own items and hire artisans on ABU Marketplace. Pay when your order is delivered in Sierra Leone." />
-    <meta property="og:url" content="https://abumarketplace.shop" />
+    <meta property="og:description" content="ABU Marketplace is launching soon in Sierra Leone: shop reviewed stores, sell your own items, hire artisans and pay when your order is delivered. West Africa coming soon." />
+    <meta property="og:url" content="https://www.abumarketplace.shop/" />
     <meta property="og:image" content="https://www.abumarketplace.shop/icons/share.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="ABU Marketplace logo" />
     <meta property="og:locale" content="en_SL" />
 
     <!-- Twitter / X Social Card -->
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:title" content="ABU Marketplace | Buy, sell and hire in Sierra Leone" />
-    <meta name="twitter:description" content="Buy from reviewed sellers, sell your own items and hire artisans on ABU Marketplace. Pay when your order is delivered in Sierra Leone." />
+    <meta name="twitter:description" content="ABU Marketplace is launching soon in Sierra Leone: shop reviewed stores, sell your own items, hire artisans and pay when your order is delivered. West Africa coming soon." />
     <meta name="twitter:image" content="https://www.abumarketplace.shop/icons/share.png" />
+    <meta name="twitter:image:alt" content="ABU Marketplace logo" />
 
-    <!-- High Performance Network Hints -->
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link rel="dns-prefetch" href="https://fonts.googleapis.com">
-    <link rel="dns-prefetch" href="https://fonts.gstatic.com">
-    <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Sellers' photos come from here; the font is served by this site and preloaded by the build. -->
+    <link rel="preconnect" href="https://ik.imagekit.io">
+    <!-- The product list starts downloading with the page, not after the app's code has run. -->
+    <link rel="preload" href="/api/products" as="fetch" crossorigin>
     <!-- Schema.org structured data for search engines -->
     <script type="application/ld+json">
     {
@@ -48,25 +50,21 @@
       "@graph": [
         {
           "@type": "WebSite",
-          "@id": "https://abumarketplace.shop/#website",
-          "url": "https://abumarketplace.shop/",
+          "@id": "https://www.abumarketplace.shop/#website",
+          "url": "https://www.abumarketplace.shop/",
           "name": "ABU Marketplace",
           "alternateName": ["ABU", "abu", "ABU Market", "ABU Mart", "ALL BUSINESS UNIT", "All Business Unit", "ABU Online Marketplace"],
-          "description": "ABU Marketplace (ALL BUSINESS UNIT) is an online marketplace for Sierra Leone: products from reviewed sellers, artisans for hire, and pay on delivery.",
-          "inLanguage": "en",
-          "potentialAction": {
-            "@type": "SearchAction",
-            "target": "https://abumarketplace.shop/?q={search_term_string}",
-            "query-input": "required name=search_term_string"
-          }
+          "description": "ABU Marketplace (ALL BUSINESS UNIT) is an online marketplace launching soon in Sierra Leone: products from reviewed sellers, artisans for hire, and pay on delivery.",
+          "publisher": { "@id": "https://www.abumarketplace.shop/#organization" },
+          "inLanguage": "en"
         },
         {
           "@type": "Organization",
-          "@id": "https://abumarketplace.shop/#organization",
+          "@id": "https://www.abumarketplace.shop/#organization",
           "name": "ABU Marketplace",
           "alternateName": ["ABU", "abu", "ABU Market", "ABU Mart", "ALL BUSINESS UNIT", "All Business Unit", "abu marketplace"],
-          "url": "https://abumarketplace.shop/",
-          "logo": "https://abumarketplace.shop/abu-logo.svg",
+          "url": "https://www.abumarketplace.shop/",
+          "logo": "https://www.abumarketplace.shop/icons/icon-512.png",
           "areaServed": {
             "@type": "Country",
             "name": "Sierra Leone"

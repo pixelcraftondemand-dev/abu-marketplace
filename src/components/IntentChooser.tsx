@@ -170,7 +170,7 @@ export const IntentChooser: React.FC<{
             {t('Just browsing? Take me to the shop')}
           </button>
         )}
-        <p className="mt-1 text-center text-[10px] text-[#8A98A5] dark:text-slate-500">
+        <p className="mt-1 text-center text-[10px] text-[#5A6872] dark:text-slate-400">
           {t('Selling tools appear only in the Selling experience.')}
         </p>
       </div>

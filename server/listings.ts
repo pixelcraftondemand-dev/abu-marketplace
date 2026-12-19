@@ -67,8 +67,52 @@ export function withProductPreview(html: string, product: Product, origin: strin
     [/<meta\s+name="twitter:description"[^>]*>/i, `<meta name="twitter:description" content="${escapeHtml(description)}" />`],
     [/<meta\s+name="twitter:image"[^>]*>/i, `<meta name="twitter:image" content="${escapeHtml(image)}" />`],
     [/<link\s+rel="canonical"[^>]*>/i, `<link rel="canonical" href="${escapeHtml(url)}" />`],
+    // The ABU card's size and wording no longer describe the photo shown.
+    [/\s*<meta\s+property="og:image:width"[^>]*>/i, ''],
+    [/\s*<meta\s+property="og:image:height"[^>]*>/i, ''],
+    [/<meta\s+property="og:image:alt"[^>]*>/i, `<meta property="og:image:alt" content="${escapeHtml(product.title)}" />`],
+    [/<meta\s+name="twitter:image:alt"[^>]*>/i, `<meta name="twitter:image:alt" content="${escapeHtml(product.title)}" />`],
   ];
-  return tags.reduce((page, [pattern, tag]) => page.replace(pattern, tag), html);
+  const page = tags.reduce((out, [pattern, tag]) => out.replace(pattern, tag), html);
+  const data = productStructuredData(product, url, image);
+  return page.replace(/<\/head>/i, `<script type="application/ld+json">${data}</script>\n</head>`);
+}
+
+const CONDITIONS: Record<string, string> = {
+  brand_new: 'https://schema.org/NewCondition',
+  like_new: 'https://schema.org/UsedCondition',
+  used: 'https://schema.org/UsedCondition',
+};
+
+/**
+ * Product data search engines read for a shared product page: name, photo, price, currency,
+ * stock and seller, all as the listing states them. No rating is given, because listings
+ * carry none until real buyers leave one.
+ */
+export function productStructuredData(product: Product, url: string, image: string): string {
+  const currency = listingCurrency(product);
+  const data = {
+    '@context': 'https://schema.org',
+    '@type': 'Product',
+    name: product.title,
+    ...(product.description ? { description: product.description } : {}),
+    image: [image],
+    sku: product.id,
+    category: product.category,
+    ...(product.condition && CONDITIONS[product.condition] ? { itemCondition: CONDITIONS[product.condition] } : {}),
+    offers: {
+      '@type': 'Offer',
+      url,
+      price: String(product.priceSLE),
+      priceCurrency: currency,
+      availability: product.stockCount > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
+      ...(product.sellerName
+        ? { seller: { '@type': product.sellerType === 'individual' ? 'Person' : 'Organization', name: product.sellerName } }
+        : {}),
+    },
+  };
+  // Inside a <script> element, "<" would let a listing's text close the element early.
+  return JSON.stringify(data).replace(/</g, '\\u003c');
 }
 
 function absoluteUrl(src: string | undefined, origin: string): string {

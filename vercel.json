@@ -12,8 +12,42 @@
       "destination": "/api"
     },
     {
+      "source": "/sitemap.xml",
+      "destination": "/api"
+    },
+    {
+      "source": "/(services|artisans)",
+      "destination": "/services.html"
+    },
+    {
+      "source": "/(stores|showrooms)",
+      "destination": "/stores.html"
+    },
+    {
+      "source": "/(property|properties|real-estate|vehicles|land|stays)",
+      "destination": "/property.html"
+    },
+    {
+      "source": "/(credits|photography-credits)",
+      "destination": "/credits.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/assets/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/(products|images|icons)/(.*)",
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400, stale-while-revalidate=604800" }]
+    },
+    {
+      "source": "/(admin|cms|login|register|auth|account|signin|signup|sso-callback)",
+      "headers": [{ "key": "X-Robots-Tag", "value": "noindex, nofollow" }]
     }
   ],
   "crons": [

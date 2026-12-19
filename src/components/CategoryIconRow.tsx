@@ -258,15 +258,15 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
   return (
     <div id="category-scroll-container" className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-1 w-full max-w-full overflow-hidden scroll-mt-24">
       <div className="flex items-center justify-between mb-2.5">
-        <h3 className="text-[13px] sm:text-[15px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
+        <h2 className="text-[13px] sm:text-[15px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           {t('Shop by Category')}
-        </h3>
+        </h2>
         <button
           onClick={() => {
             onSelectView('marketplace');
             onSelectCategory('All');
           }}
-          className="text-[11px] sm:text-xs text-[#00875A] hover:text-[#00704A] hover:underline font-bold cursor-pointer shrink-0"
+          className="text-[11px] sm:text-xs text-[#00875A] hover:text-[#00704A] dark:text-emerald-400 dark:hover:text-emerald-300 hover:underline font-bold cursor-pointer shrink-0"
         >
           {t('View all items')} &gt;
         </button>

@@ -5,6 +5,7 @@ import { cartItemKey } from '../lib/productOptions';
 import { destinationForBasket, useMarket } from '../lib/market';
 import { destinationCountry, formatMoney, listingCurrency } from '../lib/westAfrica';
 import { countryLabel, t } from '../lib/i18n';
+import { sizedImage } from '../lib/imageUrl';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -90,7 +91,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="w-16 h-16 rounded bg-[#F8F9FA] dark:bg-[#15222E] overflow-hidden shrink-0 border border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-center">
                   {product.image ? (
                     <img
-                      src={product.image}
+                      src={sizedImage(product.image, 160)}
+                      width={64}
+                      height={64}
                       alt={product.title}
                       referrerPolicy="no-referrer"
                       onError={(e) => {
