@@ -44,25 +44,19 @@ export const Footer: React.FC<FooterProps> = ({
 }) => {
   const market = useMarket();
   return (
-    <footer className="relative bg-[#002541] text-white pt-8 pb-8 border-t border-[#144b77] mt-12 w-full max-w-full overflow-hidden">
-      {/* A single warm-to-cool hairline marks where the storefront ends and the
-          institutional footer begins. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/70 to-transparent"
-      />
+    <footer className="abu-surface-navy relative bg-[#002541] text-white pt-8 pb-8 mt-12 w-full max-w-full overflow-hidden">
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-24 right-0 h-64 w-64 rounded-full bg-[#8df7c1]/10 blur-3xl"
       />
       {/* 4 Trust Pillars */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pb-6 border-b border-[#144b77]">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pb-2">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 sm:gap-4 text-xs">
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
             <Truck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-white text-xs">{t('Provincial Delivery')}</h4>
-              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+              <p className="text-[11px] text-[#7ba7cf] mt-0.5 leading-tight">
                 {t('Daily dispatch across Sierra Leone provinces.')}
               </p>
             </div>
@@ -72,7 +66,7 @@ export const Footer: React.FC<FooterProps> = ({
             <ShieldCheck className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-white text-xs">{t('Reviewed Sellers')}</h4>
-              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+              <p className="text-[11px] text-[#7ba7cf] mt-0.5 leading-tight">
                 {t('Every seller is checked by ABU before they go live.')}
               </p>
             </div>
@@ -84,7 +78,7 @@ export const Footer: React.FC<FooterProps> = ({
             </div>
             <div>
               <h4 className="font-bold text-white text-xs">{t('Pay on Delivery')}</h4>
-              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+              <p className="text-[11px] text-[#7ba7cf] mt-0.5 leading-tight">
                 {t('Inspect goods before paying cash. No mobile money initially.')}
               </p>
             </div>
@@ -94,7 +88,7 @@ export const Footer: React.FC<FooterProps> = ({
             <RotateCcw className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
               <h4 className="font-bold text-white text-xs">{t('Check Before You Pay')}</h4>
-              <p className="text-[11px] text-[#7fa6d0] mt-0.5 leading-tight">
+              <p className="text-[11px] text-[#7ba7cf] mt-0.5 leading-tight">
                 {t('Look over your order when it arrives, then pay.')}
               </p>
             </div>
@@ -104,7 +98,7 @@ export const Footer: React.FC<FooterProps> = ({
 
       {/* Main Footer Links & Information - Clean Balanced 3-Column Layout */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-8">
-        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-[#d0e4ff]">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-8 text-xs text-[#cce6fe]">
           {/* Column 1: Brand & Mission (5 cols) */}
           <div className="md:col-span-5 space-y-3">
             <div className="flex items-center gap-2.5">
@@ -118,11 +112,11 @@ export const Footer: React.FC<FooterProps> = ({
                 </span>
               </div>
             </div>
-            <p className="text-xs text-[#7fa6d0] leading-relaxed max-w-md">
+            <p className="text-xs text-[#7ba7cf] leading-relaxed max-w-md">
               {t('Digital commerce and artisan trade, starting in Sierra Leone and coming soon to the rest of West Africa. Connecting verified traders, technology distributors, and skilled blue-collar technicians with buyers.')}
             </p>
             <div className="inline-flex flex-wrap items-center gap-2 pt-1">
-              <span className="text-[11px] text-[#7fa6d0]">{t('Your currency:')}</span>
+              <span className="text-[11px] text-[#7ba7cf]">{t('Your currency:')}</span>
               <button
                 type="button"
                 onClick={onOpenLocationPicker}
@@ -131,7 +125,7 @@ export const Footer: React.FC<FooterProps> = ({
                 {market.currency} · {currencyLabel(market.currency)} ({countryLabel(market.country)})
               </button>
             </div>
-            <p className="text-[10px] text-[#7fa6d0] leading-relaxed max-w-md">
+            <p className="text-[10px] text-[#7ba7cf] leading-relaxed max-w-md">
               {t('Sellers set prices in their own currency. Estimates in yours use daily')}{' '}
               <a href="https://www.exchangerate-api.com" target="_blank" rel="noopener noreferrer" className="underline hover:text-white">
                 {t('rates by ExchangeRate-API')}
@@ -142,7 +136,7 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Column 2: Merchant & Buyer Services (3 cols) */}
           <div className="md:col-span-3 space-y-3">
-            <h4 className="font-bold text-white uppercase text-[11px] tracking-wider border-b border-[#144b77] pb-1.5">
+            <h4 className="font-bold text-white uppercase text-[11px] tracking-wider">
               {t('Services & Portals')}
             </h4>
             <ul className="space-y-2.5 pt-0.5">
@@ -172,7 +166,7 @@ export const Footer: React.FC<FooterProps> = ({
                     onClick={onOpenRiderQueue}
                     className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                   >
-                    <Truck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                    <Truck className="w-3.5 h-3.5 text-[#7ba7cf] shrink-0" />
                     <span>{t('Rider Dashboard')}</span>
                   </button>
                 </li>
@@ -182,7 +176,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={onOpenLocationPicker}
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
-                  <MapPin className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                  <MapPin className="w-3.5 h-3.5 text-[#7ba7cf] shrink-0" />
                   <span>{t('Change Delivery Destination')}</span>
                 </button>
               </li>
@@ -191,7 +185,7 @@ export const Footer: React.FC<FooterProps> = ({
                   onClick={() => onOpenLegal && onOpenLegal('terms-of-service')}
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-[#7fa6d0] shrink-0" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-[#7ba7cf] shrink-0" />
                   <span>{t('Terms of Service & Agreement')}</span>
                 </button>
               </li>
@@ -223,15 +217,11 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Column 3: Freetown studio & support desk (4 cols) */}
           <div className="md:col-span-4">
             <div className="relative overflow-hidden rounded-2xl border border-[#144b77] bg-gradient-to-br from-[#082d49] via-[#06263e] to-[#002541] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#8df7c1]/60 to-transparent"
-              />
-              <h4 className="mb-3 border-b border-[#144b77] pb-2 text-[11px] font-bold uppercase tracking-wider text-white">
+              <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-white">
                 {t('Freetown Studio & Support Desk')}
               </h4>
 
-              <div className="space-y-3 text-[#7fa6d0]">
+              <div className="space-y-3 text-[#7ba7cf]">
                 <a
                   href={`tel:${SITE_CONTACT.phoneE164}`}
                   className="group flex items-start gap-3 rounded-lg transition-colors hover:text-white"
@@ -240,7 +230,7 @@ export const Footer: React.FC<FooterProps> = ({
                     <Phone className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7ba7cf]">
                       {t('Call or order by phone')}
                     </span>
                     <span className="block text-sm font-extrabold tracking-tight text-white group-hover:text-[#8df7c1]">
@@ -263,7 +253,7 @@ export const Footer: React.FC<FooterProps> = ({
                     <MapPin className="h-3.5 w-3.5" aria-hidden="true" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7fa6d0]">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wide text-[#7ba7cf]">
                       {t('Visit the studio')}
                     </span>
                     <span className="block leading-snug text-white/95">
@@ -273,7 +263,7 @@ export const Footer: React.FC<FooterProps> = ({
                     </span>
                   </span>
                   <ArrowUpRight
-                    className="ml-auto mt-1 h-3.5 w-3.5 shrink-0 text-[#7fa6d0] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#8df7c1]"
+                    className="ml-auto mt-1 h-3.5 w-3.5 shrink-0 text-[#7ba7cf] transition-transform group-hover:-translate-y-0.5 group-hover:translate-x-0.5 group-hover:text-[#8df7c1]"
                     aria-hidden="true"
                   />
                 </a>
@@ -282,7 +272,7 @@ export const Footer: React.FC<FooterProps> = ({
                   href={`https://wa.me/${SITE_CONTACT.whatsappNumber}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-full border border-[#8df7c1]/35 bg-[#8df7c1]/10 text-[11px] font-bold text-[#d6f5e8] transition-colors hover:border-[#8df7c1]/60 hover:bg-[#8df7c1]/20 hover:text-white"
+                  className="inline-flex h-8 w-full items-center justify-center gap-2 rounded-full border border-[#8df7c1]/35 bg-[#8df7c1]/10 text-[11px] font-bold text-[#d8f5e5] transition-colors hover:border-[#8df7c1]/60 hover:bg-[#8df7c1]/20 hover:text-white"
                 >
                   <MessageCircle className="h-3.5 w-3.5" aria-hidden="true" />
                   {t('Chat on WhatsApp')}
@@ -294,7 +284,7 @@ export const Footer: React.FC<FooterProps> = ({
       </div>
 
       {/* Copyright & Legal Bar */}
-      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 border-t border-[#144b77] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#7fa6d0]">
+      <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 border-t border-[#144b77] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#7ba7cf]">
         <div className="flex items-center gap-4 flex-wrap">
           <span>{t('© 2026 ABU Marketplace SL Ltd. All rights reserved.')}</span>
           <span className="hidden sm:inline">•</span>

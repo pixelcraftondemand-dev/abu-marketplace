@@ -35,7 +35,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
               ? t('Order placed. Pay in cash after inspecting your items on delivery.')
               : t('Payment verified. Your merchant is preparing dispatch.')}
           </p>
-          <div className="mt-3 inline-block bg-white/20 px-3 py-1 rounded text-xs font-mono font-bold tracking-wider">
+          <div className="mt-3 inline-block bg-white/20 px-3 py-1 rounded text-xs font-mono slashed-zero font-bold tracking-wider">
             {t('Tracking #:')}{' '}{order.trackingNumber}
           </div>
         </div>
@@ -43,27 +43,27 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
         {/* Receipt Content */}
         <div className="p-5 space-y-4 text-xs">
           <div className="bg-[#F4F6F8] p-3 rounded border border-[#DCE1E5] space-y-2">
-            <div className="flex justify-between items-center text-[#5A6872]">
+            <div className="flex justify-between items-center text-[#5B6874]">
               <span>{t('Recipient:')}</span>
               <span className="font-bold text-[#1A242D]">{order.recipientName}</span>
             </div>
-            <div className="flex justify-between items-center text-[#5A6872]">
+            <div className="flex justify-between items-center text-[#5B6874]">
               <span>{t('Destination:')}</span>
               <span className="font-bold text-[#1A242D]">{order.destination.name}</span>
             </div>
-            <div className="flex justify-between items-center text-[#5A6872]">
+            <div className="flex justify-between items-center text-[#5B6874]">
               <span>{t('Address:')}</span>
               <span className="text-[#1A242D] text-right truncate max-w-[200px]">
                 {order.streetAddress} {order.landmark && `(${order.landmark})`}
               </span>
             </div>
-            <div className="flex justify-between items-center text-[#5A6872]">
+            <div className="flex justify-between items-center text-[#5B6874]">
               <span>{t('Payment Mode:')}</span>
               <span className="font-bold uppercase text-[#0B3B60]">
                 {order.paymentMethod === 'anbarr' ? 'Anbarr Pay' : order.paymentMethod === 'orange' ? t('Orange Money (*144#)') : order.paymentMethod === 'afrimoney' ? t('Afrimoney (*161#)') : t('Pay on Delivery')}
               </span>
             </div>
-            <div className="flex justify-between items-center text-[#5A6872] pt-1 border-t border-[#DCE1E5]">
+            <div className="flex justify-between items-center text-[#5B6874] pt-1 border-t border-[#DCE1E5]">
               <span className="font-bold text-sm text-[#0B3B60]">
                 {order.paymentMethod === 'cash' ? t('Amount Due on Delivery:') : t('Total:')}
               </span>
@@ -74,10 +74,10 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
           </div>
 
           {/* Delivery estimate */}
-          <div className="bg-[#eaf5ff] p-3 rounded border border-[#c2c7cf] flex items-center justify-between text-[#002541]">
+          <div className="bg-[#eaf5ff] p-3 rounded border border-[#c1c8cf] flex items-center justify-between text-[#002541]">
             <div>
               <div className="font-bold">{t('Estimated Delivery Time')}</div>
-              <div className="text-[11px] text-[#42474e]">
+              <div className="text-[11px] text-[#41474d]">
                 {t('{when} via {hub}', { when: t(order.estimatedDelivery), hub: order.destination.hubName })}
               </div>
             </div>
@@ -112,7 +112,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
 
             <button
               onClick={onClose}
-              className="w-full h-9 bg-white hover:bg-slate-50 text-[#5A6872] border border-[#DCE1E5] rounded text-xs font-semibold transition-colors cursor-pointer"
+              className="w-full h-9 bg-white hover:bg-slate-50 text-[#5B6874] border border-[#DCE1E5] rounded text-xs font-semibold transition-colors cursor-pointer"
             >
               {t('Continue Shopping on ABU Marketplace')}
             </button>

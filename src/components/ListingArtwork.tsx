@@ -3,6 +3,10 @@ import { BedDouble, Bus, Car, Home, LandPlot, Truck, Bike } from 'lucide-react';
 import type { ListingKind, PropertyListing } from '../types';
 import { LISTING_KIND_LABELS } from '../data/propertyListings';
 import { getListingImages, resolveListingImageUrl } from '../data/listingImages';
+import { easedFade } from '../lib/easedGradient';
+
+/** Darkens the top of a photo so the white badge reads, with no edge where it ends. */
+const TOP_SCRIM = easedFade('to bottom', '0 0 0', 0.55);
 
 interface ListingArtworkProps {
   kind: ListingKind;
@@ -15,8 +19,8 @@ interface ListingArtworkProps {
 
 const THEMES: Record<ListingKind, { from: string; via: string; to: string; Icon: typeof Home }> = {
   airbnb: { from: '#0B3B60', via: '#0F6B63', to: '#00875A', Icon: BedDouble },
-  estate: { from: '#002541', via: '#0B3B60', to: '#155B88', Icon: Home },
-  land: { from: '#3E3520', via: '#6B5A1E', to: '#00875A', Icon: LandPlot },
+  estate: { from: '#002541', via: '#0B3B60', to: '#1E5A89', Icon: Home },
+  land: { from: '#413321', via: '#765421', to: '#00875A', Icon: LandPlot },
   vehicle: { from: '#1A242D', via: '#2C3E4F', to: '#0B3B60', Icon: Car },
 };
 
@@ -47,13 +51,6 @@ export const ListingArtwork: React.FC<ListingArtworkProps> = ({
         backgroundImage: `linear-gradient(135deg, ${theme.from} 0%, ${theme.via} 55%, ${theme.to} 100%)`,
       }}
     >
-      <div
-        className="absolute inset-0"
-        style={{
-          backgroundImage:
-            'repeating-linear-gradient(135deg, rgba(255,255,255,0.07) 0 1px, transparent 1px 13px)',
-        }}
-      />
       <Icon
         className="absolute -right-8 -bottom-10 w-44 h-44 text-white opacity-20"
         strokeWidth={1.1}
@@ -120,7 +117,7 @@ export const ListingMedia: React.FC<ListingMediaProps> = ({
             onError={() => setFailedKey(key)}
             className="absolute inset-0 w-full h-full object-cover"
           />
-          <div className="absolute inset-x-0 top-0 h-16 bg-gradient-to-b from-black/55 to-transparent" />
+          <div className="absolute inset-x-0 top-0 h-16" style={{ backgroundImage: TOP_SCRIM }} />
           {showBadge && (
             <span className="absolute top-3 left-3 bg-black/55 text-white text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded">
               {artworkBadgeFor(listing)}

@@ -5,6 +5,10 @@ import { useListingPrice, useMarket } from '../lib/market';
 import { CURRENCIES, countryInfo, formatAmount, formatMoney } from '../lib/westAfrica';
 import { countryLabel, t } from '../lib/i18n';
 import { imageSrcSet, sizedImage } from '../lib/imageUrl';
+import { easedFade } from '../lib/easedGradient';
+
+/** Navy rising from the bottom of the photo to half its height, on eased stops so it shows no edge. */
+const HOVER_VIGNETTE = easedFade('to top', '0 37 65', 0.2, 0, 0, 50);
 
 interface ProductCardProps {
   product: Product;
@@ -64,7 +68,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
       case 'Appliances & Utensils':
         return <UtensilsCrossed className="w-8 h-8 text-[#0B3B60]/40 dark:text-orange-400/40" />;
       default:
-        return <ShoppingBag className="w-8 h-8 text-[#5A6872]/40 dark:text-slate-400/40" />;
+        return <ShoppingBag className="w-8 h-8 text-[#5B6874]/40 dark:text-slate-400/40" />;
     }
   };
 
@@ -102,7 +106,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8FAFC] to-[#EDF2F7] dark:from-[#091118] dark:to-[#15222E] p-3 text-center select-none">
             {renderCategoryFallbackIcon()}
-            <span className="text-[10px] font-bold text-[#5A6872] dark:text-slate-400 mt-1 line-clamp-1">
+            <span className="text-[10px] font-bold text-[#5B6874] dark:text-slate-400 mt-1 line-clamp-1">
               {t(product.category)}
             </span>
             <span className="text-[9px] text-[#8A99A8] dark:text-slate-500 line-clamp-1 max-w-[120px]">
@@ -114,7 +118,8 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
         {/* A quiet vignette on hover makes the photograph feel lit rather than flat. */}
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 bg-gradient-to-t from-[#002541]/20 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+          className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
+          style={{ backgroundImage: HOVER_VIGNETTE }}
         />
 
         {/* Discount Badge if available */}
@@ -143,14 +148,14 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
       <div className="p-2 sm:p-2.5 flex flex-col justify-between flex-1">
         <div>
           {/* Subtle seller line */}
-          <div className="text-[10px] text-[#5A6872] dark:text-slate-400 truncate mb-0.5 flex items-center gap-1">
+          <div className="text-[10px] text-[#5B6874] dark:text-slate-400 truncate mb-0.5 flex items-center gap-1">
             <span className="truncate">{product.sellerName}</span>
             {product.isVerifiedSeller && (
               <CheckCircle2 className="w-3 h-3 text-[#00875A] shrink-0" />
             )}
           </div>
           {elsewhere && (
-            <div className="text-[10px] text-[#5A6872] dark:text-slate-400 truncate mb-0.5">
+            <div className="text-[10px] text-[#5B6874] dark:text-slate-400 truncate mb-0.5">
               {countryInfo(price.country).flag}{' '}{t('Delivered in {country}', { country: countryLabel(price.country) })}
             </div>
           )}
@@ -166,11 +171,11 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-1 min-w-0">
             <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs sm:text-sm tabular-nums whitespace-nowrap">
               {!mark.markAfter && (
-                <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400 mr-0.5">{mark.mark}</span>
+                <span className="text-[10px] font-semibold text-[#5B6874] dark:text-slate-400 mr-0.5">{mark.mark}</span>
               )}
               {formatAmount(product.priceSLE, market.language)}
               {mark.markAfter && (
-                <span className="text-[10px] font-semibold text-[#5A6872] dark:text-slate-400 ml-0.5">{mark.mark}</span>
+                <span className="text-[10px] font-semibold text-[#5B6874] dark:text-slate-400 ml-0.5">{mark.mark}</span>
               )}
             </span>
             {product.originalPriceSLE > product.priceSLE && (
@@ -179,7 +184,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
               </span>
             )}
             {price.estimate && (
-              <span className="text-[10px] text-[#5A6872] dark:text-slate-400 tabular-nums whitespace-nowrap" title={t('Estimate in your currency at today\'s rate')}>
+              <span className="text-[10px] text-[#5B6874] dark:text-slate-400 tabular-nums whitespace-nowrap" title={t('Estimate in your currency at today\'s rate')}>
                 {price.estimate}
               </span>
             )}

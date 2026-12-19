@@ -172,13 +172,13 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="font-mono text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
+              <span className="font-mono slashed-zero text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
                 {run.trackingNumber || run.id}
               </span>
               <span
                 className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
                   run.orderStatus === 'delivered'
-                    ? 'bg-[#F0FBF6] text-[#00704A]'
+                    ? 'bg-[#F1FBF5] text-[#00704A]'
                     : run.orderStatus === 'cancelled'
                       ? 'bg-[#ffdad6] text-[#ba1a1a]'
                       : run.orderStatus === 'in_transit'
@@ -203,7 +203,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
                 </a>
               )}
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#5A6872] dark:text-slate-400">
+            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#5B6773] dark:text-slate-400">
               <span className="flex items-center gap-1">
                 <MapPin className="w-3 h-3" aria-hidden="true" />
                 {run.streetAddress || run.destinationId}
@@ -214,7 +214,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
                 {when(run.dispatchedAt || run.createdAt)}
               </span>
             </div>
-            <p className="mt-1 text-[11px] text-[#42474e] dark:text-slate-300">
+            <p className="mt-1 text-[11px] text-[#41474d] dark:text-slate-300">
               {run.quantity} item{run.quantity === 1 ? '' : 's'}
               {run.itemsSummary ? ` · ${run.itemsSummary}` : ''}
             </p>
@@ -266,7 +266,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
                         maxLength={5}
                         aria-label={`Delivery key for ${run.trackingNumber}`}
                         placeholder="5-char key"
-                        className="h-8 w-24 rounded border border-[#DCE1E5] bg-white px-2 font-mono text-[11px] font-bold tracking-widest text-[#1A242D] focus:border-[#0B3B60] focus:outline-none dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
+                        className="h-8 w-24 rounded border border-[#DCE1E5] bg-white px-2 font-mono slashed-zero text-[11px] font-bold tracking-widest text-[#1A242D] focus:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
                       />
                       <button
                         type="submit"
@@ -282,7 +282,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
                           setDeliveryKey('');
                         }}
                         aria-label="Cancel delivery key entry"
-                        className="grid h-8 w-8 place-items-center rounded text-[#5A6872] hover:bg-black/5 dark:text-slate-400 dark:hover:bg-white/10"
+                        className="grid h-8 w-8 place-items-center rounded text-[#5B6773] hover:bg-black/5 dark:text-slate-400 dark:hover:bg-white/10"
                       >
                         <X className="h-3.5 w-3.5" aria-hidden="true" />
                       </button>
@@ -318,7 +318,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
       <div
-        className="relative flex max-h-[92vh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#DCE1E5] bg-white text-[#1A242D] shadow-2xl dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-[#F1F5F9] sm:rounded-lg"
+        className="relative flex max-h-[92svh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#DCE1E5] bg-white text-[#1A242D] shadow-2xl dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-[#F1F5F9] sm:rounded-lg"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex shrink-0 items-center justify-between bg-[#0B3B60] px-4 py-3 text-white dark:bg-[#002541]">
@@ -326,7 +326,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
             <Truck className="h-5 w-5 text-[#8df7c1]" />
             <div>
               <h2 className="text-sm font-bold sm:text-base">Dispatch rider dashboard</h2>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 Your assigned parcels · pick up, deliver and keep status current
               </p>
             </div>
@@ -355,7 +355,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
               onChange={(event) => setPhone(event.target.value)}
               placeholder="Your dispatch phone (e.g. 076 123 456)"
               aria-label="Rider phone number"
-              className="h-10 flex-1 rounded border border-[#DCE1E5] bg-white px-3 text-xs font-medium text-[#1A242D] focus:border-[#0B3B60] focus:outline-none dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
+              className="h-10 flex-1 rounded border border-[#DCE1E5] bg-white px-3 text-xs font-medium text-[#1A242D] focus:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
             />
             <button
               type="submit"
@@ -366,7 +366,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
               {isLoading ? 'Loading…' : 'Find my runs'}
             </button>
           </form>
-          <p className="mt-2 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
+          <p className="mt-2 text-[11px] leading-relaxed text-[#5B6773] dark:text-slate-400">
             A run appears here once a merchant or an admin assigns this phone number to the
             delivery. The number is your key to the dashboard, so keep it private.
           </p>
@@ -378,15 +378,15 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
           {hasSearched && runs.length > 0 && (
             <div className="mt-3 grid grid-cols-3 gap-2">
               <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
-                <p className="text-[10px] uppercase tracking-wide text-[#5A6872] dark:text-slate-400">Active</p>
+                <p className="text-[10px] uppercase tracking-wide text-[#5B6773] dark:text-slate-400">Active</p>
                 <p className="text-sm font-extrabold text-[#0B3B60] dark:text-white">{activeRuns.length}</p>
               </div>
               <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
-                <p className="text-[10px] uppercase tracking-wide text-[#5A6872] dark:text-slate-400">Out for delivery</p>
+                <p className="text-[10px] uppercase tracking-wide text-[#5B6773] dark:text-slate-400">Out for delivery</p>
                 <p className="text-sm font-extrabold text-[#0B3B60] dark:text-white">{outForDelivery}</p>
               </div>
               <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
-                <p className="text-[10px] uppercase tracking-wide text-[#5A6872] dark:text-slate-400">Cash to collect</p>
+                <p className="text-[10px] uppercase tracking-wide text-[#5B6773] dark:text-slate-400">Cash to collect</p>
                 <p className="text-sm font-extrabold text-[#D84315]">{money(cashToCollect)}</p>
               </div>
             </div>
@@ -395,7 +395,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
             <button
               type="button"
               onClick={() => setIsLiveLocationOpen(true)}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded border border-[#00875A]/40 bg-[#F0FBF6] px-3 py-2 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#e2f7ee] dark:border-[#8df7c1]/30 dark:bg-[#06301f] dark:text-[#8df7c1] dark:hover:bg-[#083a26]"
+              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded border border-[#00875A]/40 bg-[#F1FBF5] px-3 py-2 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#e3f7ec] dark:border-[#8df7c1]/30 dark:bg-[#06301f] dark:text-[#8df7c1] dark:hover:bg-[#083a26]"
             >
               <Radio className="h-3.5 w-3.5" aria-hidden="true" />
               Share live location for {outForDelivery} run{outForDelivery === 1 ? '' : 's'}
@@ -406,16 +406,16 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
         <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
           {!hasSearched && !isLoading ? (
             <div className="px-4 py-10 text-center">
-              <PackageCheck className="mx-auto mb-3 h-10 w-10 text-[#73777f] opacity-40" />
-              <p className="text-xs text-[#5A6872] dark:text-slate-400">
+              <PackageCheck className="mx-auto mb-3 h-10 w-10 text-[#71787e] opacity-40" />
+              <p className="text-xs text-[#5B6773] dark:text-slate-400">
                 Enter your dispatch phone number to open your delivery dashboard.
               </p>
             </div>
           ) : runs.length === 0 && !isLoading ? (
             <div className="px-4 py-10 text-center">
-              <Truck className="mx-auto mb-3 h-10 w-10 text-[#73777f] opacity-40" />
+              <Truck className="mx-auto mb-3 h-10 w-10 text-[#71787e] opacity-40" />
               <h3 className="text-sm font-bold">No runs on this number</h3>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-[#5A6872] dark:text-slate-400">
+              <p className="mx-auto mt-1 max-w-sm text-xs text-[#5B6773] dark:text-slate-400">
                 Nothing has been assigned to this phone yet. Ask the merchant or the ABU
                 dispatch desk to add your number to the delivery, then refresh.
               </p>
@@ -432,7 +432,7 @@ export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, o
               )}
               {closedRuns.length > 0 && (
                 <div className="space-y-2">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#5A6872] dark:text-slate-400">
+                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#5B6773] dark:text-slate-400">
                     Completed ({closedRuns.length})
                   </h3>
                   {closedRuns.map(renderRun)}

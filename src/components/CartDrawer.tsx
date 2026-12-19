@@ -67,11 +67,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {items.length === 0 ? (
             <div className="text-center py-16 px-4">
-              <ShoppingBag className="w-12 h-12 text-[#73777f] dark:text-slate-600 mx-auto mb-3 opacity-40" />
+              <ShoppingBag className="w-12 h-12 text-[#71787f] dark:text-slate-600 mx-auto mb-3 opacity-40" />
               <p className="font-bold text-[#1A242D] dark:text-[#F1F5F9] text-base mb-1">
                 {t('Your cart is empty')}
               </p>
-              <p className="text-xs text-[#5A6872] dark:text-slate-400 mb-6">
+              <p className="text-xs text-[#5B6874] dark:text-slate-400 mb-6">
                 {t('Explore solar power, tech flagships, home goods and verified deals in Sierra Leone.')}
               </p>
               <button
@@ -102,7 +102,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       className="w-full h-full object-cover"
                     />
                   ) : (
-                    <span className="text-[10px] font-bold text-[#5A6872]">{t('No photo')}</span>
+                    <span className="text-[10px] font-bold text-[#5B6874]">{t('No photo')}</span>
                   )}
                 </div>
 
@@ -111,7 +111,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <h4 className="text-xs font-semibold text-[#1A242D] dark:text-[#F1F5F9] line-clamp-1">
                     {product.title}
                   </h4>
-                  <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                  <div className="text-[11px] text-[#5B6874] dark:text-slate-400">
                     {variant ? t('Size: {variant} · ', { variant }) : ''}{product.sellerLocation}
                   </div>
                   <div className="text-xs font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums mt-0.5">
@@ -154,9 +154,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
         {/* Summary Footer */}
         {items.length > 0 && (
-          <div className="p-4 bg-[#F4F6F8] dark:bg-[#0B121A] border-t border-[#DCE1E5] dark:border-[#1E2E3D] space-y-3">
+          <div className="p-4 bg-[#F4F6F8] dark:bg-[#09121A] border-t border-[#DCE1E5] dark:border-[#1E2E3D] space-y-3">
             {/* Delivery destination note */}
-            <div className="flex items-center justify-between text-xs text-[#5A6872] dark:text-slate-400 bg-white dark:bg-[#0E1720] p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
+            <div className="flex items-center justify-between text-xs text-[#5B6874] dark:text-slate-400 bg-white dark:bg-[#0E1720] p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
               <div className="flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5 text-[#00875A] dark:text-[#8df7c1]" />
                 <span className="truncate max-w-[180px]">
@@ -173,13 +173,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
             {/* Calculations */}
             <div className="space-y-1 text-xs">
-              <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
+              <div className="flex justify-between text-[#5B6874] dark:text-slate-400">
                 <span>{t('Items Subtotal:')}</span>
                 <span className="font-semibold text-[#1A242D] dark:text-slate-200 tabular-nums">
                   {money(subtotal)}
                 </span>
               </div>
-              <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
+              <div className="flex justify-between text-[#5B6874] dark:text-slate-400">
                 <span>{t('Logistics & Handling:')}</span>
                 <span className="font-semibold text-[#1A242D] dark:text-slate-200 tabular-nums">
                   {sellerDelivers ? t('Agreed with seller') : money(destination.deliveryFeeSLE)}
@@ -205,7 +205,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <ArrowRight className="w-4 h-4" />
             </button>
 
-            <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#5A6872] dark:text-slate-400">
+            <div className="flex items-center justify-center gap-1.5 text-[11px] text-[#5B6874] dark:text-slate-400">
               <ShieldCheck className="w-3.5 h-3.5 text-[#00875A] dark:text-[#8df7c1]" />
               <span>{t('Cash on Delivery · Inspect before paying')}</span>
             </div>

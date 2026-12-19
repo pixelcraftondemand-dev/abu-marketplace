@@ -874,7 +874,7 @@ const ImageField: React.FC<{
 };
 
 const fieldClass =
-  'h-9 w-full rounded border border-[#DCE1E5] bg-white px-3 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100';
+  'h-9 w-full rounded border border-[#DCE1E5] bg-white px-3 text-xs focus:border-[#0B3B60] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100';
 
 /**
  * Turns a generated data-URL photo into a file the existing image upload route accepts,
@@ -1177,13 +1177,13 @@ const ProductsPanel: React.FC<{
                   onChange={(event) => setPayPhone(event.target.value)}
                   placeholder="076 123 456"
                   aria-label={t('Mobile money number')}
-                  className="h-9 w-40 rounded border border-amber-300 bg-white px-3 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
+                  className="h-9 w-40 rounded border border-amber-300 bg-white px-3 text-xs focus:border-[#0B3B60] dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
                 />
                 <select
                   value={payProvider}
                   onChange={(event) => setPayProvider(event.target.value === 'afrimoney' ? 'afrimoney' : 'orange')}
                   aria-label={t('Mobile money provider')}
-                  className="h-9 rounded border border-amber-300 bg-white px-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
+                  className="h-9 rounded border border-amber-300 bg-white px-2 text-xs focus:border-[#0B3B60] dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
                 >
                   <option value="orange">{t('Orange Money')}</option>
                   <option value="afrimoney">{t('Afrimoney')}</option>
@@ -1226,7 +1226,7 @@ const ProductsPanel: React.FC<{
               maxLength={2000}
               value={draft.description}
               onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-              className="w-full rounded border border-[#DCE1E5] bg-white p-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
+              className="w-full rounded border border-[#DCE1E5] bg-white p-2 text-xs focus:border-[#0B3B60] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
               placeholder={t('What the buyer should know: condition, warranty, delivery.')}
             />
             {aiError && <p className="mt-1 text-[10px] font-semibold text-rose-700 dark:text-rose-300">{aiError}</p>}
@@ -1503,7 +1503,7 @@ const StoreSettingsPanel: React.FC<{
           maxLength={2000}
           value={draft.description}
           onChange={(event) => setDraft({ ...draft, description: event.target.value })}
-          className="w-full rounded border border-[#DCE1E5] bg-white p-2 text-xs focus:border-[#0B3B60] focus:outline-none dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
+          className="w-full rounded border border-[#DCE1E5] bg-white p-2 text-xs focus:border-[#0B3B60] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
         />
       </div>
 

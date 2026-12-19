@@ -46,7 +46,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/70 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
       <div 
-        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[90vh] flex flex-col"
+        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[90svh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -57,7 +57,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
               <h2 className="font-bold text-sm sm:text-base">
                 {t('Where are you shopping?')}
               </h2>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 {t('Each country is its own market. More West African countries are coming soon.')}
               </p>
             </div>
@@ -74,14 +74,14 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         {/* Province Groupings */}
         <div className="p-3 sm:p-4 overflow-y-auto space-y-4 flex-1">
           <div className="space-y-1.5">
-            <label htmlFor="market-country" className="text-[11px] font-bold uppercase tracking-wider text-[#5A6872] dark:text-slate-400 px-1">
+            <label htmlFor="market-country" className="text-[11px] font-bold uppercase tracking-wider text-[#5B6874] dark:text-slate-400 px-1">
               {t('Country')}
             </label>
             <select
               id="market-country"
               value={country}
               onChange={(event) => setCountry(event.target.value as CountryCode)}
-              className="w-full h-11 rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-3 text-sm font-semibold text-[#1A242D] dark:text-slate-100 focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+              className="w-full h-11 rounded-lg border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-3 text-sm font-semibold text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             >
               {countries.map((option) =>
                 isLaunched(option.code, launched) ? (
@@ -114,7 +114,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                     <p>
                       {t('Prices are in {currency} ({mark}). You pay on delivery, and the seller arranges delivery and its cost with you.', { currency: currencyLabel(info.currency), mark: CURRENCIES[info.currency].mark })}
                     </p>
-                    <p className="text-[#5A6872] dark:text-slate-400">
+                    <p className="text-[#5B6874] dark:text-slate-400">
                       {t('ABU riders and mobile money are in Sierra Leone for now.')}
                     </p>
                   </div>
@@ -145,7 +145,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
 
             return (
               <div key={prov} className="space-y-1.5">
-                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#5A6872] dark:text-slate-400 px-1">
+                <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#5B6874] dark:text-slate-400 px-1">
                   {prov}
                 </h3>
                 <div className="space-y-1.5">
@@ -166,7 +166,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                       >
                         <div className="flex items-start gap-2.5">
                           <div className={`mt-0.5 rounded-full p-1 shrink-0 ${
-                            isSelected ? 'bg-[#0B3B60] dark:bg-[#00875A] text-white' : 'bg-[#F4F6F8] dark:bg-[#1A2530] text-[#5A6872] dark:text-slate-400'
+                            isSelected ? 'bg-[#0B3B60] dark:bg-[#00875A] text-white' : 'bg-[#F4F6F8] dark:bg-[#1A2530] text-[#5B6874] dark:text-slate-400'
                           }`}>
                             <MapPin className="w-3.5 h-3.5" />
                           </div>
@@ -174,7 +174,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
                             <div className="font-bold text-xs sm:text-sm">
                               {loc.name}
                             </div>
-                            <div className="text-[11px] text-[#5A6872] dark:text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
+                            <div className="text-[11px] text-[#5B6874] dark:text-slate-400 flex items-center gap-1.5 mt-0.5 flex-wrap">
                               <Clock className="w-3 h-3 text-[#4ab584] shrink-0" />
                               <span>{t(loc.transitTime)}</span>
                               <span>·</span>
@@ -200,7 +200,7 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         </div>
 
         {/* Footer info note */}
-        <div className="p-3 bg-[#F4F6F8] border-t border-[#DCE1E5] text-[11px] text-[#5A6872] flex items-center justify-between">
+        <div className="p-3 bg-[#F4F6F8] border-t border-[#DCE1E5] text-[11px] text-[#5B6874] flex items-center justify-between">
           <span>{country === 'SL' ? t('All packages insured during provincial transit') : t('Pay on delivery, after you have seen the item')}</span>
           <button
             onClick={onClose}

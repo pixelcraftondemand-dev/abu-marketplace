@@ -17,7 +17,7 @@ const FILTERS: Array<{ value: string; label: string }> = [
 const STATUS_STYLES: Record<string, { label: string; className: string }> = {
   placed: { label: 'Placed', className: 'bg-[#FFF4E5] text-[#8a4b00]' },
   in_transit: { label: 'In transit', className: 'bg-[#eaf5ff] text-[#0B3B60]' },
-  delivered: { label: 'Delivered', className: 'bg-[#F0FBF6] text-[#00704A]' },
+  delivered: { label: 'Delivered', className: 'bg-[#F1FBF5] text-[#00704A]' },
   cancelled: { label: 'Cancelled', className: 'bg-[#ffdad6] text-[#ba1a1a]' },
 };
 
@@ -96,7 +96,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-extrabold text-[#1A242D] dark:text-white">Dispatch & delivery</h3>
-          <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+          <p className="text-[11px] text-[#5B6773] dark:text-slate-400">
             Assign a rider to any order, and see who confirmed each delivery.
           </p>
         </div>
@@ -120,7 +120,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
             className={`rounded-full px-3 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
               filter === entry.value
                 ? 'bg-[#0B3B60] text-white'
-                : 'bg-[#F4F6F8] dark:bg-[#111D27] text-[#42474e] dark:text-slate-300 hover:bg-[#E3E9EF] dark:hover:bg-[#1E2E3D]'
+                : 'bg-[#F4F6F8] dark:bg-[#111D27] text-[#41474d] dark:text-slate-300 hover:bg-[#E3E9EF] dark:hover:bg-[#1E2E3D]'
             }`}
           >
             {entry.label}
@@ -135,11 +135,11 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
       )}
 
       {isLoading && rows.length === 0 ? (
-        <div className="rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-8 text-center text-xs text-[#5A6872] dark:text-slate-400">
+        <div className="rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-8 text-center text-xs text-[#5B6773] dark:text-slate-400">
           Loading the order board…
         </div>
       ) : rows.length === 0 ? (
-        <div className="rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-8 text-center text-xs text-[#5A6872] dark:text-slate-400">
+        <div className="rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-8 text-center text-xs text-[#5B6773] dark:text-slate-400">
           No orders in this view.
         </div>
       ) : (
@@ -147,7 +147,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
           {rows.map((row) => {
             const status = STATUS_STYLES[row.orderStatus] || {
               label: row.orderStatus,
-              className: 'bg-[#F4F6F8] text-[#42474e]',
+              className: 'bg-[#F4F6F8] text-[#41474d]',
             };
             return (
               <div
@@ -157,14 +157,14 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
+                      <span className="font-mono slashed-zero text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
                         {row.trackingNumber || row.id}
                       </span>
                       <span className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${status.className}`}>
                         {status.label}
                       </span>
                     </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#5B6773] dark:text-slate-400">
                       <span className="font-semibold text-[#1A242D] dark:text-slate-200">
                         {row.recipientName || 'Recipient not recorded'}
                       </span>
@@ -177,7 +177,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
                         {when(row.createdAt)}
                       </span>
                     </div>
-                    <div className="mt-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+                    <div className="mt-1 text-[11px] text-[#5B6773] dark:text-slate-400">
                       {row.riderName ? (
                         <span className="flex items-center gap-1">
                           <Truck className="w-3 h-3 text-[#00875A]" aria-hidden="true" />
@@ -226,7 +226,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
                       maxLength={120}
                       placeholder="Rider name"
                       aria-label="Rider name"
-                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs text-[#1A242D] dark:text-slate-100 focus:outline-none focus:border-[#0B3B60]"
+                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60]"
                     />
                     <input
                       type="tel"
@@ -236,7 +236,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
                       maxLength={40}
                       placeholder="Rider phone (e.g. 076 123 456)"
                       aria-label="Rider phone number"
-                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs text-[#1A242D] dark:text-slate-100 focus:outline-none focus:border-[#0B3B60]"
+                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60]"
                     />
                     <button
                       type="submit"
@@ -248,7 +248,7 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
                     <button
                       type="button"
                       onClick={() => setEditingId(null)}
-                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] px-3 text-[11px] font-bold text-[#42474e] dark:text-slate-300 hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] cursor-pointer"
+                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] px-3 text-[11px] font-bold text-[#41474d] dark:text-slate-300 hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] cursor-pointer"
                     >
                       Cancel
                     </button>

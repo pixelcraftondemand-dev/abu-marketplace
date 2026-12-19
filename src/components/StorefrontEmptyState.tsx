@@ -93,13 +93,13 @@ export const StorefrontEmptyState: React.FC<StorefrontEmptyStateProps> = ({
           >
             {filtered ? t('No items match these filters') : t('{name} is getting its shelves ready', { name: store.name })}
           </h3>
-          <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-[#5B6B78] dark:text-slate-300 sm:text-sm">
+          <p className="mt-1.5 max-w-2xl text-xs leading-relaxed text-[#5C6B79] dark:text-slate-300 sm:text-sm">
             {filtered
               ? t('This store has items listed, but none match your current search or filters. Clear them to see everything {name} offers.', { name: store.name })
               : t('{name} is verified and approved, but has not published a product catalog yet. Check back soon, contact the merchant, or explore other verified stores on ABU.', { name: store.name })}
           </p>
 
-          <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-[#5B6B78] dark:text-slate-300">
+          <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold text-[#5C6B79] dark:text-slate-300">
             <span className="inline-flex items-center gap-1 rounded-full border border-[#E3E9EF] bg-[#F7FAFC] px-2.5 py-1 dark:border-[#1C2C3A] dark:bg-[#0A141D]">
               <MapPin className="h-3 w-3 text-[#0B3B60] dark:text-[#38BDF8]" aria-hidden="true" />
               {store.locationHub}
@@ -150,7 +150,7 @@ export const StorefrontEmptyState: React.FC<StorefrontEmptyStateProps> = ({
             <button
               type="button"
               onClick={onContinueShopping}
-              className="inline-flex h-9 items-center justify-center rounded-full px-3 text-xs font-bold text-[#5B6B78] transition-colors hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-300 dark:hover:bg-[#13222F] dark:hover:text-white"
+              className="inline-flex h-9 items-center justify-center rounded-full px-3 text-xs font-bold text-[#5C6B79] transition-colors hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-300 dark:hover:bg-[#13222F] dark:hover:text-white"
             >
               {filtered ? t('Keep shopping') : t('Continue shopping')}
             </button>
@@ -159,10 +159,10 @@ export const StorefrontEmptyState: React.FC<StorefrontEmptyStateProps> = ({
 
         <div className="hidden w-40 shrink-0 rounded-xl border border-[#E3E9EF] bg-[#F7FAFC] p-4 text-center dark:border-[#1C2C3A] dark:bg-[#0A141D] lg:block">
           <Icon className="mx-auto h-6 w-6 text-[#0B3B60] dark:text-[#38BDF8]" aria-hidden="true" />
-          <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wider text-[#5B6B78] dark:text-slate-400">
+          <p className="mt-2 text-[11px] font-extrabold uppercase tracking-wider text-[#5C6B79] dark:text-slate-400">
             {filtered ? t('Try again') : t('Meanwhile')}
           </p>
-          <p className="mt-1 text-[11px] leading-relaxed text-[#5B6B78] dark:text-slate-300">
+          <p className="mt-1 text-[11px] leading-relaxed text-[#5C6B79] dark:text-slate-300">
             {filtered
               ? t('Clear the filters or search for something else.')
               : t('Explore the full catalog or visit another verified merchant.')}

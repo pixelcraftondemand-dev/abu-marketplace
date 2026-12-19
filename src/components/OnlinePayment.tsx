@@ -144,7 +144,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPho
                   : t('Approve SLE {amount} on your phone', { amount })
                 : t('Payment not completed')}
           </h3>
-          <p className="text-xs text-[#5A6872] dark:text-slate-400">
+          <p className="text-xs text-[#5B6874] dark:text-slate-400">
             {t('Order')}{' '}{order.trackingNumber} · {brand.name}
           </p>
         </div>
@@ -165,7 +165,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPho
               {t('Open Anbarr Pay')}
             </a>
           )}
-          <div className="flex items-center gap-2 text-xs text-[#5A6872] dark:text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-[#5B6874] dark:text-slate-400">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
             <span>{t('Waiting for the payment…')}</span>
           </div>
@@ -177,12 +177,12 @@ export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPho
           <p className="text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8]">
             {payment?.instruction || t('Check your phone for the {name} prompt and enter your PIN to approve.', { name: brand.name })}
           </p>
-          <ol className="text-xs text-[#5A6872] dark:text-slate-400 list-decimal pl-4 space-y-0.5">
+          <ol className="text-xs text-[#5B6874] dark:text-slate-400 list-decimal pl-4 space-y-0.5">
             <li>{t('Use the phone with the number ending {digits}.', { digits: payerPhone.replace(/\D/g, '').slice(-3) })}</li>
             <li>{t('Approve SLE {amount} for ABU Marketplace with your {provider} PIN.', { amount, provider: brand.name })}</li>
             <li>{t('Keep this screen open. It updates by itself when the money arrives.')}</li>
           </ol>
-          <div className="flex items-center gap-2 text-xs text-[#5A6872] dark:text-slate-400">
+          <div className="flex items-center gap-2 text-xs text-[#5B6874] dark:text-slate-400">
             <Loader2 className="w-3.5 h-3.5 animate-spin" />
             <span>{timedOut ? t('Still waiting. If you approved it, check again in a moment.') : t('Waiting for approval…')}</span>
           </div>
@@ -190,7 +190,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPho
       )}
 
       {!waiting && payment?.status !== 'paid' && (
-        <div className="rounded border border-[#FECDCA] bg-[#FEF3F2] dark:bg-red-950/30 dark:border-red-900/50 p-3 text-xs text-[#B42318] dark:text-red-300">
+        <div className="rounded border border-[#FECDC6] bg-[#FFF2F0] dark:bg-red-950/30 dark:border-red-900/50 p-3 text-xs text-[#B42318] dark:text-red-300">
           {payment?.message || t('The payment did not go through.')}{' '}{t('Your order is saved; nothing was charged.')}
         </div>
       )}

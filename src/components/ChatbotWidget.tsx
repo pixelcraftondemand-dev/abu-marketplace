@@ -168,7 +168,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
           {/* Main Floating Circle Button */}
           <button
             onClick={() => setIsOpen(true)}
-            className="w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2"
+            className="w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2"
             title={t('Open Quick Q&A Chatbot')}
             aria-label={t('Open Chatbot')}
           >
@@ -180,7 +180,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
 
       {/* Responsive Chat Window */}
       {isOpen && (
-        <div className="fixed bottom-4 right-3 sm:right-6 z-50 w-[calc(100vw-24px)] sm:w-[390px] h-[540px] max-h-[85vh] bg-white rounded-2xl shadow-2xl border border-[#E7ECF0] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className="fixed bottom-4 right-3 sm:right-6 z-50 w-[calc(100vw-24px)] sm:w-[390px] h-[540px] max-h-[85svh] bg-white rounded-2xl shadow-2xl border border-[#E7ECF0] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
           {/* Header */}
           <div className="bg-[#002541] text-white px-4 py-3 flex items-center justify-between shrink-0 shadow-xs">
             <div className="flex items-center gap-2.5">
@@ -195,7 +195,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                     {t('AI Support')}
                   </span>
                 </div>
-                <p className="text-[10px] text-[#d0e4ff] leading-none mt-0.5">
+                <p className="text-[10px] text-[#cce6fe] leading-none mt-0.5">
                   {t('Instant Q&A · Sierra Leone Commerce')}
                 </p>
               </div>
@@ -204,21 +204,21 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             <div className="flex items-center gap-1">
               <button
                 onClick={handleResetChat}
-                className="p-1.5 text-[#d0e4ff] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
+                className="p-1.5 text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
                 title={t('Restart conversation')}
               >
                 <RotateCcw className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 text-[#d0e4ff] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
+                className="p-1.5 text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
                 title={t('Minimize chat')}
               >
                 <Minimize2 className="w-3.5 h-3.5" />
               </button>
               <button
                 onClick={() => setIsOpen(false)}
-                className="p-1.5 text-[#d0e4ff] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
+                className="p-1.5 text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
                 title={t('Close chat')}
               >
                 <X className="w-4 h-4" />
@@ -228,7 +228,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
 
           {/* Quick FAQ Pills Tray */}
           <div className="bg-[#F8FAFC] border-b border-[#E7ECF0] px-3 py-2 shrink-0">
-            <div className="text-[10px] uppercase font-bold text-[#5A6872] tracking-wider mb-1.5">
+            <div className="text-[10px] uppercase font-bold text-[#5B6773] tracking-wider mb-1.5">
               {t('Quick Questions:')}
             </div>
             <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
@@ -263,7 +263,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                     className={`px-3.5 py-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed ${
                       msg.sender === 'user'
                         ? 'bg-[#002541] text-white rounded-br-xs font-normal'
-                        : 'bg-[#F1F4F8] text-[#1A242D] rounded-bl-xs border border-[#E2E8F0]'
+                        : 'bg-[#F1F4F8] text-[#1A242D] rounded-bl-xs border border-[#E1E8EF]'
                     }`}
                   >
                     <p className="whitespace-pre-line">{msg.sender === 'assistant' ? t(msg.text) : msg.text}</p>
@@ -280,14 +280,14 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                     </button>
                   )}
 
-                  <span className="text-[9px] text-[#8C9BA5] mt-1 px-1">
+                  <span className="text-[9px] text-[#8E9AA6] mt-1 px-1">
                     {t(msg.timestamp)}
                   </span>
                 </div>
 
                 {msg.sender === 'user' && (
                   <div className="w-7 h-7 rounded-full bg-[#0B3B60] text-white flex items-center justify-center shrink-0 mt-0.5">
-                    <User className="w-3.5 h-3.5 text-[#d0e4ff]" />
+                    <User className="w-3.5 h-3.5 text-[#cce6fe]" />
                   </div>
                 )}
               </div>
@@ -299,7 +299,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
                 <div className="w-7 h-7 rounded-full bg-[#002541] text-[#8df7c1] flex items-center justify-center shrink-0 mt-0.5">
                   <Bot className="w-3.5 h-3.5" />
                 </div>
-                <div className="bg-[#F1F4F8] border border-[#E2E8F0] px-4 py-2.5 rounded-2xl rounded-bl-xs flex items-center gap-1.5">
+                <div className="bg-[#F1F4F8] border border-[#E1E8EF] px-4 py-2.5 rounded-2xl rounded-bl-xs flex items-center gap-1.5">
                   <span className="w-2 h-2 rounded-full bg-[#002541] animate-bounce"></span>
                   <span className="w-2 h-2 rounded-full bg-[#002541] animate-bounce [animation-delay:0.2s]"></span>
                   <span className="w-2 h-2 rounded-full bg-[#002541] animate-bounce [animation-delay:0.4s]"></span>
@@ -324,7 +324,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
               value={inputMessage}
               onChange={(e) => setInputMessage(e.target.value)}
               placeholder={t('Type your question...')}
-              className="flex-1 h-9.5 px-3.5 bg-[#F4F6F8] text-[#1A242D] placeholder-[#73777f] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#0B3B60] focus:bg-white focus:outline-none transition-all"
+              className="flex-1 h-9.5 px-3.5 bg-[#F4F6F8] text-[#1A242D] placeholder-[#71787e] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#0B3B60] focus:bg-white transition-all"
             />
             <button
               type="submit"

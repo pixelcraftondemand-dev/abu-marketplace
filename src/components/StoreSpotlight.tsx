@@ -40,7 +40,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
               {title}
             </h2>
             {subtitle && (
-              <p className="text-[11px] text-[#5A6872] dark:text-slate-400 truncate">{subtitle}</p>
+              <p className="text-[11px] text-[#5B6874] dark:text-slate-400 truncate">{subtitle}</p>
             )}
           </div>
         </div>
@@ -93,7 +93,7 @@ export const StoreSpotlight: React.FC<StoreSpotlightProps> = ({
               <p className="text-[11px] text-[#0B3B60] dark:text-[#38BDF8] font-semibold truncate">
                 {store.tagline}
               </p>
-              <div className="flex items-center gap-1 text-[10px] text-[#5A6872] dark:text-slate-400 mt-0.5">
+              <div className="flex items-center gap-1 text-[10px] text-[#5B6874] dark:text-slate-400 mt-0.5">
                 <MapPin className="w-3 h-3 shrink-0" aria-hidden="true" />
                 <span className="truncate">
                   {store.locationHub} · {store.productCount === 0

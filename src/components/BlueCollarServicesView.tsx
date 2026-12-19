@@ -75,7 +75,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
           <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">
             {t('Hire Certified Blue-Collar Technicians & Artisans')}
           </h2>
-          <p className="text-xs sm:text-sm text-[#d0e4ff] mt-1 max-w-2xl leading-relaxed">
+          <p className="text-xs sm:text-sm text-[#cce6fe] mt-1 max-w-2xl leading-relaxed">
             {t('Connect directly with tested solar installers, residential electricians, AC mechanics, master plumbers, and auto diagnostic technicians on ABU Marketplace. Transparent consultation rates in local currency.')}
           </p>
         </div>
@@ -94,7 +94,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
       {/* Trade Category Filter Strip */}
       <div className="bg-white dark:bg-[#111D27] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] p-3 mb-5 shadow-2xs w-full overflow-hidden">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-1 w-full">
-          <span className="text-[11px] font-bold text-[#5A6872] dark:text-slate-400 uppercase tracking-wider mr-1 shrink-0">
+          <span className="text-[11px] font-bold text-[#5B6773] dark:text-slate-400 uppercase tracking-wider mr-1 shrink-0">
             {t('Trades:')}
           </span>
           {trades.map((trade) => {
@@ -123,7 +123,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder={t('Search technician, skill (e.g., inverter, AC gas, plumbing)...')}
-              className="w-full h-8.5 pl-8.5 pr-3 bg-[#F4F6F8] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-xs text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] dark:placeholder-slate-500 focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+              className="w-full h-8.5 pl-8.5 pr-3 bg-[#F4F6F8] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-xs text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] dark:placeholder-slate-500 focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
             <Search className="w-3.5 h-3.5 text-gray-400 dark:text-slate-500 absolute left-2.5 top-1/2 -translate-y-1/2" />
           </div>
@@ -134,14 +134,14 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
               className={`px-3 py-1 rounded text-xs font-semibold flex items-center gap-1.5 border transition-colors cursor-pointer ${
                 availableOnly
                   ? 'bg-[#eaf5ff] dark:bg-emerald-950/40 text-[#00875A] dark:text-[#8df7c1] border-[#00875A]'
-                  : 'bg-white dark:bg-[#0E1720] text-[#5A6872] dark:text-slate-300 border-[#DCE1E5] dark:border-[#1E2E3D]'
+                  : 'bg-white dark:bg-[#0E1720] text-[#5B6773] dark:text-slate-300 border-[#DCE1E5] dark:border-[#1E2E3D]'
               }`}
             >
               <span className="w-2 h-2 rounded-full bg-[#00875A] animate-pulse" />
               <span>{t('Available Now Only')}</span>
             </button>
 
-            <span className="text-[#5A6872] dark:text-slate-400 font-semibold">
+            <span className="text-[#5B6773] dark:text-slate-400 font-semibold">
               <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{filtered.length}</strong>{' '}{t('artisans available')}
             </span>
           </div>
@@ -163,12 +163,12 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                 </span>
 
                 {service.isAvailableNow ? (
-                  <span className="flex items-center gap-1 text-[11px] font-bold text-[#00875A] dark:text-[#8df7c1] bg-[#f0fdf4] dark:bg-emerald-950/40 px-1.5 py-0.5 rounded">
+                  <span className="flex items-center gap-1 text-[11px] font-bold text-[#00875A] dark:text-[#8df7c1] bg-[#effdf5] dark:bg-emerald-950/40 px-1.5 py-0.5 rounded">
                     <span className="w-1.5 h-1.5 rounded-full bg-[#00875A] animate-ping" />
                     <span>{t('On Call Now')}</span>
                   </span>
                 ) : (
-                  <span className="text-[11px] text-[#73777f] dark:text-slate-400">
+                  <span className="text-[11px] text-[#71787e] dark:text-slate-400">
                     {t('By Appointment')}
                   </span>
                 )}
@@ -184,8 +184,8 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                 <span className="font-semibold text-[#0B3B60] dark:text-[#38BDF8]">
                   {service.providerName}
                 </span>
-                <span className="text-[#c2c7cf] dark:text-slate-600">·</span>
-                <span className="text-[#5A6872] dark:text-slate-400">
+                <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
+                <span className="text-[#5B6773] dark:text-slate-400">
                   {service.experienceYears}{' '}{t('yrs experience')}
                 </span>
               </div>
@@ -196,26 +196,26 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                   <Star className="w-3.5 h-3.5 fill-[#d97706] mr-1" />
                   <span>{service.rating.toFixed(2)}</span>
                 </div>
-                <span className="text-[#c2c7cf] dark:text-slate-600">·</span>
+                <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
                 <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">
                   {service.completedJobs}{' '}{t('verified jobs')}
                 </span>
-                <span className="text-[#c2c7cf] dark:text-slate-600">·</span>
-                <span className="text-[11px] text-[#5A6872] dark:text-slate-400 flex items-center gap-0.5">
-                  <MapPin className="w-3 h-3 text-[#5A6872] dark:text-slate-400" />
+                <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
+                <span className="text-[11px] text-[#5B6773] dark:text-slate-400 flex items-center gap-0.5">
+                  <MapPin className="w-3 h-3 text-[#5B6773] dark:text-slate-400" />
                   <span>{service.locationHub}</span>
                 </span>
               </div>
 
               {/* Description */}
-              <p className="text-xs text-[#42474e] dark:text-slate-300 leading-relaxed mb-3 line-clamp-2">
+              <p className="text-xs text-[#41474d] dark:text-slate-300 leading-relaxed mb-3 line-clamp-2">
                 {service.description}
               </p>
 
               {/* Skills Tags */}
               <div className="space-y-1 mb-3">
                 {service.skills.slice(0, 3).map((skill, i) => (
-                  <div key={i} className="flex items-center gap-1.5 text-[11px] text-[#5A6872] dark:text-slate-300">
+                  <div key={i} className="flex items-center gap-1.5 text-[11px] text-[#5B6773] dark:text-slate-300">
                     <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] dark:text-emerald-400 shrink-0" />
                     <span className="truncate">{skill}</span>
                   </div>
@@ -226,7 +226,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
             {/* Bottom Row: Callout Fee & Action Triggers */}
             <div className="pt-3 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
               <div className="flex items-baseline justify-between mb-3">
-                <span className="text-xs text-[#5A6872] dark:text-slate-400">{t('Consultation / Inspection:')}</span>
+                <span className="text-xs text-[#5B6773] dark:text-slate-400">{t('Consultation / Inspection:')}</span>
                 <div className="font-extrabold text-[#1A242D] dark:text-[#F1F5F9] text-base tabular-nums flex items-baseline">
                   <span>{formatMoney(service.calloutFeeSLE, listingCurrency(service))}</span>
                 </div>

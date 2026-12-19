@@ -232,7 +232,7 @@ export const UploadDiagnosticsPanel: React.FC = () => {
               {lastOutcome.authCode && (
                 <div>
                   <dt className="font-bold text-slate-500 dark:text-slate-400">Session reason</dt>
-                  <dd className="font-mono text-[#1A242D] dark:text-white">{lastOutcome.authCode}</dd>
+                  <dd className="font-mono slashed-zero text-[#1A242D] dark:text-white">{lastOutcome.authCode}</dd>
                 </div>
               )}
             </dl>

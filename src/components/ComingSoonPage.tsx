@@ -44,24 +44,24 @@ export const ComingSoonPage: React.FC<{
         </div>
 
         <div className="flex flex-1 flex-col items-center justify-center py-10 text-center">
-          <span className="inline-flex items-center gap-2 rounded-full border border-[#7fa6d0]/30 bg-white/10 px-3 py-1 text-xs font-bold text-[#8df7c1]">
+          <span className="inline-flex items-center gap-2 rounded-full border border-[#7ba7cf]/30 bg-white/10 px-3 py-1 text-xs font-bold text-[#8df7c1]">
             <span aria-hidden="true">{countryInfo(country).flag}</span>
             {countryLabel(country)}
           </span>
           <h1 id="coming-soon-title" className="mt-4 text-2xl font-extrabold leading-tight sm:text-3xl">
             {t('ABU is coming to your country soon')}
           </h1>
-          <p className="mt-3 max-w-md text-sm leading-relaxed text-[#d0e4ff]">
+          <p className="mt-3 max-w-md text-sm leading-relaxed text-[#cce6fe]">
             {t('We are starting in Sierra Leone, then the rest of West Africa.')}
           </p>
-          <p className="mt-2 max-w-md text-xs leading-relaxed text-[#d0e4ff]/80">
+          <p className="mt-2 max-w-md text-xs leading-relaxed text-[#cce6fe]/80">
             {t('Until then, you can browse the Sierra Leone shop. Its prices are in leones and its orders are delivered in Sierra Leone.')}
           </p>
           <button
             type="button"
             autoFocus
             onClick={onBrowse}
-            className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#00875A] px-5 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#00704A] focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8df7c1] cursor-pointer sm:w-auto"
+            className="mt-6 inline-flex min-h-[48px] w-full items-center justify-center gap-2 rounded-lg bg-[#00875A] px-5 text-sm font-bold text-white shadow-md transition-colors hover:bg-[#00704A] focus-visible:ring-2 focus-visible:ring-[#8df7c1] cursor-pointer sm:w-auto"
           >
             {t('Browse the Sierra Leone shop')}
             <ArrowRight className="h-4 w-4" aria-hidden="true" />

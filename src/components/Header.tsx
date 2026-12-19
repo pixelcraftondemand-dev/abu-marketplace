@@ -97,13 +97,9 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-gradient-to-r from-[#002541] via-[#032C4A] to-[#002541] text-white shadow-[0_8px_24px_-12px_rgba(0,21,38,0.8)] border-b border-[#144b77]/70 w-full max-w-full overflow-x-clip">
-      {/* A thin aurora ribbon and a whisper of light behind the logo give the bar
-          depth without adding a second competing brand colour. */}
-      <div
-        aria-hidden="true"
-        className="h-[2px] w-full bg-gradient-to-r from-[#8df7c1] via-[#FFC978] to-[#38BDF8] opacity-80"
-      />
+    <header className="abu-surface-navy sticky top-0 z-40 bg-gradient-to-r from-[#002541] via-[#032C4A] to-[#002541] text-white shadow-[0_8px_24px_-12px_rgba(0,21,38,0.8)] border-b border-[#144b77]/70 w-full max-w-full overflow-x-clip">
+      {/* A whisper of light behind the logo gives the bar depth without adding a
+          second competing brand colour. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute -top-16 left-6 h-32 w-64 rounded-full bg-[#8df7c1]/10 blur-3xl"
@@ -119,13 +115,13 @@ export const Header: React.FC<HeaderProps> = ({
                 onSelectView('marketplace');
                 onSelectCategory('All');
               }} 
-              className="flex items-center gap-1.5 sm:gap-2 text-left focus:outline-none shrink-0 group cursor-pointer"
+              className="flex items-center gap-1.5 sm:gap-2 text-left shrink-0 group cursor-pointer"
               aria-label={t('ABU Marketplace Home')}
             >
               {/* Single official brand logo to prevent circle duplication on mobile */}
               <AbuLogo size={32} className="shrink-0" />
               <div className="flex flex-col leading-none">
-                <span className="font-black tracking-tight text-base sm:text-lg text-white group-hover:text-[#d0e4ff] transition-colors leading-none">
+                <span className="font-black tracking-tight text-base sm:text-lg text-white group-hover:text-[#cce6fe] transition-colors leading-none">
                   ABU
                 </span>
                 <span className="text-[9px] sm:text-[10px] uppercase font-bold text-[#8df7c1] tracking-wider mt-0.5 leading-none">
@@ -142,7 +138,7 @@ export const Header: React.FC<HeaderProps> = ({
               className={`ml-0.5 hidden md:flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer shrink-0 ${
                 activeView === 'stores'
                   ? 'border-[#8df7c1]/60 bg-[#8df7c1]/15 text-white shadow-inner'
-                  : 'border-white/10 text-[#d0e4ff] hover:border-white/25 hover:bg-white/10 hover:text-white'
+                  : 'border-white/10 text-[#cce6fe] hover:border-white/25 hover:bg-white/10 hover:text-white'
               }`}
               title={t('Browse verified merchant storefronts')}
             >
@@ -155,14 +151,14 @@ export const Header: React.FC<HeaderProps> = ({
           {/* Desktop Center Search Bar (Hidden on mobile, placed below for true mobile layout) */}
           <div className="hidden md:block flex-1 max-w-xl mx-auto min-w-[200px]">
             <div className="relative w-full flex items-center">
-              <Search className="w-4 h-4 text-[#6B7B88] dark:text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-[#6C7B89] dark:text-slate-400 absolute left-4 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => onSearchChange(e.target.value)}
                 placeholder={t('Search products, stores and services…')}
                 aria-label={t('Search products, stores and services')}
-                className="w-full h-10 pl-10 pr-24 bg-white/95 text-[#12202C] placeholder-[#6B7B88] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white focus:outline-none transition-all shadow-[0_2px_10px_-4px_rgba(0,0,0,0.35)] dark:bg-[#0B2134] dark:text-[#F1F5F9] dark:placeholder-[#94A3B8] dark:focus:border-[#8df7c1]/70 dark:focus:bg-[#0E2A42]"
+                className="w-full h-10 pl-10 pr-24 bg-white/95 text-[#12202C] placeholder-[#6C7B89] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white transition-all shadow-[0_2px_10px_-4px_rgb(var(--shadow-tint)/0.35)] dark:bg-[#0B2134] dark:text-[#F1F5F9] dark:placeholder-[#91A4B6] dark:focus:border-[#8df7c1]/70 dark:focus:bg-[#0E2A42]"
               />
               {searchQuery && (
                 <button
@@ -189,21 +185,21 @@ export const Header: React.FC<HeaderProps> = ({
             {/* 1. Contextual Delivery Location Selector (Desktop/Tablet) */}
             <button
               onClick={onOpenLocationPicker}
-              className="hidden lg:flex items-center gap-1.5 text-xs text-[#d0e4ff] hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
+              className="hidden lg:flex items-center gap-1.5 text-xs text-[#cce6fe] hover:text-white px-2.5 sm:px-3 py-1.5 rounded-full hover:bg-white/10 transition-colors cursor-pointer"
               title={t('Change Delivery Destination')}
             >
               <MapPin className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
               <div className="flex flex-col text-left leading-tight">
-                <span className="text-[10px] text-[#7fa6d0]">{t('Deliver to')}</span>
+                <span className="text-[10px] text-[#7ba7cf]">{t('Deliver to')}</span>
                 <span className="truncate max-w-[85px] sm:max-w-[100px] font-semibold">{deliveryLabel(currentLocation)}</span>
               </div>
-              <ChevronDown className="w-3 h-3 text-[#7fa6d0] shrink-0" />
+              <ChevronDown className="w-3 h-3 text-[#7ba7cf] shrink-0" />
             </button>
 
             {/* 2. Wishlist (Saved Items) */}
             <button
               onClick={onOpenWishlist}
-              className="relative p-2 text-[#d0e4ff] hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center shrink-0 min-w-[36px] min-h-[36px]"
+              className="relative p-2 text-[#cce6fe] hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center shrink-0 min-w-[36px] min-h-[36px]"
               title={t('Saved Items / Wishlist')}
               aria-label={t('Wishlist')}
             >
@@ -218,7 +214,7 @@ export const Header: React.FC<HeaderProps> = ({
             {/* 3. Shopping Cart */}
             <button
               onClick={onOpenCart}
-              className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-md cursor-pointer shrink-0 border border-[#7fa6d0]/30 min-h-[36px]"
+              className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-md cursor-pointer shrink-0 border border-[#7ba7cf]/30 min-h-[36px]"
               title={t('View Shopping Cart')}
               aria-label={t('Cart')}
             >
@@ -263,7 +259,7 @@ export const Header: React.FC<HeaderProps> = ({
               <button
                 type="button"
                 onClick={onOpenInbox}
-                className="relative flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-full p-2 text-[#d0e4ff] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+                className="relative flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-full p-2 text-[#cce6fe] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
                 title={t('Inbox')}
                 aria-label={
                   inboxUnreadCount > 0
@@ -334,14 +330,14 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Mobile Search Row & Delivery Location Strip */}
         <div className="block md:hidden mt-2 pt-1 border-t border-white/10 w-full space-y-1.5">
           <div className="relative w-full flex items-center">
-            <Search className="w-4 h-4 text-[#73777f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Search className="w-4 h-4 text-[#71787f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder={t('What are you looking for on ABU?')}
               aria-label={t('Search products, stores and services')}
-              className="w-full h-9 pl-9 pr-18 bg-[#F4F6F8] text-[#1A242D] placeholder-[#73777f] text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white focus:outline-none transition-all shadow-2xs"
+              className="w-full h-9 pl-9 pr-18 bg-[#F4F6F8] text-[#1A242D] placeholder-[#71787f] text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white transition-all shadow-2xs"
             />
             {searchQuery && (
               <button
@@ -363,7 +359,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* Mobile Delivery Location Banner */}
-          <div className="flex items-center justify-between text-[11px] text-[#d0e4ff] px-1 pt-0.5">
+          <div className="flex items-center justify-between text-[11px] text-[#cce6fe] px-1 pt-0.5">
             <button
               type="button"
               onClick={onOpenLocationPicker}

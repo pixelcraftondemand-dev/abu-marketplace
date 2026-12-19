@@ -53,7 +53,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
       onClick={onClose}
     >
       <div
-        className="flex max-h-[88dvh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-2xl dark:border-[#16436E] dark:bg-[#00223D]"
+        className="flex max-h-[88svh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border-2 border-slate-200 bg-white shadow-2xl dark:border-[#0E446D] dark:bg-[#00223D]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 bg-[#002541] px-4 py-3 text-white dark:border-[#144b77]">
@@ -63,7 +63,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
               <h2 id="application-inbox-title" className="text-sm font-black">
                 {t('Inbox')}
               </h2>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 {unreadCount > 0 ? (unreadCount === 1 ? t('1 unread message') : t('{count} unread messages', { count: unreadCount })) : t('You are all caught up')}
               </p>
             </div>
@@ -110,7 +110,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                     key={message.id}
                     className={`rounded-xl border p-3 ${
                       message.unread
-                        ? 'border-[#00875A]/45 bg-[#f1fbf7] dark:border-[#8df7c1]/40 dark:bg-[#06301f]'
+                        ? 'border-[#00875A]/45 bg-[#f2fbf6] dark:border-[#8df7c1]/40 dark:bg-[#06301f]'
                         : 'border-slate-200 bg-white dark:border-[#1E2E3D] dark:bg-[#0E1720]'
                     }`}
                   >

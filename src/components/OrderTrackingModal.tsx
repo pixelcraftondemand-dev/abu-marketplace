@@ -351,7 +351,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
       <div 
-        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-2xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92vh] flex flex-col"
+        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-2xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92svh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -362,7 +362,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               <h2 className="font-bold text-sm sm:text-base">
                 {t('Fulfillment & Package Tracker')}
               </h2>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 {t('Live logistics tracking across Sierra Leone nodes')}
               </p>
             </div>
@@ -385,7 +385,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 value={searchCode}
                 onChange={(e) => setSearchCode(e.target.value)}
                 placeholder={t('Enter tracking number (e.g. ABU-SL-7KQ4-M9TX)')}
-                className="w-full h-10 px-3 bg-white border border-[#DCE1E5] rounded text-xs font-mono font-medium focus:outline-none focus:border-[#0B3B60]"
+                className="w-full h-10 px-3 bg-white border border-[#DCE1E5] rounded text-xs font-mono slashed-zero font-medium focus:border-[#0B3B60]"
               />
             </div>
             <button
@@ -407,7 +407,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
           {/* Quick list of past orders */}
           {orders.length > 0 && (
             <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <span className="text-[#5A6872] shrink-0 font-semibold">{t('Your orders:')}</span>
+              <span className="text-[#5B6874] shrink-0 font-semibold">{t('Your orders:')}</span>
               {orders.map((o) => (
                 <button
                   key={o.id}
@@ -415,7 +415,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     setSelectedOrder(o);
                     setSearchCode(o.trackingNumber);
                   }}
-                  className={`px-2 py-0.5 rounded font-mono text-[11px] shrink-0 border transition-colors cursor-pointer ${
+                  className={`px-2 py-0.5 rounded font-mono slashed-zero text-[11px] shrink-0 border transition-colors cursor-pointer ${
                     displayOrder?.trackingNumber === o.trackingNumber
                       ? 'bg-[#0B3B60] text-white border-[#0B3B60]'
                       : 'bg-white text-[#0B3B60] border-[#DCE1E5] hover:border-[#0B3B60]'
@@ -429,27 +429,27 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
         </div>
 
         {/* Live Timeline Display */}
-        <div className="p-5 sm:p-6 max-h-[70vh] overflow-y-auto space-y-5">
+        <div className="p-5 sm:p-6 max-h-[70svh] overflow-y-auto space-y-5">
           {!displayOrder ? (
             <div className="text-center py-10 px-4">
-              <PackageCheck className="w-10 h-10 text-[#73777f] mx-auto mb-3 opacity-40" />
+              <PackageCheck className="w-10 h-10 text-[#71787f] mx-auto mb-3 opacity-40" />
               <h3 className="font-bold text-sm text-[#1A242D]">{t('Track a shipment')}</h3>
-              <p className="text-xs text-[#5A6872] mt-1 max-w-sm mx-auto">
+              <p className="text-xs text-[#5B6874] mt-1 max-w-sm mx-auto">
                 {t('Enter the tracking number from your order receipt to see where the parcel is. Your tracking number was shown on the confirmation screen and emailed to you if you gave an address.')}
               </p>
             </div>
           ) : (
             <>
               {/* Status summary banner */}
-              <div className="bg-[#eaf5ff] p-3.5 rounded border border-[#c2c7cf] flex flex-wrap items-center justify-between gap-3 text-xs">
+              <div className="bg-[#eaf5ff] p-3.5 rounded border border-[#c1c8cf] flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div>
-                  <div className="text-[10px] uppercase font-bold text-[#5A6872] tracking-wider">
+                  <div className="text-[10px] uppercase font-bold text-[#5B6874] tracking-wider">
                     {t('Tracking Number')}
                   </div>
-                  <div className="font-mono text-base font-extrabold text-[#002541]">
+                  <div className="font-mono slashed-zero text-base font-extrabold text-[#002541]">
                     {displayOrder.trackingNumber}
                   </div>
-                  <div className="text-[#42474e] mt-0.5">
+                  <div className="text-[#41474d] mt-0.5">
                     {t('Destination:')}{' '}<strong className="text-[#002541]">{displayOrder.destination.name}</strong>
                   </div>
                 </div>
@@ -471,7 +471,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         ? 'bg-amber-100 text-amber-800'
                         : state === 'due_soon'
                           ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-[#E8F0F6] text-[#0B3B60]';
+                          : 'bg-[#E9F0F7] text-[#0B3B60]';
                     const label =
                       state === 'late' ? t('Running late') : state === 'due_soon' ? t('Due now') : t('On schedule');
                     return (
@@ -480,7 +480,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       </span>
                     );
                   })()}
-                  <div className="text-[11px] text-[#5A6872] mt-1">
+                  <div className="text-[11px] text-[#5B6874] mt-1">
                     {displayOrder.orderStatus === 'delivered' ? t('Delivered on') : t('Estimated arrival:')}{' '}
                     <strong className="text-[#1A242D]">{displayOrder.estimatedDelivery}</strong>
                   </div>
@@ -519,7 +519,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
                     {/* Step Circle */}
                     <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 z-10 ${
-                      st.completed ? 'bg-[#00875A] text-white shadow-xs' : 'bg-slate-200 text-[#73777f]'
+                      st.completed ? 'bg-[#00875A] text-white shadow-xs' : 'bg-slate-200 text-[#71787f]'
                     }`}>
                       {st.completed ? (
                         <CheckCircle2 className="w-4 h-4" />
@@ -531,14 +531,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     {/* Step Details */}
                     <div className="flex-1 pb-3">
                       <div className="flex items-baseline justify-between">
-                        <h4 className={`text-xs font-bold ${st.completed ? 'text-[#1A242D]' : 'text-[#73777f]'}`}>
+                        <h4 className={`text-xs font-bold ${st.completed ? 'text-[#1A242D]' : 'text-[#71787f]'}`}>
                           {st.title}
                         </h4>
-                        <span className="text-[10px] font-mono text-[#5A6872]">
+                        <span className="text-[10px] font-mono slashed-zero text-[#5B6874]">
                           {st.time}
                         </span>
                       </div>
-                      <p className="text-[11px] text-[#5A6872] mt-0.5">
+                      <p className="text-[11px] text-[#5B6874] mt-0.5">
                         {st.desc}
                       </p>
                     </div>
@@ -551,7 +551,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   <Clock className="w-3.5 h-3.5" aria-hidden="true" />
                   {t('Expected')}{' '}{formatDeliveryWindow(displayOrder.eta, now)}
                   {scheduleState(displayOrder.eta, now) === 'late' && (
-                    <span className="font-normal text-[#5A6872]">
+                    <span className="font-normal text-[#5B6874]">
                       {' '}{t('· later than promised. Call the rider or support below if you need an update.')}
                     </span>
                   )}
@@ -563,25 +563,25 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 <h4 className="font-bold text-[#0B3B60] uppercase text-[11px] tracking-wider">
                   {t('Local Delivery Dispatch Details')}
                 </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#42474e]">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#41474d]">
                   <div>
-                    <span className="text-[#5A6872]">{t('Recipient:')}</span> {displayOrder.recipientName}
+                    <span className="text-[#5B6874]">{t('Recipient:')}</span> {displayOrder.recipientName}
                   </div>
                   <div>
-                    <span className="text-[#5A6872]">{t('Phone:')}</span> +232 {displayOrder.phone}
+                    <span className="text-[#5B6874]">{t('Phone:')}</span> +232 {displayOrder.phone}
                   </div>
                   <div className="sm:col-span-2">
-                    <span className="text-[#5A6872]">{t('Street Address:')}</span> {displayOrder.streetAddress} {displayOrder.landmark && `(${displayOrder.landmark})`}
+                    <span className="text-[#5B6874]">{t('Street Address:')}</span> {displayOrder.streetAddress} {displayOrder.landmark && `(${displayOrder.landmark})`}
                   </div>
                   {displayOrder.riderName && (
                     <div className="sm:col-span-2 flex items-center gap-1.5">
                       <Truck className="w-3.5 h-3.5 text-[#00875A]" aria-hidden="true" />
-                      <span className="text-[#5A6872]">{t('Rider:')}</span> {displayOrder.riderName}
+                      <span className="text-[#5B6874]">{t('Rider:')}</span> {displayOrder.riderName}
                       {displayOrder.riderPhone ? ` · +232 ${displayOrder.riderPhone}` : ''}
                     </div>
                   )}
                 </div>
-                <div className="pt-2 border-t border-[#DCE1E5] flex items-center justify-between text-[11px] text-[#5A6872]">
+                <div className="pt-2 border-t border-[#DCE1E5] flex items-center justify-between text-[11px] text-[#5B6874]">
                   <div className="flex items-center gap-1.5 text-[#00875A] font-semibold">
                     <ShieldCheck className="w-4 h-4" />
                     <span>{t('Verified Carrier Handover')}</span>
@@ -603,7 +603,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     {t('Live courier map ·')}{' '}{displayOrder.destination.name}
                   </span>
                   {displayOrder.riderName && (
-                    <span className="truncate text-[#5A6872]">{displayOrder.riderName}</span>
+                    <span className="truncate text-[#5B6874]">{displayOrder.riderName}</span>
                   )}
                 </div>
                 {currentUser ? (
@@ -636,7 +636,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                                 {t('The courier\'s phone has not reported for a while (weak signal or data is common on the road). The pin shows where they were last seen.')}
                               </p>
                             )}
-                            <p className="px-3 py-1.5 text-[10px] text-[#5A6872]">
+                            <p className="px-3 py-1.5 text-[10px] text-[#5B6874]">
                               {t('Last seen')}{' '}{formatAge(latest.timestamp, now)} ({formatFixTime(latest.timestamp)})
                               {latest.accuracy ? t(' · within about {0} m', { '0': Math.round(latest.accuracy) }) : ''}
                             </p>
@@ -645,7 +645,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       })()}
                     </div>
                   ) : (
-                    <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5A6872]">
+                    <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5B6874]">
                       {displayOrder.orderStatus === 'in_transit'
                         ? t('Waiting for the courier to share a location. The map appears as soon as their phone sends the first fix.')
                         : displayOrder.orderStatus === 'delivered'
@@ -654,7 +654,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                     </p>
                   )
                 ) : (
-                  <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5A6872]">
+                  <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5B6874]">
                     {displayOrder.orderStatus === 'in_transit'
                       ? t('Sign in with the account that placed this order to follow the courier live.')
                       : t('Sign in to follow the courier on the live map once the parcel is on the way.')}
@@ -676,14 +676,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
                       {t('Your delivery key')}
                     </h4>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
+                    <p className="mt-1 text-[11px] leading-relaxed text-[#5B6874] dark:text-slate-400">
                       {t('Give this 5-character key to the rider only when the parcel is in your hands. It confirms the handover and releases the vendor\'s payment.')}
                     </p>
                     {isKeyVisible && buyerKey ? (
                       <div className="mt-2 flex flex-wrap items-center gap-2">
                         <span
                           aria-label={t('Delivery key')}
-                          className="rounded bg-[#F4F6F8] px-3 py-1.5 font-mono text-xl font-black tracking-[0.35em] text-[#0B3B60] dark:bg-[#15222E] dark:text-[#8df7c1]"
+                          className="rounded bg-[#F4F6F8] px-3 py-1.5 font-mono slashed-zero text-xl font-black tracking-[0.35em] text-[#0B3B60] dark:bg-[#15222E] dark:text-[#8df7c1]"
                         >
                           {buyerKey}
                         </span>
@@ -719,7 +719,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   assigned rider closes it with the phone number on the run. */}
               {displayOrder.orderStatus === 'delivered' ? (
                 <>
-                  <div className="bg-[#F0FBF6] border border-[#00875A]/35 rounded p-3.5 text-xs text-[#00704A]">
+                  <div className="bg-[#EEFCF4] border border-[#00875A]/35 rounded p-3.5 text-xs text-[#00704A]">
                     <div className="flex items-center gap-1.5 font-bold">
                       <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
                       {t('Delivery confirmed')}
@@ -746,7 +746,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         </p>
                       ) : (
                         <>
-                          <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                          <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
                             {t('How was the item and the delivery? Your stars and comment show on each item in this order and on the store, without your name.')}
                           </p>
                           <div className="flex items-center gap-1" role="group" aria-label={t('Star rating')}>
@@ -763,12 +763,12 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                                   className={`w-6 h-6 ${
                                     star <= rating
                                       ? 'fill-[#d97706] text-[#d97706]'
-                                      : 'text-[#9aa5ad] dark:text-slate-500'
+                                      : 'text-[#9aa5af] dark:text-slate-500'
                                   }`}
                                 />
                               </button>
                             ))}
-                            <span className="ml-1 text-[11px] font-semibold text-[#42474e] dark:text-slate-300">
+                            <span className="ml-1 text-[11px] font-semibold text-[#41474d] dark:text-slate-300">
                               {rating > 0 ? `${rating}/5` : ''}
                             </span>
                           </div>
@@ -779,7 +779,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                             rows={2}
                             placeholder={t('Anything other buyers should know? (optional)')}
                             aria-label={t('Review comment')}
-                            className="w-full px-2 py-1.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-xs text-[#1A242D] dark:text-slate-100 focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                            className="w-full px-2 py-1.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-xs text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
                           />
                           <button
                             type="button"
@@ -814,7 +814,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       {isConfirming ? t('Confirming…') : t('I received this order')}
                     </button>
                   ) : (
-                    <p className="text-[11px] text-[#5A6872]">
+                    <p className="text-[11px] text-[#5B6874]">
                       {t('Sign in to the account that placed the order to confirm receipt.')}
                     </p>
                   )}
@@ -846,7 +846,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                         onChange={(event) => setRiderPhone(event.target.value)}
                         placeholder={t('Rider phone (e.g. 076 123 456)')}
                         aria-label={t('Rider phone number')}
-                        className="flex-1 h-9 px-2 rounded border border-[#DCE1E5] text-xs text-[#1A242D] bg-white focus:outline-none focus:border-[#0B3B60]"
+                        className="flex-1 h-9 px-2 rounded border border-[#DCE1E5] text-xs text-[#1A242D] bg-white focus:border-[#0B3B60]"
                       />
                       <button
                         type="submit"
@@ -883,7 +883,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                   <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
                     {t('Changed your mind?')}
                   </h4>
-                  <p className="text-[11px] text-[#42474e] dark:text-slate-300">
+                  <p className="text-[11px] text-[#41474d] dark:text-slate-300">
                     {t('You can cancel until the seller starts preparing your order. DealGuard refunds any payment it is holding. After that, report a problem instead.')}
                   </p>
                   {cancelError && (
@@ -912,7 +912,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       <form onSubmit={handleReportProblem} className="mt-2 space-y-2">
                         <label
                           htmlFor="order-problem-reason"
-                          className="block text-[11px] font-semibold text-[#42474e] dark:text-slate-300"
+                          className="block text-[11px] font-semibold text-[#41474d] dark:text-slate-300"
                         >
                           {t('What went wrong?')}
                         </label>
@@ -926,7 +926,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                           rows={3}
                           maxLength={500}
                           placeholder={t('e.g. The parcel arrived damaged and the rider had already left.')}
-                          className="w-full rounded border border-[#DCE1E5] bg-white px-2 py-1.5 text-xs text-[#1A242D] focus:border-[#0B3B60] focus:outline-none dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-slate-100"
+                          className="w-full rounded border border-[#DCE1E5] bg-white px-2 py-1.5 text-xs text-[#1A242D] focus:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-slate-100"
                         />
                         <div className="flex items-center gap-2">
                           <button
@@ -943,7 +943,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                               setReportError('');
                             }}
                             disabled={isReporting}
-                            className="h-8 rounded border border-[#DCE1E5] px-3 text-[11px] font-bold text-[#42474e] disabled:opacity-50 dark:border-[#1E2E3D] dark:text-slate-300"
+                            className="h-8 rounded border border-[#DCE1E5] px-3 text-[11px] font-bold text-[#41474d] disabled:opacity-50 dark:border-[#1E2E3D] dark:text-slate-300"
                           >
                             {t('Cancel')}
                           </button>
@@ -956,7 +956,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                       </form>
                     ) : (
                       <>
-                        <p className="mt-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+                        <p className="mt-1 text-[11px] text-[#5B6874] dark:text-slate-400">
                           {t('Missing parcel, wrong item or damage? Report it and ABU support will step in before the vendor is paid.')}
                         </p>
                         <button

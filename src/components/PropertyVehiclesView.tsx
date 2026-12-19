@@ -89,11 +89,11 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
           )}
         </div>
 
-        <p className="text-[11px] text-[#5A6872] dark:text-slate-400 leading-snug line-clamp-2">
+        <p className="text-[11px] text-[#5B6773] dark:text-slate-400 leading-snug line-clamp-2">
           {listing.subtitle}
         </p>
 
-        <div className="flex items-center gap-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+        <div className="flex items-center gap-1 text-[11px] text-[#5B6773] dark:text-slate-400">
           <MapPin className="w-3 h-3 shrink-0" />
           <span className="truncate">
             {listing.district}, {listing.province}
@@ -125,7 +125,7 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
             <div className="text-sm font-extrabold text-[#0B3B60] dark:text-[#8df7c1] leading-tight">
               {formatPrice(listing.priceSLE)}
             </div>
-            <div className="text-[10px] text-[#5A6872] dark:text-slate-400">
+            <div className="text-[10px] text-[#5B6773] dark:text-slate-400">
               {PRICE_UNIT_LABELS[listing.priceUnit]}
               {listing.negotiable ? t(' · negotiable') : ''}
             </div>
@@ -133,7 +133,7 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
           <div className="flex items-center gap-1 text-[11px] text-[#1A242D] dark:text-slate-200 font-semibold">
             <Star className="w-3 h-3 text-[#D84315] fill-[#D84315]" />
             {listing.rating.toFixed(1)}
-            <span className="text-[#5A6872] dark:text-slate-400 font-normal">({listing.reviews})</span>
+            <span className="text-[#5B6773] dark:text-slate-400 font-normal">({listing.reviews})</span>
           </div>
         </div>
       </div>
@@ -143,7 +143,7 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
 
 const DetailRow: React.FC<{ label: string; value: string }> = ({ label, value }) => (
   <div className="bg-[#F4F6F8] dark:bg-[#1E2E3D] rounded px-2.5 py-2">
-    <div className="text-[10px] uppercase tracking-wider font-bold text-[#5A6872] dark:text-slate-400">{label}</div>
+    <div className="text-[10px] uppercase tracking-wider font-bold text-[#5B6773] dark:text-slate-400">{label}</div>
     <div className="text-xs font-semibold text-[#1A242D] dark:text-white mt-0.5">{value}</div>
   </div>
 );
@@ -153,7 +153,7 @@ const ListingPhotoCredit: React.FC<{ image: ListingImage; onOpenCredits?: () => 
   const cover = image;
 
   return (
-    <div className="px-4 py-1.5 bg-[#F4F6F8] dark:bg-[#0E1821] border-b border-[#DCE1E5] dark:border-[#1E2E3D] flex flex-wrap items-center gap-1 text-[10px] text-[#5A6872] dark:text-slate-400">
+    <div className="px-4 py-1.5 bg-[#F4F6F8] dark:bg-[#0E1821] border-b border-[#DCE1E5] dark:border-[#1E2E3D] flex flex-wrap items-center gap-1 text-[10px] text-[#5B6773] dark:text-slate-400">
       <span>{t('Representative photo.')}</span>
       {cover.sourceUrl ? (
         <a
@@ -261,8 +261,8 @@ const ListingDetailModal: React.FC<{
           <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <h2 className="text-base sm:text-xl font-extrabold text-[#1A242D] dark:text-white leading-tight">{listing.title}</h2>
-              <p className="text-xs text-[#5A6872] dark:text-slate-400 mt-1">{listing.subtitle}</p>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-[#5A6872] dark:text-slate-400">
+              <p className="text-xs text-[#5B6773] dark:text-slate-400 mt-1">{listing.subtitle}</p>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-[11px] text-[#5B6773] dark:text-slate-400">
                 <span className="flex items-center gap-1">
                   <MapPin className="w-3.5 h-3.5" />
                   {listing.area}, {listing.district}, {listing.province}
@@ -282,15 +282,15 @@ const ListingDetailModal: React.FC<{
               <div className="text-lg sm:text-2xl font-extrabold text-[#0B3B60] dark:text-[#8df7c1] leading-none">
                 {formatPrice(listing.priceSLE)}
               </div>
-              <div className="text-[11px] text-[#5A6872] dark:text-slate-400 mt-1">
+              <div className="text-[11px] text-[#5B6773] dark:text-slate-400 mt-1">
                 {PRICE_UNIT_LABELS[listing.priceUnit]}
                 {listing.negotiable ? t(' · negotiable') : ''}
               </div>
               <span
                 className={`inline-flex items-center gap-1 mt-2 text-[10px] font-bold px-2 py-0.5 rounded ${
                   listing.availableNow
-                    ? 'bg-[#E6F5EE] text-[#00875A] dark:bg-[#0F3A2A] dark:text-[#8df7c1]'
-                    : 'bg-[#F4F6F8] text-[#5A6872] dark:bg-[#1E2E3D] dark:text-slate-300'
+                    ? 'bg-[#E7F5ED] text-[#00875A] dark:bg-[#123A28] dark:text-[#8df7c1]'
+                    : 'bg-[#F4F6F8] text-[#5B6773] dark:bg-[#1E2E3D] dark:text-slate-300'
                 }`}
               >
                 {listing.availableNow ? t('Available now') : t('Not available')}
@@ -312,7 +312,7 @@ const ListingDetailModal: React.FC<{
 
           {/* Supporting documents */}
           <div className="mt-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A6872] dark:text-slate-400 flex items-center gap-1.5">
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B6773] dark:text-slate-400 flex items-center gap-1.5">
               <FileCheck2 className="w-3.5 h-3.5" />
               {t('Supporting documents')}
             </h3>
@@ -321,15 +321,15 @@ const ListingDetailModal: React.FC<{
                 <li key={doc.name} className="flex items-center justify-between gap-3 px-3 py-2">
                   <div>
                     <div className="text-xs font-semibold text-[#1A242D] dark:text-white">{doc.name}</div>
-                    <div className="text-[10px] text-[#5A6872] dark:text-slate-400">{doc.issuer}</div>
+                    <div className="text-[10px] text-[#5B6773] dark:text-slate-400">{doc.issuer}</div>
                   </div>
                   <span
                     className={`text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0 ${
                       doc.status === 'verified'
-                        ? 'bg-[#E6F5EE] text-[#00875A] dark:bg-[#0F3A2A] dark:text-[#8df7c1]'
+                        ? 'bg-[#E7F5ED] text-[#00875A] dark:bg-[#123A28] dark:text-[#8df7c1]'
                         : doc.status === 'pending'
-                          ? 'bg-[#FFF4E0] text-[#8a5a00] dark:bg-[#3A2B0F] dark:text-[#ffd08a]'
-                          : 'bg-[#FDECEA] text-[#B71C1C] dark:bg-[#3A1414] dark:text-[#ff9c94]'
+                          ? 'bg-[#FFF2E1] text-[#8a5a00] dark:bg-[#3C2A10] dark:text-[#ffd08a]'
+                          : 'bg-[#FDECEA] text-[#B71C1C] dark:bg-[#3A1411] dark:text-[#ff9c94]'
                     }`}
                   >
                     {doc.status === 'verified' ? t('Verified') : doc.status === 'pending' ? t('Pending') : t('Missing')}
@@ -344,7 +344,7 @@ const ListingDetailModal: React.FC<{
 
           {/* Features */}
           <div className="mt-4">
-            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5A6872] dark:text-slate-400">{t('Features')}</h3>
+            <h3 className="text-xs font-extrabold uppercase tracking-wider text-[#5B6773] dark:text-slate-400">{t('Features')}</h3>
             <div className="flex flex-wrap gap-1.5 mt-2">
               {listing.features.map((feature) => (
                 <span
@@ -378,9 +378,9 @@ const ListingDetailModal: React.FC<{
               </a>
             </div>
 
-            <div className="flex items-start gap-2 mt-3 bg-[#FFF4E0] dark:bg-[#3A2B0F] border border-[#F0D9AE] dark:border-[#5A4520] rounded p-2.5">
+            <div className="flex items-start gap-2 mt-3 bg-[#FFF2E1] dark:bg-[#3C2A10] border border-[#F4D7AF] dark:border-[#5C4421] rounded p-2.5">
               <ShieldAlert className="w-4 h-4 text-[#8a5a00] dark:text-[#ffd08a] shrink-0 mt-0.5" />
-              <p className="text-[11px] leading-relaxed text-[#5A4520] dark:text-[#ffd08a]">
+              <p className="text-[11px] leading-relaxed text-[#5C4421] dark:text-[#ffd08a]">
                 {t('Inspect the site or vehicle in person and check every original document at the relevant office before paying any deposit. ABU Marketplace does not hold funds for property, land or vehicle sales.')}
               </p>
             </div>
@@ -453,7 +453,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
         <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">
           {t('Short stays, estates, titled land and vehicles across Sierra Leone')}
         </h2>
-        <p className="text-xs sm:text-sm text-[#d0e4ff] mt-1 max-w-3xl leading-relaxed">
+        <p className="text-xs sm:text-sm text-[#cce6fe] mt-1 max-w-3xl leading-relaxed">
           {t('Browse Airbnb-style short lets, family estates, surveyed land portions with their supporting documents, and vehicles from kekeh to 40ft trailer — each with the owner\'s papers listed and contact details verified.')}
         </p>
         <div className="flex flex-wrap gap-2 mt-3 text-[11px] font-semibold">
@@ -492,7 +492,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
               >
                 <Icon className="w-3.5 h-3.5" />
                 {t(label)}
-                <span className={isSelected ? 'text-[#8df7c1]' : 'text-[#5A6872] dark:text-slate-400'}>({countFor(id)})</span>
+                <span className={isSelected ? 'text-[#8df7c1]' : 'text-[#5B6773] dark:text-slate-400'}>({countFor(id)})</span>
               </button>
             );
           })}
@@ -505,7 +505,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder={t('Search area, district, features or capacity…')}
-              className="w-full h-9 pl-8 pr-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0B1620] text-[#1A242D] dark:text-white placeholder:text-[#8A98A5] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#8df7c1]"
+              className="w-full h-9 pl-8 pr-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0B1620] text-[#1A242D] dark:text-white placeholder:text-[#8A98A5] focus:border-[#0B3B60] dark:focus:border-[#8df7c1]"
             />
             <Search className="w-4 h-4 text-[#8A98A5] absolute left-2.5 top-2.5" />
             {searchQuery && (
@@ -563,7 +563,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
       </div>
 
       <div className="flex items-center justify-between mb-3">
-        <p className="text-xs text-[#5A6872] dark:text-slate-400 font-semibold">
+        <p className="text-xs text-[#5B6773] dark:text-slate-400 font-semibold">
           {filtered.length} {filtered.length === 1 ? 'listing' : 'listings'}
           {kind !== 'all' ? t(' in {0}', { '0': t(KIND_TABS.find((tab) => tab.id === kind)?.label ?? '') }) : ''}
         </p>
@@ -586,7 +586,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
         <div className="bg-white dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded p-8 text-center">
           <Search className="w-8 h-8 text-[#8A98A5] mx-auto mb-2" />
           <h3 className="text-sm font-bold text-[#1A242D] dark:text-white">{t('No listings match those filters')}</h3>
-          <p className="text-xs text-[#5A6872] dark:text-slate-400 mt-1">
+          <p className="text-xs text-[#5B6773] dark:text-slate-400 mt-1">
             {t('Try a different district, or turn off the documents filter to see listings with papers still being verified.')}
           </p>
         </div>

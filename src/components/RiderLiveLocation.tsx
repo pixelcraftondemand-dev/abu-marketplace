@@ -190,7 +190,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
               <h1 id="rider-live-title" className="truncate text-sm font-black">
                 Live location
               </h1>
-              <p className="text-[11px] text-[#d0e4ff]">Let the buyer follow the parcel on the map</p>
+              <p className="text-[11px] text-[#cce6fe]">Let the buyer follow the parcel on the map</p>
             </div>
           </div>
           <button
@@ -239,7 +239,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
                         {run.recipientName || 'Recipient'} · {run.streetAddress || run.destinationId}
                       </span>
                     </span>
-                    <span className="shrink-0 font-mono font-bold text-[#0B3B60] dark:text-[#38BDF8]">
+                    <span className="shrink-0 font-mono slashed-zero font-bold text-[#0B3B60] dark:text-[#38BDF8]">
                       {run.trackingNumber || run.id}
                     </span>
                   </li>
@@ -251,7 +251,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
           <section
             className={`rounded-2xl border p-4 ${
               status === 'live'
-                ? 'border-[#00875A]/40 bg-[#F0FBF6] dark:border-[#8df7c1]/30 dark:bg-[#06301f]'
+                ? 'border-[#00875A]/40 bg-[#F1FBF5] dark:border-[#8df7c1]/30 dark:bg-[#06301f]'
                 : 'border-slate-200 bg-white dark:border-[#1E2E3D] dark:bg-[#0E1720]'
             }`}
           >

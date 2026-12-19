@@ -22,10 +22,10 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
     <button
       type="button"
       onClick={onToggle}
-      className={`relative px-2.5 py-1.5 rounded-full transition-all duration-200 cursor-pointer focus:outline-none flex items-center gap-1.5 text-xs font-semibold ${
+      className={`relative px-2.5 py-1.5 rounded-full transition-all duration-200 cursor-pointer flex items-center gap-1.5 text-xs font-semibold ${
         isDark
           ? 'bg-[#15222E] text-amber-300 hover:bg-[#1E2E3D] hover:text-amber-200 border border-amber-400/30 shadow-xs'
-          : 'bg-[#0B3B60] text-[#d0e4ff] hover:bg-[#144B77] hover:text-white border border-[#7fa6d0]/30 shadow-2xs'
+          : 'bg-[#0B3B60] text-[#cce6fe] hover:bg-[#144B77] hover:text-white border border-[#7ba7cf]/30 shadow-2xs'
       } ${className}`}
       title={isDark ? t('Switch to Light Mode') : t('Switch to Dark Mode')}
       aria-label={isDark ? t('Switch to Light Mode') : t('Switch to Dark Mode')}
@@ -38,7 +38,7 @@ export const ThemeToggle: React.FC<ThemeToggleProps> = ({
       ) : (
         <>
           <Moon className="w-3.5 h-3.5 text-[#8df7c1] transition-transform duration-300 -rotate-12 hover:rotate-0" />
-          <span className="text-[11px] font-medium text-[#d0e4ff] hidden sm:inline">{t('Dark')}</span>
+          <span className="text-[11px] font-medium text-[#cce6fe] hidden sm:inline">{t('Dark')}</span>
         </>
       )}
     </button>

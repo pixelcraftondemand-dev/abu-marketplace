@@ -105,7 +105,7 @@ export function Money({
   amount,
   currency,
   className,
-  estimateClassName = 'block text-[10px] font-medium text-[#5A6872] dark:text-slate-400',
+  estimateClassName = 'block text-[10px] font-medium text-[#5B6874] dark:text-slate-400',
   withEstimate = true,
 }: {
   amount: number;

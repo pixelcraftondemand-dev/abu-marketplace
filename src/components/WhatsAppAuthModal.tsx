@@ -6,15 +6,19 @@ import { AbuLogo } from './AbuLogo';
 import { EcommerceDoodles } from './EcommerceDoodles';
 import { HappyShopperCart } from './HappyShopperCart';
 import { t } from '../lib/i18n';
+import { easedFade } from '../lib/easedGradient';
+
+/** Deepens the doodle band towards its foot in the band's own navy, easing in. */
+const BAND_SCRIM = easedFade('to bottom', '0 37 65', 0, 0.9);
 
 const clerkAppearance = {
   variables: {
     colorPrimary: '#00875A',
-    colorText: '#122033',
-    colorTextSecondary: '#526171',
+    colorText: '#0d2132',
+    colorTextSecondary: '#516171',
     colorBackground: '#ffffff',
     colorInputBackground: '#f8fafc',
-    colorInputText: '#122033',
+    colorInputText: '#0d2132',
     borderRadius: '0.75rem',
   },
   layout: {
@@ -102,12 +106,12 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
       onClick={onClose}
     >
       <div
-        className="relative max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-slate-200 bg-white shadow-2xl dark:border-[#16436E] dark:bg-[#00223D]"
+        className="relative max-h-[92svh] w-full max-w-md overflow-y-auto rounded-2xl border-2 border-slate-200 bg-white shadow-2xl dark:border-[#0E446D] dark:bg-[#00223D]"
         onClick={(event) => event.stopPropagation()}
       >
         <div className="relative flex h-24 items-center justify-center overflow-hidden border-b-2 border-slate-200 bg-[#002541] dark:border-[#144b77]">
           <EcommerceDoodles className="pointer-events-none absolute inset-0 opacity-40" weight="bold" mask={false} simplified />
-          <div className="absolute inset-0 bg-gradient-to-b from-transparent via-[#002541]/40 to-[#002541]/90" />
+          <div className="absolute inset-0" style={{ backgroundImage: BAND_SCRIM }} />
           <button
             type="button"
             onClick={onClose}
@@ -116,7 +120,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
           >
             <X className="h-4 w-4" />
           </button>
-          <div className="relative z-10 flex items-center gap-2 rounded-full border-2 border-[#00875A] bg-white px-3.5 py-1.5 shadow-lg dark:border-[#8df7c1] dark:bg-[#00172A]">
+          <div className="relative z-10 flex items-center gap-2 rounded-full border-2 border-[#00875A] bg-white px-3.5 py-1.5 shadow-lg shadow-[#00172A]/60 dark:border-[#8df7c1] dark:bg-[#00172A]">
             <AbuLogo size={26} className="shrink-0" />
             <div className="flex flex-col leading-none">
               <span className="text-[13px] font-black tracking-tight text-slate-900 dark:text-white">ABU</span>
@@ -159,7 +163,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                         onClose();
                         onOpenAdmin();
                       }}
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#00875A]/40 bg-[#00875A]/10 px-4 py-2.5 text-xs font-bold text-[#00684a] hover:bg-[#00875A]/20 dark:text-[#8df7c1]"
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border-2 border-[#00875A]/40 bg-[#00875A]/10 px-4 py-2.5 text-xs font-bold text-[#0f6846] hover:bg-[#00875A]/20 dark:text-[#8df7c1]"
                     >
                       <ShieldCheck className="h-4 w-4" />
                       <span>{t('Admin dashboard')}</span>

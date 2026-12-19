@@ -83,7 +83,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             </button>
           </div>
           <div className="p-5 sm:p-6 text-center space-y-3">
-            <p className="text-xs sm:text-sm text-[#5A6872] dark:text-slate-400 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#5B6773] dark:text-slate-400 leading-relaxed">
               {t('Bookings are tied to your account so you and the artisan can see the agreed callout, reschedule, and confirm the job was completed.')}
             </p>
             {onOpenAuth && (
@@ -140,7 +140,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
       <div 
-        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92vh] flex flex-col"
+        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92svh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -151,7 +151,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               <h2 className="font-bold text-sm sm:text-base">
                 {t('Book Trade Technician Consultation')}
               </h2>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 {service.tradeCategory}{' '}{t('· Sierra Leone')}
               </p>
             </div>
@@ -174,13 +174,13 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 {t('Verified Artisan')}
               </span>
             </div>
-            <div className="text-[11px] text-[#42474e]">
+            <div className="text-[11px] text-[#41474d]">
               {service.locationHub} · {service.rating} ★ ({service.completedJobs}{' '}{t('jobs)')}
             </div>
           </div>
 
           <div className="text-right">
-            <span className="text-[10px] text-[#5A6872] uppercase block">{t('Consultation Fee')}</span>
+            <span className="text-[10px] text-[#5B6773] uppercase block">{t('Consultation Fee')}</span>
             <span className="font-extrabold text-[#0B3B60] text-sm tabular-nums">
               {formatMoney(service.calloutFeeSLE, listingCurrency(service))}
             </span>
@@ -200,7 +200,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               onChange={(e) => setCustomerName(e.target.value)}
               placeholder={t('Enter your full name')}
               autoComplete="name"
-              className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+              className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
 
@@ -229,7 +229,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 onChange={(e) => setRawPhone(e.target.value)}
                 placeholder={t('076 123 456 or 088 123 456')}
                 autoComplete="tel"
-                className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-r text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-r text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               />
             </div>
           </div>
@@ -245,7 +245,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               onChange={(e) => setLocation(e.target.value)}
               placeholder={t('e.g. 15 Main Motor Road, Congo Cross near Shell')}
               autoComplete="street-address"
-              className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+              className="w-full h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
 
@@ -258,7 +258,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 value={preferredTime}
                 onChange={(e) => setPreferredTime(e.target.value)}
                 autoComplete="off"
-                className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               >
                 <option value="">{t('Select a time window')}</option>
                 <option value="Today (Within 2–3 hours)">{t('Immediate (2–3 hours)')}</option>
@@ -276,11 +276,11 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 value={paymentMethod}
                 onChange={(e) => setPaymentMethod(e.target.value as MobileMoneyProvider)}
                 autoComplete="off"
-                className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                className="w-full h-9 px-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
               >
                 <option value="cash">{t('Cash on Arrival (Inspect & Pay on site)')}</option>
               </select>
-              <p className="text-[10px] text-[#5A6872] mt-1">
+              <p className="text-[10px] text-[#5B6773] mt-1">
                 {t('Notice: No mobile money used initially. Pay consultation fee directly to technician in cash.')}
               </p>
             </div>
@@ -296,11 +296,11 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
               onChange={(e) => setIssueDescription(e.target.value)}
               placeholder={t('e.g. AC blowing warm air, need 5kVA inverter wiring, water pump leaking...')}
               autoComplete="off"
-              className="w-full p-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+              className="w-full p-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
             />
           </div>
 
-          <div className="p-2.5 bg-[#fafbfc] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[11px] text-[#5A6872] dark:text-slate-400 flex items-center justify-between">
+          <div className="p-2.5 bg-[#fafbfc] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[11px] text-[#5B6773] dark:text-slate-400 flex items-center justify-between">
             <span className="flex items-center gap-1">
               <ShieldCheck className="w-3.5 h-3.5 text-[#00875A]" />
               <span>{t('Diagnostic consultation fee:')}</span>

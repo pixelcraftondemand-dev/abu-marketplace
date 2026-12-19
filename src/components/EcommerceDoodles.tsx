@@ -1,4 +1,5 @@
 import React from 'react';
+import { easedStops } from '../lib/easedGradient';
 
 interface EcommerceDoodlesProps {
   className?: string;
@@ -14,6 +15,10 @@ interface EcommerceDoodlesProps {
    */
   simplified?: boolean;
 }
+
+// The vignette keeps the middle clear and eases out to the edges, with no ring where it changes.
+const LIGHT_MASK = `radial-gradient(ellipse at 50% 50%, ${easedStops('0 0 0', 0.12, 0.65)})`;
+const DARK_MASK = `radial-gradient(ellipse at 50% 50%, ${easedStops('0 0 0', 0.15, 0.8)})`;
 
 // Pre-tinted from whatsapp_doodle.jpg (same filter chains baked in), 320px wide.
 const TILES = {
@@ -51,10 +56,10 @@ export const EcommerceDoodles: React.FC<EcommerceDoodlesProps> = ({
           opacity: opacity ?? (weight === 'bold' ? 0.08 : 0.06),
           mixBlendMode: simplified ? undefined : 'multiply',
           maskImage: mask && !simplified
-            ? 'radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.65) 100%)' 
+            ? LIGHT_MASK 
             : undefined,
           WebkitMaskImage: mask && !simplified
-            ? 'radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.12) 0%, rgba(0,0,0,0.65) 100%)' 
+            ? LIGHT_MASK 
             : undefined,
         }}
       />
@@ -69,10 +74,10 @@ export const EcommerceDoodles: React.FC<EcommerceDoodlesProps> = ({
           opacity: opacity ?? (weight === 'bold' ? 0.20 : 0.15),
           mixBlendMode: simplified ? undefined : 'screen',
           maskImage: mask && !simplified
-            ? 'radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.8) 100%)' 
+            ? DARK_MASK 
             : undefined,
           WebkitMaskImage: mask && !simplified
-            ? 'radial-gradient(ellipse at 50% 50%, rgba(0,0,0,0.15) 0%, rgba(0,0,0,0.8) 100%)' 
+            ? DARK_MASK 
             : undefined,
         }}
       />

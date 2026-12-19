@@ -18,7 +18,7 @@ type Alert = OpsOverview['alerts'][number];
 const SEVERITY: Record<Alert['severity'], { label: string; icon: typeof Siren; className: string }> = {
   critical: { label: 'Urgent', icon: Siren, className: 'bg-[#ba1a1a] text-white' },
   high: { label: 'High', icon: AlertTriangle, className: 'bg-[#ffdad6] text-[#93000a] dark:bg-[#5c1a16] dark:text-[#ffdad6]' },
-  medium: { label: 'Medium', icon: CircleAlert, className: 'bg-[#FFF4E5] text-[#8a4b00] dark:bg-[#4a2c00] dark:text-[#ffd8a8]' },
+  medium: { label: 'Medium', icon: CircleAlert, className: 'bg-[#FFF4E5] text-[#8a4b00] dark:bg-[#482d00] dark:text-[#ffd8a8]' },
   low: { label: 'Low', icon: Info, className: 'bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200' },
 };
 
@@ -163,12 +163,12 @@ export const OperationsCenter: React.FC<{ onShowToast: (message: string) => void
             <div className="flex items-start justify-between gap-2">
               <p className="text-sm font-bold text-slate-900 dark:text-white">{unit.name}</p>
               {unit.openAlerts > 0 ? (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[10px] font-bold text-[#8a4b00] dark:bg-[#4a2c00] dark:text-[#ffd8a8]">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#FFF4E5] px-2 py-0.5 text-[10px] font-bold text-[#8a4b00] dark:bg-[#482d00] dark:text-[#ffd8a8]">
                   <CircleAlert className="h-3 w-3" aria-hidden="true" />
                   {unit.openAlerts} open
                 </span>
               ) : (
-                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F0FBF6] px-2 py-0.5 text-[10px] font-bold text-[#00704A] dark:bg-[#0E2A22] dark:text-[#8df7c1]">
+                <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[#F1FBF5] px-2 py-0.5 text-[10px] font-bold text-[#00704A] dark:bg-[#122A1E] dark:text-[#8df7c1]">
                   <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
                   All clear
                 </span>
@@ -303,7 +303,7 @@ export const OperationsCenter: React.FC<{ onShowToast: (message: string) => void
               {data.blocks.map((block) => (
                 <li key={block.ip} className="flex flex-wrap items-center gap-2 py-2 first:pt-0">
                   <div className="min-w-0 flex-1">
-                    <p className="font-mono text-xs font-bold text-slate-900 dark:text-white">{block.ip}</p>
+                    <p className="font-mono slashed-zero text-xs font-bold text-slate-900 dark:text-white">{block.ip}</p>
                     <p className="text-[11px] text-slate-600 dark:text-slate-400">
                       {block.reason} · until {when(block.until)} · by {block.created_by}
                     </p>
@@ -339,7 +339,7 @@ export const OperationsCenter: React.FC<{ onShowToast: (message: string) => void
               maxLength={45}
               aria-label="Address to shut out"
               placeholder="Address, e.g. 203.0.113.7"
-              className={`${input} font-mono`}
+              className={`${input} font-mono slashed-zero`}
             />
             <select
               value={blockForm.hours}
@@ -403,7 +403,7 @@ export const OperationsCenter: React.FC<{ onShowToast: (message: string) => void
               {data.actions.map((row, index) => (
                 <li key={`${row.created_at}-${index}`} className="text-[11px] leading-relaxed">
                   <span className="font-bold text-slate-900 dark:text-white">{row.action}</span>
-                  {row.target && <span className="font-mono text-slate-700 dark:text-slate-300"> {row.target}</span>}
+                  {row.target && <span className="font-mono slashed-zero text-slate-700 dark:text-slate-300"> {row.target}</span>}
                   {row.detail && <span className="text-slate-600 dark:text-slate-400"> · {row.detail}</span>}
                   <span className="block text-[10px] text-slate-500 dark:text-slate-400">
                     {row.admin} · {when(row.created_at)}

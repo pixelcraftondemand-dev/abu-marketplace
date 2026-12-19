@@ -209,7 +209,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
               <h1 id="notification-inbox-title" className="truncate text-sm font-black">
                 {t('Notifications')}
               </h1>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 {unreadCount > 0
                   ? (unreadCount === 1 ? t('1 unread notification') : t('{count} unread notifications', { count: unreadCount }))
                   : t('You are all caught up')}
@@ -257,7 +257,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                   className={`h-8 shrink-0 rounded-full px-3 text-[11px] font-bold transition-colors ${
                     active
                       ? 'bg-[#8df7c1] text-[#002541]'
-                      : 'text-[#d0e4ff] hover:bg-white/10 hover:text-white'
+                      : 'text-[#cce6fe] hover:bg-white/10 hover:text-white'
                   }`}
                 >
                   {t(option.label)}
@@ -299,7 +299,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                       <button
                         type="button"
                         onClick={() => onOpenOrder?.(order)}
-                        className="flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition-colors hover:bg-slate-50 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:hover:bg-[#122334]"
+                        className="flex w-full items-start gap-3 rounded-2xl border border-slate-200 bg-white p-3 text-left transition-colors hover:bg-slate-50 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:hover:bg-[#112334]"
                       >
                         <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#0B3B60]/10 text-[#0B3B60] dark:bg-[#8df7c1]/10 dark:text-[#8df7c1]">
                           <Package className="h-4 w-4" aria-hidden="true" />
@@ -366,8 +366,8 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                         onClick={() => handleRowClick(notification)}
                         className={`flex w-full items-start gap-3 rounded-2xl border p-3 text-left transition-colors ${
                           unread
-                            ? 'border-[#00875A]/45 bg-[#f1fbf7] hover:bg-[#e7f7ef] dark:border-[#8df7c1]/40 dark:bg-[#06301f] dark:hover:bg-[#083a26]'
-                            : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:hover:bg-[#122334]'
+                            ? 'border-[#00875A]/45 bg-[#f2fbf6] hover:bg-[#e8f7ee] dark:border-[#8df7c1]/40 dark:bg-[#06301f] dark:hover:bg-[#083a26]'
+                            : 'border-slate-200 bg-white hover:bg-slate-50 dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:hover:bg-[#112334]'
                         }`}
                       >
                         <NotificationIcon type={notification.type} size="md" />
@@ -408,7 +408,7 @@ export const NotificationInbox: React.FC<NotificationInboxProps> = ({
                     type="button"
                     onClick={() => void loadMore()}
                     disabled={isLoadingMore}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#0B3B60]/25 bg-white px-4 text-xs font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-60 dark:border-[#8df7c1]/30 dark:bg-[#0E1720] dark:text-[#8df7c1] dark:hover:bg-[#122334]"
+                    className="inline-flex h-9 items-center gap-1.5 rounded-full border border-[#0B3B60]/25 bg-white px-4 text-xs font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-60 dark:border-[#8df7c1]/30 dark:bg-[#0E1720] dark:text-[#8df7c1] dark:hover:bg-[#112334]"
                   >
                     {isLoadingMore && <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />}
                     {t('Load more')}

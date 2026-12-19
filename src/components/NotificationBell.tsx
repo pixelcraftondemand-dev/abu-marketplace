@@ -80,7 +80,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
       <button
         type="button"
         onClick={() => setIsOpen((open) => !open)}
-        className="relative flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full p-2 text-[#d0e4ff] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+        className="relative flex min-h-[36px] min-w-[36px] items-center justify-center rounded-full p-2 text-[#cce6fe] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
         title={t('Notifications')}
         aria-label={unreadCount > 0 ? t('Notifications, {unreadCount} unread', { unreadCount }) : t('Notifications')}
         aria-haspopup="true"
@@ -98,7 +98,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
         <div
           role="dialog"
           aria-label={t('Notifications')}
-          className="fixed inset-x-2 top-[118px] z-[70] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#16436E] dark:bg-[#00223D] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
+          className="fixed inset-x-2 top-[118px] z-[70] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl dark:border-[#0E446D] dark:bg-[#00223D] sm:absolute sm:inset-x-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96"
         >
           <div className="flex items-center justify-between gap-2 border-b border-slate-200 px-3 py-2.5 dark:border-[#144b77]">
             <div className="flex items-center gap-2">
@@ -127,7 +127,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
             )}
           </div>
 
-          <div className="max-h-[60dvh] overflow-y-auto sm:max-h-[22rem]">
+          <div className="max-h-[60svh] overflow-y-auto sm:max-h-[22rem]">
             {isLoading && items.length === 0 ? (
               <div className="flex items-center justify-center gap-2 px-3 py-8 text-xs text-slate-500 dark:text-slate-400">
                 <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />
@@ -161,7 +161,7 @@ export const NotificationBell: React.FC<NotificationBellProps> = ({
                           }
                         }}
                         className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left transition-colors hover:bg-slate-50 dark:hover:bg-white/5 ${
-                          unread ? 'bg-[#f1fbf7] dark:bg-[#06301f]' : ''
+                          unread ? 'bg-[#f2fbf6] dark:bg-[#06301f]' : ''
                         }`}
                       >
                         <NotificationIcon type={notification.type} />

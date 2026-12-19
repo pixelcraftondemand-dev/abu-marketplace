@@ -66,7 +66,7 @@ ${s.bullets ? s.bullets.map(b => `  • ${b}`).join('\n') : ''}
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/60 backdrop-blur-xs animate-in fade-in duration-200">
       <div 
-        className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90vh] flex flex-col border border-gray-200 overflow-hidden"
+        className="bg-white rounded-xl shadow-2xl w-full max-w-4xl max-h-[90svh] flex flex-col border border-gray-200 overflow-hidden"
         role="dialog"
         aria-modal="true"
       >
@@ -85,7 +85,7 @@ ${s.bullets ? s.bullets.map(b => `  • ${b}`).join('\n') : ''}
                   Sierra Leone Standard
                 </span>
               </div>
-              <p className="text-xs text-[#7fa6d0]">
+              <p className="text-xs text-[#7ba7cf]">
                 Governed under the laws of Sierra Leone · Buyer Inspection Guarantee
               </p>
             </div>

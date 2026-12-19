@@ -231,7 +231,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
         role="dialog"
         aria-modal="true"
         aria-label="Store application approvals"
-        className="w-full max-w-4xl max-h-[92vh] flex flex-col bg-white dark:bg-[#0E1720] rounded-2xl shadow-2xl border border-slate-200 dark:border-[#1E2E3D] overflow-hidden"
+        className="w-full max-w-4xl max-h-[92svh] flex flex-col bg-white dark:bg-[#0E1720] rounded-2xl shadow-2xl border border-slate-200 dark:border-[#1E2E3D] overflow-hidden"
       >
         {/* Header */}
         <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-[#1E2E3D] bg-[#002541] text-white">
@@ -430,7 +430,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                           rows={2}
                           maxLength={1000}
                           placeholder="Leave empty to remove the note."
-                          className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#00875A]"
+                          className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:border-[#00875A]"
                         />
                         <div className="flex items-center gap-2">
                           <button
@@ -502,7 +502,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                           rows={2}
                           maxLength={1000}
                           placeholder="e.g. Welcome aboard — your logo and payout number were verified."
-                          className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-[#00875A]"
+                          className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:border-[#00875A]"
                         />
 
                         <div className="overflow-hidden rounded-lg border border-slate-200 dark:border-[#1E2E3D]">
@@ -582,7 +582,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                           }}
                           rows={2}
                           placeholder="Reason sent to the merchant (what to fix before reapplying)"
-                          className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:outline-none focus:border-rose-500"
+                          className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:border-rose-500"
                         />
                         {rejectError && <p className="text-[11px] font-semibold text-rose-600">{rejectError}</p>}
                         <div className="flex items-center gap-2">

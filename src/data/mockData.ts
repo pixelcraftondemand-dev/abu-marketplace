@@ -116,7 +116,7 @@ export function detectCarrier(rawPhone: string): {
   return {
     carrier: null,
     name: 'Select Provider',
-    badgeColor: '#5A6872',
+    badgeColor: '#5B6773',
     ussdCode: '',
   };
 }

@@ -1510,7 +1510,7 @@ export default function App() {
 
   return (
     <MarketProvider value={market}>
-    <div className="min-h-screen bg-[#FAF9F6] dark:bg-[#091118] text-[#1A242D] dark:text-[#F1F5F9] flex flex-col font-sans antialiased relative transition-colors duration-200 w-full max-w-full overflow-x-hidden pb-16 md:pb-0">
+    <div className="min-h-svh bg-[#FAF9F6] dark:bg-[#091118] text-[#1A242D] dark:text-[#F1F5F9] flex flex-col font-sans antialiased relative transition-colors duration-200 w-full max-w-full overflow-x-hidden pb-16 md:pb-0">
       {/* First focusable element on the page: jumps keyboard visitors past the
           header and its controls and into the content. */}
       <a href="#main-content" className="skip-link">{t('Skip to main content')}</a>
@@ -1565,7 +1565,7 @@ export default function App() {
       <h1 className="sr-only">{t('ABU Marketplace: buy, sell and hire in Sierra Leone')}</h1>
 
       {/* Everything below the header is the page's main landmark. */}
-      <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20 focus:outline-none">
+      <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20">
       {/* Chosen experience bar: visible on every view so shoppers can switch easily. */}
       {intent && <IntentSwitcher intent={intent} onSelect={handleChooseIntent} />}
 
@@ -1655,7 +1655,7 @@ export default function App() {
               or hiring services never sees "Create Store" or listing tools. */}
           {intent === 'seller' && !activeUser && (
             <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
-              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#00875A]/35 bg-[#F0FBF6] px-3 py-2 shadow-2xs dark:border-[#00875A]/50 dark:bg-[#0E2A22]">
+              <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[#00875A]/35 bg-[#EEFCF4] px-3 py-2 shadow-2xs dark:border-[#00875A]/50 dark:bg-[#112A1E]">
                 <p className="mr-auto min-w-0 text-[11px] font-semibold text-[#00704A] dark:text-[#8df7c1]">
                   {t('Selling on ABU: open a verified store, list products or offer artisan services.')}
                 </p>
@@ -1748,10 +1748,10 @@ export default function App() {
                         <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] shrink-0" aria-label={t('Verified store')} />
                       )}
                     </div>
-                    <p className="text-[11px] text-[#5A6872] dark:text-slate-400 truncate">
+                    <p className="text-[11px] text-[#5B6874] dark:text-slate-400 truncate">
                       {selectedStoreFilter.tagline} · {selectedStoreFilter.locationHub}
                     </p>
-                    <p className="flex items-center gap-1 text-[10px] text-[#5A6872] dark:text-slate-400">
+                    <p className="flex items-center gap-1 text-[10px] text-[#5B6874] dark:text-slate-400">
                       {selectedStoreFilter.reviewsCount > 0 ? (
                         <>
                           <Star className="w-3 h-3 fill-[#d97706] text-[#d97706]" aria-hidden="true" />
@@ -1768,7 +1768,7 @@ export default function App() {
                         <span>{t('No buyer ratings yet')}</span>
                       )}
                     </p>
-                    <p className="text-[10px] text-[#5A6872] dark:text-slate-400">
+                    <p className="text-[10px] text-[#5B6874] dark:text-slate-400">
                       {t('Showing {shown} of {total} items in this storefront', { shown: filteredProducts.length, total: storefrontItems.length })}
                     </p>
                   </div>
@@ -1793,14 +1793,14 @@ export default function App() {
 
                 <div className="mt-2.5 pt-2.5 border-t border-[#E7ECF0] dark:border-[#1E2E3D] grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
                   <div className="relative flex items-center">
-                    <Search className="w-3.5 h-3.5 text-[#73777f] absolute left-2.5 pointer-events-none" aria-hidden="true" />
+                    <Search className="w-3.5 h-3.5 text-[#71787f] absolute left-2.5 pointer-events-none" aria-hidden="true" />
                     <input
                       type="text"
                       value={searchQuery}
                       onChange={(e) => setSearchQuery(e.target.value)}
                       placeholder={t('Search in {name}...', { name: selectedStoreFilter.name })}
                       aria-label={t('Search in {name}', { name: selectedStoreFilter.name })}
-                      className="w-full h-8 pl-8 pr-7 bg-[#F4F6F8] dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#73777f] text-xs rounded border border-transparent focus:border-[#0B3B60] dark:focus:border-[#38BDF8] focus:bg-white dark:focus:bg-[#111D27] focus:outline-none"
+                      className="w-full h-8 pl-8 pr-7 bg-[#F4F6F8] dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787f] text-xs rounded border border-transparent focus:border-[#0B3B60] dark:focus:border-[#38BDF8] focus:bg-white dark:focus:bg-[#111D27]"
                     />
                     {searchQuery && (
                       <button
@@ -1818,7 +1818,7 @@ export default function App() {
                     value={selectedCategory}
                     onChange={(e) => setSelectedCategory(e.target.value as Category)}
                     aria-label={t('Filter by category')}
-                    className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                    className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
                   >
                     <option value="All">{t('All categories (')}{storefrontItems.length})</option>
                     {storefrontCategories.map((cat) => {
@@ -1835,7 +1835,7 @@ export default function App() {
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
                     aria-label={t('Sort store items')}
-                    className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+                    className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
                   >
                     <option value="featured">{t('Sort: Featured')}</option>
                     <option value="price-asc">{t('Price: Low to High')}</option>
@@ -2172,7 +2172,7 @@ export default function App() {
                 <section className="w-full">
                   <div className="flex items-center justify-between mb-3 border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-2 gap-2">
                     <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-1">
-                      <Armchair className="w-4 h-4 text-[#B45309] shrink-0" />
+                      <Armchair className="w-4 h-4 text-[#B6501E] shrink-0" />
                       <h2 className="abu-section-title text-[15px] sm:text-lg font-extrabold text-[#1A242D] dark:text-[#F1F5F9] tracking-tight truncate">
                         {t('Home & Office Furniture (Lumbar Chairs & Desks)')}
                       </h2>
@@ -2401,7 +2401,7 @@ export default function App() {
                         {t('More From The Marketplace')}
                       </h2>
                     </div>
-                    <span className="text-xs font-semibold text-[#5A6872] dark:text-slate-400 shrink-0 whitespace-nowrap">
+                    <span className="text-xs font-semibold text-[#5B6874] dark:text-slate-400 shrink-0 whitespace-nowrap">
                       {moreProducts.length} {moreProducts.length === 1 ? 'listing' : 'listings'}
                     </span>
                   </div>
@@ -2452,7 +2452,7 @@ export default function App() {
                         <h3 className="font-bold text-xs text-[#1A242D] dark:text-[#F1F5F9] mt-1 truncate">
                           {srv.providerName}
                         </h3>
-                        <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                        <div className="text-[11px] text-[#5B6874] dark:text-slate-400">
                           {t('Consultation:')}{' '}<strong className="text-[#0B3B60] dark:text-[#38BDF8]">{formatMoney(srv.calloutFeeSLE, listingCurrency(srv))}</strong> · {srv.locationHub}
                         </div>
                       </div>
@@ -2514,7 +2514,7 @@ export default function App() {
                           className="w-full text-left rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] px-3 py-2 hover:border-[#00875A] cursor-pointer"
                         >
                           <span className="block text-xs font-bold text-[#12202C] dark:text-[#F1F5F9] truncate">{service.title}</span>
-                          <span className="block text-[11px] text-[#5B6B78] dark:text-slate-400 truncate">
+                          <span className="block text-[11px] text-[#5C6B79] dark:text-slate-400 truncate">
                             {service.providerName} · {service.locationHub}
                           </span>
                         </button>
@@ -2525,7 +2525,7 @@ export default function App() {
               )}
 
               {/* Filter feedback row */}
-              <div className="flex items-center justify-between mb-3 text-xs text-[#5A6872] dark:text-slate-400">
+              <div className="flex items-center justify-between mb-3 text-xs text-[#5B6874] dark:text-slate-400">
                 <div>
                   {selectedStoreFilter
                     ? filteredProducts.length === 1
@@ -2567,12 +2567,12 @@ export default function App() {
                     {matchingStores.length > 0 || matchingServices.length > 0 ? t('No products match this search') : t('No items found matching criteria')}
                   </h3>
                   {matchingStores.length > 0 && (
-                    <p className="text-xs text-[#5B6B78] dark:text-slate-400">
+                    <p className="text-xs text-[#5C6B79] dark:text-slate-400">
                       {t('The matching stores above are live — visit one to see what they offer.')}
                     </p>
                   )}
                   {searchSuggestion && (
-                    <p className="text-xs text-[#5B6B78] dark:text-slate-400 mt-1">
+                    <p className="text-xs text-[#5C6B79] dark:text-slate-400 mt-1">
                       {t('Did you mean')}{' '}
                       <button
                         type="button"
@@ -2621,10 +2621,10 @@ export default function App() {
       {/* Floating Mobile Cart (Positioned above MobileBottomBar on mobile) */}
       {cartItems.length > 0 && (
         <div 
-          className="md:hidden fixed bottom-14 left-0 right-0 z-30 bg-[#002541]/95 dark:bg-[#091118]/95 backdrop-blur-md text-white px-3 sm:px-4 py-2 shadow-[0_-2px_10px_rgba(0,0,0,0.2)] flex items-center justify-between border-t border-[#144b77] transition-all"
+          className="md:hidden fixed bottom-14 left-0 right-0 z-30 bg-[#002541]/95 dark:bg-[#091118]/95 backdrop-blur-md text-white px-3 sm:px-4 py-2 shadow-[0_-2px_10px_rgb(var(--shadow-tint)/0.2)] flex items-center justify-between border-t border-[#144b77] transition-all"
         >
           <div>
-            <div className="text-[10px] text-[#7fa6d0] font-semibold uppercase tracking-wide">
+            <div className="text-[10px] text-[#7ba7cf] font-semibold uppercase tracking-wide">
               {totalCartCount === 1 ? t('1 item in cart') : t('{count} items in cart', { count: totalCartCount })}
             </div>
             <div className="text-xs sm:text-sm font-extrabold tabular-nums text-white">

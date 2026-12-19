@@ -55,7 +55,7 @@ export const StoreReviewsFeed: React.FC<StoreReviewsFeedProps> = ({ store }) => 
           {t('Buyer reviews')}
         </h3>
         {summary.count > 0 ? (
-          <span className="flex items-center gap-1 text-[11px] font-semibold text-[#5A6872] dark:text-slate-400">
+          <span className="flex items-center gap-1 text-[11px] font-semibold text-[#5B6874] dark:text-slate-400">
             <Star className="h-3.5 w-3.5 fill-[#d97706] text-[#d97706]" aria-hidden="true" />
             <span className="text-[#d97706]">{summary.rating.toFixed(2)}</span>
             <span>
@@ -65,14 +65,14 @@ export const StoreReviewsFeed: React.FC<StoreReviewsFeedProps> = ({ store }) => 
             </span>
           </span>
         ) : (
-          <span className="text-[11px] text-[#5A6872] dark:text-slate-400">{t('No buyer ratings yet')}</span>
+          <span className="text-[11px] text-[#5B6874] dark:text-slate-400">{t('No buyer ratings yet')}</span>
         )}
       </div>
 
       {isLoading ? (
-        <p className="mt-2 text-[11px] text-[#5A6872] dark:text-slate-400">{t('Loading reviews…')}</p>
+        <p className="mt-2 text-[11px] text-[#5B6874] dark:text-slate-400">{t('Loading reviews…')}</p>
       ) : reviews.length === 0 ? (
-        <p className="mt-2 text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
+        <p className="mt-2 text-[11px] leading-relaxed text-[#5B6874] dark:text-slate-400">
           {t('Nobody has rated this store yet. Buyers can rate it after their delivery is confirmed, and their stars appear here.')}
         </p>
       ) : (
@@ -98,23 +98,25 @@ export const ReviewList: React.FC<{ reviews: StoreReview[] }> = ({ reviews }) =>
                   className={`h-3 w-3 ${
                     star <= review.rating
                       ? 'fill-[#d97706] text-[#d97706]'
-                      : 'text-[#c2c7cf] dark:text-slate-600'
+                      : 'text-[#c1c8cf] dark:text-slate-600'
                   }`}
                   aria-hidden="true"
                 />
               ))}
-              <span className="ml-1 text-[10px] font-semibold text-[#42474e] dark:text-slate-300">
+              <span className="ml-1 text-[10px] font-semibold text-[#41474d] dark:text-slate-300">
                 {t('Verified buyer')}
               </span>
             </span>
-            <span className="text-[10px] text-[#5A6872] dark:text-slate-500">
+            <span className="text-[10px] text-[#5B6874] dark:text-slate-500">
               {relativeDate(review.createdAt)}
             </span>
           </div>
           {review.comment && (
-            <p className="mt-1 text-[11px] leading-relaxed text-[#42474e] dark:text-slate-300">
-              {review.comment}
-            </p>
+            // The buyer's own words, quoted. The opening mark hangs in the margin so the
+            // words line up with the stars above.
+            <blockquote className="abu-hang-quote mt-1 text-[11px] leading-relaxed text-[#41474d] dark:text-slate-300">
+              “{review.comment}”
+            </blockquote>
           )}
         </li>
       ))}

@@ -351,7 +351,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
         role="dialog"
         aria-modal="true"
         aria-label="ABU admin content management system"
-        className="relative bg-white dark:bg-[#0B1520] rounded-xl shadow-2xl max-w-6xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden flex flex-col max-h-[92vh]"
+        className="relative bg-white dark:bg-[#0A1520] rounded-xl shadow-2xl max-w-6xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden flex flex-col max-h-[92svh]"
       >
         
         {/* Top Header */}
@@ -422,7 +422,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('overview')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'overview'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -434,7 +434,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('operations')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'operations'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -446,7 +446,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('analytics')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'analytics'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -458,7 +458,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('products')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'products'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -470,7 +470,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('media')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'media'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -487,7 +487,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('stores')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'stores'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -499,7 +499,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('services')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'services'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -511,7 +511,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('orders')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'orders'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -523,7 +523,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('backup')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'backup'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -535,7 +535,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
             onClick={() => setActiveTab('diagnostics')}
             className={`px-3 py-2 text-xs font-bold rounded-t-md transition-colors cursor-pointer whitespace-nowrap flex items-center gap-1.5 ${
               activeTab === 'diagnostics'
-                ? 'bg-white dark:bg-[#0B1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
+                ? 'bg-white dark:bg-[#0A1520] text-[#0B3B60] dark:text-[#38BDF8] border-t-2 border-t-[#FF6600] border-x border-[#E7ECF0] dark:border-[#1E2E3D]'
                 : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
             }`}
           >
@@ -545,7 +545,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
         </div>
 
         {/* Tab Body Content */}
-        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-white dark:bg-[#0B1520]">
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-white dark:bg-[#0A1520]">
           
           {/* 1. OVERVIEW TAB */}
           {activeTab === 'overview' && (
@@ -725,7 +725,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
           </div>
 
           {/* Status Alert Banner */}
-              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-[#0c1a29] dark:to-[#122338] p-4 rounded-lg border border-blue-200 dark:border-blue-900/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
+              <div className="bg-gradient-to-r from-blue-50 to-indigo-50 dark:from-[#0a1a29] dark:to-[#0e2437] p-4 rounded-lg border border-blue-200 dark:border-blue-900/50 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
                 <div className="flex items-start gap-3">
                   <ShieldCheck className="w-5 h-5 text-[#0B3B60] dark:text-[#38BDF8] shrink-0 mt-0.5" />
                   <div>
@@ -829,7 +829,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                       placeholder="Search by title, seller, ID..."
                       value={productSearch}
                       onChange={(e) => setProductSearch(e.target.value)}
-                      className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white focus:outline-none focus:border-[#0B3B60]"
+                      className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white focus:border-[#0B3B60]"
                     />
                   </div>
 
@@ -837,7 +837,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                   <select
                     value={selectedCategoryFilter}
                     onChange={(e) => setSelectedCategoryFilter(e.target.value)}
-                    className="py-1.5 px-2.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white focus:outline-none"
+                    className="py-1.5 px-2.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white"
                   >
                     <option value="All">All Categories ({products.length})</option>
                     {ALL_CATEGORIES.map((cat) => (
@@ -851,7 +851,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                   <select
                     value={stockFilter}
                     onChange={(e) => setStockFilter(e.target.value as any)}
-                    className="py-1.5 px-2.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white focus:outline-none hidden md:block"
+                    className="py-1.5 px-2.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white hidden md:block"
                   >
                     <option value="all">All Inventory</option>
                     <option value="in_stock">In Stock Only</option>
@@ -1022,7 +1022,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                     placeholder="Search images by name..."
                     value={mediaSearch}
                     onChange={(e) => setMediaSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white focus:outline-none"
+                    className="w-full pl-9 pr-3 py-1.5 text-xs bg-[#F8FAFC] dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-md text-slate-900 dark:text-white"
                   />
                 </div>
               </div>
@@ -1261,7 +1261,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
         {/* Product Edit / Create Modal Sub-Dialog */}
         {editingProduct && (
           <div className="fixed inset-0 z-60 bg-black/70 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-            <div className="bg-white dark:bg-[#0B1520] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-xl max-w-2xl w-full p-4 sm:p-6 max-h-[90vh] overflow-y-auto shadow-2xl">
+            <div className="bg-white dark:bg-[#0A1520] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-xl max-w-2xl w-full p-4 sm:p-6 max-h-[90svh] overflow-y-auto shadow-2xl">
               <div className="flex items-center justify-between border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-3 mb-4">
                 <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
                   {isCreatingNew ? 'Create New Product' : 'Edit Product'}
@@ -1285,7 +1285,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                     required
                     value={editingProduct.title}
                     onChange={(e) => setEditingProduct({ ...editingProduct, title: e.target.value })}
-                    className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:border-[#0B3B60]"
                     placeholder="e.g. SolarVolt 2000W Pure Sine Wave Power Station"
                   />
                 </div>
@@ -1299,7 +1299,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                     <select
                       value={editingProduct.category}
                       onChange={(e) => setEditingProduct({ ...editingProduct, category: e.target.value as Category })}
-                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none"
+                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white"
                     >
                       {ALL_CATEGORIES.map((cat) => (
                         <option key={cat} value={cat}>
@@ -1318,7 +1318,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                       min={0}
                       value={editingProduct.stockCount}
                       onChange={(e) => setEditingProduct({ ...editingProduct, stockCount: Number(e.target.value) })}
-                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none"
+                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
@@ -1343,7 +1343,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                           discountPercent: disc,
                         });
                       }}
-                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none font-bold"
+                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white font-bold"
                     />
                   </div>
 
@@ -1365,7 +1365,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                           discountPercent: disc,
                         });
                       }}
-                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none"
+                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white"
                     />
                   </div>
                 </div>
@@ -1392,7 +1392,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                       required
                       value={editingProduct.image}
                       onChange={(e) => setEditingProduct({ ...editingProduct, image: e.target.value })}
-                      className="flex-1 text-xs p-2 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none"
+                      className="flex-1 text-xs p-2 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white"
                       placeholder="/products/filename.webp or URL"
                     />
                   </div>
@@ -1438,7 +1438,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                       type="text"
                       value={editingProduct.sellerName}
                       onChange={(e) => setEditingProduct({ ...editingProduct, sellerName: e.target.value })}
-                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none"
+                      className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white"
                     />
                   </div>
 
@@ -1474,7 +1474,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
                     rows={3}
                     value={editingProduct.description}
                     onChange={(e) => setEditingProduct({ ...editingProduct, description: e.target.value })}
-                    className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white focus:outline-none"
+                    className="w-full text-xs p-2.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] text-slate-900 dark:text-white"
                   />
                 </div>
 
@@ -1503,7 +1503,7 @@ export const AdminCMSModal: React.FC<AdminCMSModalProps> = ({
         {/* Media Picker Sub-Drawer */}
         {isMediaPickerOpen && (
           <div className="fixed inset-0 z-70 bg-black/75 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-            <div className="bg-white dark:bg-[#0B1520] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-xl max-w-3xl w-full p-4 sm:p-6 max-h-[85vh] overflow-y-auto shadow-2xl flex flex-col">
+            <div className="bg-white dark:bg-[#0A1520] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-xl max-w-3xl w-full p-4 sm:p-6 max-h-[85svh] overflow-y-auto shadow-2xl flex flex-col">
               <div className="flex items-center justify-between border-b border-[#E7ECF0] dark:border-[#1E2E3D] pb-3 mb-3 shrink-0">
                 <div>
                   <h3 className="text-sm font-bold text-slate-900 dark:text-white">

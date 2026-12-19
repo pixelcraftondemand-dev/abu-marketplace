@@ -80,22 +80,22 @@ export const WelcomeGreeting: React.FC<{ name?: string | null }> = ({ name }) =>
     <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
       <div
         role="status"
-        className="relative flex items-start gap-3 overflow-hidden rounded-2xl border border-[#F1CE96] bg-gradient-to-r from-[#FFF6E4] via-[#FFFBF3] to-[#F1F7FF] px-3.5 py-3 pl-4 shadow-[var(--shadow-card)] dark:border-[#7A5620] dark:from-[#241B0D] dark:via-[#1A2027] dark:to-[#0F1B26]"
+        className="relative flex items-start gap-3 overflow-hidden rounded-2xl border border-[#F4CD97] bg-gradient-to-r from-[#FFF3E3] via-[#FFF9F1] to-[#F0F7FE] px-3.5 py-3 pl-4 shadow-[var(--shadow-card)] dark:border-[#7A5620] dark:from-[#241B0D] dark:via-[#192027] dark:to-[#0F1B26]"
       >
         <span
           aria-hidden="true"
-          className="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-[#FFB020] via-[#FF8A3D] to-[#8df7c1]"
+          className="absolute inset-y-0 left-0 w-[3px] bg-gradient-to-b from-[#FFB020] via-[#FF864E] to-[#8df7c1]"
         />
         <span
           aria-hidden="true"
           className="pointer-events-none absolute -right-10 -top-12 h-28 w-28 rounded-full bg-[#FFB020]/15 blur-2xl"
         />
-        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/85 text-[#B25E00] ring-1 ring-[#F1CE96] shadow-[0_4px_10px_-6px_rgba(178,94,0,0.7)] dark:bg-white/10 dark:text-[#FFC978] dark:ring-[#7A5620]">
+        <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-white/85 text-[#B25E00] ring-1 ring-[#F4CD97] shadow-[0_4px_10px_-6px_rgba(178,94,0,0.7)] dark:bg-white/10 dark:text-[#FFC978] dark:ring-[#7A5620]">
           <Icon className="h-4 w-4" aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <p className="text-[13px] font-bold text-[#4A3200] dark:text-[#FFE0AE]">{greeting.salutation}</p>
-          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#6B4E1F] dark:text-[#E8CFA6]">
+          <p className="text-[13px] font-bold text-[#4C3101] dark:text-[#FFDFAF]">{greeting.salutation}</p>
+          <p className="mt-0.5 text-[11.5px] leading-relaxed text-[#6B4E1F] dark:text-[#EBCEA7]">
             {greeting.message}
           </p>
         </div>
@@ -104,7 +104,7 @@ export const WelcomeGreeting: React.FC<{ name?: string | null }> = ({ name }) =>
           onClick={dismiss}
           aria-label={t('Dismiss greeting')}
           title={t('Dismiss for today')}
-          className="ml-auto shrink-0 rounded p-0.5 text-[#8A6A2E] transition-colors hover:text-[#4A3200] dark:text-[#B99B6A] dark:hover:text-[#FFE0AE]"
+          className="ml-auto shrink-0 rounded p-0.5 text-[#8E6830] transition-colors hover:text-[#4C3101] dark:text-[#BC9A6B] dark:hover:text-[#FFDFAF]"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

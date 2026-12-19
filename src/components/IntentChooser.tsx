@@ -46,7 +46,7 @@ export const IntentSwitcher: React.FC<{
       aria-label={t('Marketplace experience')}
       className="flex items-center gap-1 rounded-2xl border border-[#E3E9EF] bg-white p-1.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]"
     >
-      <span className="hidden pl-1.5 pr-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#5B6B78] dark:text-slate-400 sm:inline">
+      <span className="hidden pl-1.5 pr-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#5C6B79] dark:text-slate-400 sm:inline">
         {t('Experience')}
       </span>
       <span className="mx-0.5 hidden h-4 w-px bg-[#E3E9EF] dark:bg-[#1C2C3A] sm:block" aria-hidden="true" />
@@ -62,7 +62,7 @@ export const IntentSwitcher: React.FC<{
             className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all cursor-pointer sm:flex-none ${
               isActive
                 ? 'bg-gradient-to-b from-[#0B3B60] to-[#002541] text-white shadow-sm dark:from-[#00875A] dark:to-[#00704A]'
-                : 'text-[#5B6B78] hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-400 dark:hover:bg-[#1C2C3A] dark:hover:text-white'
+                : 'text-[#5C6B79] hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-400 dark:hover:bg-[#1C2C3A] dark:hover:text-white'
             }`}
           >
             <Icon className="h-3.5 w-3.5" aria-hidden="true" />
@@ -121,7 +121,7 @@ export const IntentChooser: React.FC<{
           >
             {t('How do you want to use ABU?')}
           </h2>
-          <p className="mt-1 text-xs text-[#5A6872] dark:text-slate-400">
+          <p className="mt-1 text-xs text-[#5B6874] dark:text-slate-400">
             {t('Pick an experience to tailor the marketplace. You can switch at any time.')}
           </p>
         </div>
@@ -137,7 +137,7 @@ export const IntentChooser: React.FC<{
                 onClick={() => onChoose(option.id)}
                 className={`group relative flex flex-col items-start gap-2 rounded-lg border p-3.5 text-left transition-all cursor-pointer hover:-translate-y-0.5 hover:shadow-md ${
                   isCurrent
-                    ? 'border-[#00875A] bg-[#F0FBF6] dark:border-[#00875A] dark:bg-[#0E2A22]'
+                    ? 'border-[#00875A] bg-[#EEFCF4] dark:border-[#00875A] dark:bg-[#112A1E]'
                     : 'border-[#E7ECF0] bg-white hover:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:hover:border-[#38BDF8]'
                 }`}
               >
@@ -147,7 +147,7 @@ export const IntentChooser: React.FC<{
                 <span className="text-sm font-extrabold text-[#1A242D] dark:text-white">
                   {t(option.title)}
                 </span>
-                <span className="text-[11px] leading-relaxed text-[#5A6872] dark:text-slate-400">
+                <span className="text-[11px] leading-relaxed text-[#5B6874] dark:text-slate-400">
                   {t(option.description)}
                 </span>
                 {isCurrent && (
@@ -170,7 +170,7 @@ export const IntentChooser: React.FC<{
             {t('Just browsing? Take me to the shop')}
           </button>
         )}
-        <p className="mt-1 text-center text-[10px] text-[#5A6872] dark:text-slate-400">
+        <p className="mt-1 text-center text-[10px] text-[#5B6874] dark:text-slate-400">
           {t('Selling tools appear only in the Selling experience.')}
         </p>
       </div>

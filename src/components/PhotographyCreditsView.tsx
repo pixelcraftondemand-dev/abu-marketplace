@@ -57,18 +57,18 @@ const PhotographyCreditsView: React.FC<PhotographyCreditsViewProps> = ({ onBack 
           <Camera className="w-5 h-5 text-[#00875A]" />
           <h1 className="text-lg sm:text-2xl font-extrabold text-[#1A242D] dark:text-white">Photography credits</h1>
         </div>
-        <p className="text-xs sm:text-sm text-[#5A6872] dark:text-slate-400 leading-relaxed max-w-3xl">
+        <p className="text-xs sm:text-sm text-[#5B6773] dark:text-slate-400 leading-relaxed max-w-3xl">
           Listing photos are openly licensed images from Wikimedia Commons. They show the area or the vehicle class, not the
           exact home, plot or vehicle on offer, so each listing labels them as representative photos.
         </p>
-        <p className="text-xs text-[#5A6872] dark:text-slate-400 mt-2">
+        <p className="text-xs text-[#5B6773] dark:text-slate-400 mt-2">
           {credits.length} photos by {photographerCount} photographers. Each photographer keeps the copyright to their work and
           is credited under the licence shown; follow the source link for the original file and full licence terms.
         </p>
 
         <div className="flex items-start gap-2 mt-3 bg-[#F4F6F8] dark:bg-[#0E1821] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded p-2.5">
           <Info className="w-3.5 h-3.5 text-[#0B3B60] dark:text-[#8df7c1] shrink-0 mt-0.5" />
-          <p className="text-[11px] text-[#5A6872] dark:text-slate-400 leading-relaxed">
+          <p className="text-[11px] text-[#5B6773] dark:text-slate-400 leading-relaxed">
             Photos you upload yourself replace these seed images on the listing. Reuse of the Commons photos here must keep the
             attribution and licence notice intact.
           </p>
@@ -76,7 +76,7 @@ const PhotographyCreditsView: React.FC<PhotographyCreditsViewProps> = ({ onBack 
       </div>
 
       <div className="mt-4 bg-white dark:bg-[#111D27] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded-lg overflow-hidden">
-        <div className="hidden sm:grid grid-cols-[96px_1fr_150px_1fr] gap-3 px-4 py-2 bg-[#F4F6F8] dark:bg-[#0E1821] border-b border-[#DCE1E5] dark:border-[#1E2E3D] text-[10px] uppercase tracking-wider font-extrabold text-[#5A6872] dark:text-slate-400">
+        <div className="hidden sm:grid grid-cols-[96px_1fr_150px_1fr] gap-3 px-4 py-2 bg-[#F4F6F8] dark:bg-[#0E1821] border-b border-[#DCE1E5] dark:border-[#1E2E3D] text-[10px] uppercase tracking-wider font-extrabold text-[#5B6773] dark:text-slate-400">
           <span>Photo</span>
           <span>Photographer</span>
           <span>Licence</span>
@@ -112,7 +112,7 @@ const PhotographyCreditsView: React.FC<PhotographyCreditsViewProps> = ({ onBack 
                     {image.credit}
                     <ExternalLink className="w-3 h-3 shrink-0" />
                   </a>
-                  <p className="text-[10px] text-[#5A6872] dark:text-slate-400 sm:hidden">{image.license}</p>
+                  <p className="text-[10px] text-[#5B6773] dark:text-slate-400 sm:hidden">{image.license}</p>
                 </div>
                 <div className="text-[11px] text-[#1A242D] dark:text-slate-300">
                   {href ? (
@@ -123,7 +123,7 @@ const PhotographyCreditsView: React.FC<PhotographyCreditsViewProps> = ({ onBack 
                     image.license
                   )}
                 </div>
-                <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                <div className="text-[11px] text-[#5B6773] dark:text-slate-400">
                   <span className="hidden sm:inline">{listings.join(' · ')}</span>
                   <span className="sm:hidden">
                     {listings.length} listing{listings.length === 1 ? '' : 's'}

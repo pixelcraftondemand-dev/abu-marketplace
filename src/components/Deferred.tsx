@@ -23,7 +23,7 @@ export function PanelLoading({ inline = false }: { inline?: boolean }) {
     />
   );
   if (inline) {
-    return <div className="flex min-h-[40vh] items-center justify-center">{spinner}</div>;
+    return <div className="flex min-h-[40svh] items-center justify-center">{spinner}</div>;
   }
   return (
     <div className="fixed inset-0 z-[90] flex items-center justify-center bg-black/40 backdrop-blur-sm">

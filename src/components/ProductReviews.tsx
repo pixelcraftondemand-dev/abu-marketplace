@@ -37,14 +37,14 @@ export const ProductReviews: React.FC<{ product: Product }> = ({ product }) => {
             {[1, 2, 3, 4, 5].map((star) => (
               <Star
                 key={star}
-                className={`h-4 w-4 ${star <= Math.round(summary.rating) ? 'fill-[#d97706] text-[#d97706]' : 'text-[#c2c7cf] dark:text-slate-600'}`}
+                className={`h-4 w-4 ${star <= Math.round(summary.rating) ? 'fill-[#d97706] text-[#d97706]' : 'text-[#c1c8cf] dark:text-slate-600'}`}
               />
             ))}
           </span>
           <span className="text-sm font-bold text-[#1A242D] dark:text-slate-100">
             {t('{rating} out of 5', { rating: summary.rating.toFixed(1) })}
           </span>
-          <span className="text-xs text-[#5A6872] dark:text-slate-400">
+          <span className="text-xs text-[#5B6874] dark:text-slate-400">
             {summary.count === 1
               ? t('from {count} buyer rating', { count: summary.count })
               : t('from {count} buyer ratings', { count: summary.count })}
@@ -53,18 +53,18 @@ export const ProductReviews: React.FC<{ product: Product }> = ({ product }) => {
       ) : null}
 
       {state === 'loading' ? (
-        <p className="text-xs text-[#5A6872] dark:text-slate-400">{t('Loading reviews…')}</p>
+        <p className="text-xs text-[#5B6874] dark:text-slate-400">{t('Loading reviews…')}</p>
       ) : state === 'failed' ? (
-        <p className="text-xs text-[#5A6872] dark:text-slate-400">{t('Could not load reviews just now. Please try again.')}</p>
+        <p className="text-xs text-[#5B6874] dark:text-slate-400">{t('Could not load reviews just now. Please try again.')}</p>
       ) : reviews.length === 0 ? (
-        <p className="text-sm leading-relaxed text-[#42474e] dark:text-slate-300">
+        <p className="text-sm leading-relaxed text-[#41474d] dark:text-slate-300">
           {t('No reviews yet. Buyers can rate this item from their orders once it has been delivered.')}
         </p>
       ) : (
         <ReviewList reviews={reviews} />
       )}
 
-      <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+      <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
         {t('Only buyers whose order arrived can leave a review. Bought this? Open your orders to rate it.')}
       </p>
     </div>

@@ -1028,7 +1028,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
         )}
 
         {/* Form Body */}
-        <div className="p-4 sm:p-6 max-h-[75vh] overflow-y-auto space-y-4">
+        <div className="p-4 sm:p-6 max-h-[75svh] overflow-y-auto space-y-4">
           {successMessage && (
             <div className="bg-[#eaf5ff] border border-[#00875A] p-3 rounded flex items-center gap-2 text-xs text-[#00875A] font-bold">
               <Check className="w-4 h-4 shrink-0" />
@@ -1072,7 +1072,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <h4 className="font-bold text-[#0B3B60] mb-1">
                   {t('Full Merchant Storefront')}
                 </h4>
-                <p className="text-[11px] text-[#334155]">
+                <p className="text-[11px] text-[#2f4254]">
                   {t('For shop owners and wholesale distributors. Get your dedicated branded storefront with product collections and verified merchant badge.')}
                 </p>
               </div>                <div className="flex items-center gap-3 rounded border border-[#DCE1E5] bg-white p-3">
@@ -1135,7 +1135,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   id="store-country"
                   value={storeCountry}
                   onChange={(e) => setStoreCountry(e.target.value as CountryCode)}
-                  className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 >
                   {COUNTRIES.map((option) => (
                     <option key={option.code} value={option.code}>
@@ -1143,7 +1143,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-[11px] text-[#5A6872]">
+                <p className="mt-1 text-[11px] text-[#5B6773]">
                   {t('Your store\'s prices are in this country\'s currency, and you deliver to buyers there. ABU riders and mobile-money payouts are in Sierra Leone for now; elsewhere buyers pay you on delivery.')}
                 </p>
               </div>
@@ -1161,7 +1161,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={storeName}
                     onChange={(e) => setStoreName(e.target.value)}
                     placeholder={t('e.g. Lumley Solar Hub SL')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
 
@@ -1176,7 +1176,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={storeTagline}
                     onChange={(e) => setStoreTagline(e.target.value)}
                     placeholder={t('e.g. Genuine Solar & Power Backup Systems')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
               </div>
@@ -1194,7 +1194,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={storeCity}
                     onChange={(e) => setStoreCity(e.target.value)}
                     placeholder={`e.g. ${countryInfo(storeCountry).mainCity}`}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
                 ) : (
@@ -1206,7 +1206,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     id="store-hub"
                     value={storeHub}
                     onChange={(e) => setStoreHub(e.target.value)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   >
                     <option value="Freetown Central">{t('Freetown Central')}</option>
                     <option value="Lumley & Aberdeen">{t('Lumley & Aberdeen')}</option>
@@ -1231,7 +1231,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={storePhone}
                     onChange={(e) => setStorePhone(e.target.value)}
                     placeholder={countryInfo(storeCountry).phoneExample}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
               </div>
@@ -1246,7 +1246,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   value={storeStreet}
                   onChange={(e) => setStoreStreet(e.target.value)}
                   placeholder={t('e.g. 18 Lumley Beach Road, Freetown')}
-                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 />
               </div>
 
@@ -1260,7 +1260,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   value={storeDesc}
                   onChange={(e) => setStoreDesc(e.target.value)}
                   placeholder={t('Tell buyers about your products, warranties, and store history...')}
-                  className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 />
               </div>
 
@@ -1284,7 +1284,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <h4 className="font-bold text-[#0B3B60] mb-1">
                   {t('Quick Single-Item Listing')}
                 </h4>
-                <p className="text-[11px] text-[#334155]">
+                <p className="text-[11px] text-[#2f4254]">
                   {t('Got an individual smartphone, solar inverter, car part, or gadget to sell? List it here in 60 seconds.')}
                 </p>
               </div>
@@ -1299,7 +1299,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   value={singleTitle}
                   onChange={(e) => setSingleTitle(e.target.value)}
                   placeholder={t('e.g. iPhone 13 Pro 256GB Dual SIM')}
-                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 />
               </div>
 
@@ -1311,7 +1311,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   id="single-country"
                   value={singleCountry}
                   onChange={(e) => setSingleCountry(e.target.value as CountryCode)}
-                  className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 >
                   {COUNTRIES.map((option) => (
                     <option key={option.code} value={option.code}>
@@ -1319,7 +1319,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-[11px] text-[#5A6872]">
+                <p className="mt-1 text-[11px] text-[#5B6773]">
                   {t('The price is in this country\'s currency, and you deliver the item to the buyer there.')}
                 </p>
               </div>
@@ -1332,7 +1332,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <select
                     value={singleCategory}
                     onChange={(e) => setSingleCategory(e.target.value as Category)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   >
                     <option value="Phones & Tablets">{t('Phones & Tablets')}</option>
                     <option value="Solar & Power">{t('Solar & Power')}</option>
@@ -1357,7 +1357,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       value={singlePrice}
                       onChange={(e) => setSinglePrice(e.target.value)}
                       placeholder="e.g. 650"
-                      className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded-r text-xs focus:outline-none focus:border-[#0B3B60]"
+                      className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded-r text-xs focus:border-[#0B3B60]"
                     />
                   </div>
                 </div>
@@ -1369,7 +1369,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <select
                     value={singleCondition}
                     onChange={(e) => setSingleCondition(e.target.value as ItemCondition)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   >
                     <option value="brand_new">{t('Brand New in Box')}</option>
                     <option value="like_new">{t('Like New / Refurbished')}</option>
@@ -1411,7 +1411,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       value={singleImage}
                       onChange={(e) => setSingleImage(e.target.value)}
                       placeholder={t('Or paste an image URL')}
-                      className="h-8 w-full rounded border border-[#DCE1E5] px-2 text-[11px] focus:outline-none focus:border-[#0B3B60]"
+                      className="h-8 w-full rounded border border-[#DCE1E5] px-2 text-[11px] focus:border-[#0B3B60]"
                     />
                     {singleImageError && (
                       <p className="text-[10px] font-semibold text-rose-700">{singleImageError}</p>
@@ -1430,7 +1430,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={singleSellerName}
                     onChange={(e) => setSingleSellerName(e.target.value)}
                     placeholder={t('e.g. Brima Kargbo')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
 
@@ -1443,7 +1443,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={singlePhone}
                     onChange={(e) => setSinglePhone(e.target.value)}
                     placeholder="078 123 456"
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
               </div>
@@ -1457,7 +1457,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   value={singleDesc}
                   onChange={(e) => setSingleDesc(e.target.value)}
                   placeholder={t('Includes original charger, battery health 92%, available for pickup at...')}
-                  className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 />
               </div>
 
@@ -1481,7 +1481,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 <h4 className="font-bold text-[#0B3B60] mb-1">
                   {t('Blue-Collar Artisan & Technician Registration')}
                 </h4>
-                <p className="text-[11px] text-[#334155]">
+                <p className="text-[11px] text-[#2f4254]">
                   {t('Join ABU Marketplace\'s verified trade network. Get booked by homeowners and businesses for solar setups, electrical work, plumbing, AC maintenance, and auto diagnostics.')}
                 </p>
               </div>
@@ -1494,7 +1494,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <select
                     value={tradeCategory}
                     onChange={(e) => setTradeCategory(e.target.value as TradeCategory)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs font-semibold focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs font-semibold focus:border-[#0B3B60]"
                   >
                     <option value="Solar & Inverter Technician">{t('Solar & Inverter Technician')}</option>
                     <option value="Electrician & Generator">{t('Electrician & Generator')}</option>
@@ -1515,7 +1515,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={serviceTitle}
                     onChange={(e) => setServiceTitle(e.target.value)}
                     placeholder={t('e.g. Master Inverter & Solar Wiring Technician')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
               </div>
@@ -1531,7 +1531,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={providerName}
                     onChange={(e) => setProviderName(e.target.value)}
                     placeholder={t('Technician or business name')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
 
@@ -1545,7 +1545,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     value={servicePhone}
                     onChange={(e) => setServicePhone(e.target.value)}
                     placeholder="076 123 456"
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
 
@@ -1564,7 +1564,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       value={calloutFeeSLE}
                       onChange={(e) => setCalloutFeeSLE(e.target.value)}
                       placeholder="100"
-                      className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded-r text-xs focus:outline-none focus:border-[#0B3B60]"
+                      className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded-r text-xs focus:border-[#0B3B60]"
                     />
                   </div>
                 </div>
@@ -1578,7 +1578,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <select
                     value={serviceHub}
                     onChange={(e) => setServiceHub(e.target.value)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   >
                     <option value="Lumley & Aberdeen">{t('Lumley & Aberdeen')}</option>
                     <option value="Freetown CBD">{t('Freetown Central')}</option>
@@ -1598,7 +1598,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     min="1"
                     value={experienceYears}
                     onChange={(e) => setExperienceYears(e.target.value)}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   />
                 </div>
               </div>
@@ -1612,7 +1612,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   value={skillsText}
                   onChange={(e) => setSkillsText(e.target.value)}
                   placeholder={t('e.g. AC chemical cleaning, OBD2 car diagnostics, water pump repair')}
-                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:outline-none focus:border-[#0B3B60]"
+                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                 />
               </div>
 
@@ -1638,7 +1638,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                     <ClipboardList className="h-4 w-4" aria-hidden="true" />
                     {t('My Applications')}
                   </h3>
-                  <p className="mt-1 text-[11px] leading-relaxed text-[#334155] dark:text-slate-400">
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#2f4254] dark:text-slate-400">
                     {t('Everything you have submitted for review, with the decision and any reason an admin gave.')}
                   </p>
                 </div>
@@ -1708,7 +1708,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               {!currentUser ? (
                 <div className="rounded border border-[#DCE1E5] bg-[#f5faff] p-4 text-center dark:border-[#1E2E3D] dark:bg-[#0E1720]">
                   <ClipboardList className="mx-auto h-6 w-6 text-[#0B3B60] dark:text-[#8df7c1]" aria-hidden="true" />
-                  <p className="mt-2 text-[11px] font-semibold text-[#334155] dark:text-slate-300">
+                  <p className="mt-2 text-[11px] font-semibold text-[#2f4254] dark:text-slate-300">
                     {t('Sign in to see the applications tied to your account.')}
                   </p>
                   {onOpenAuth && (
@@ -1850,7 +1850,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                                   </p>
 
                                   {app.status === 'pending' && (
-                                    <p className="mt-1 text-[11px] leading-relaxed text-[#334155] dark:text-slate-300">
+                                    <p className="mt-1 text-[11px] leading-relaxed text-[#2f4254] dark:text-slate-300">
                                       {t('Waiting for an admin to review this application. You will get an email when a decision is made.')}
                                     </p>
                                   )}
@@ -1921,7 +1921,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   <select
                     value={selectedAnalyticsStore}
                     onChange={(e) => setSelectedAnalyticsStore(e.target.value)}
-                    className="h-8 px-2.5 bg-white dark:bg-[#0B151F] border border-slate-300 dark:border-[#2A4257] rounded-md text-xs font-semibold text-[#002541] dark:text-slate-100 focus:outline-none focus:border-[#00875A] cursor-pointer"
+                    className="h-8 px-2.5 bg-white dark:bg-[#0B151F] border border-slate-300 dark:border-[#2A4257] rounded-md text-xs font-semibold text-[#002541] dark:text-slate-100 focus:border-[#00875A] cursor-pointer"
                   >
                     <option value="all">{t('🌐 All Stores (Consolidated Performance)')}</option>
                     {availableStores.map((store) => (
@@ -2158,9 +2158,9 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       <CartesianGrid strokeDasharray="3 3" opacity={0.15} vertical={false} />
                       <XAxis
                         dataKey="name"
-                        tick={{ fontSize: 11, fill: '#64748B' }}
+                        tick={{ fontSize: 11, fill: '#60768A' }}
                         tickLine={false}
-                        axisLine={{ stroke: '#CBD5E1', opacity: 0.3 }}
+                        axisLine={{ stroke: '#CAD6E1', opacity: 0.3 }}
                       />
 
                       {/* Dual Y-Axes if Combined, Single Y-Axis otherwise */}
@@ -2303,9 +2303,9 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       <CartesianGrid strokeDasharray="3 3" opacity={0.15} horizontal={false} />
                       <XAxis
                         type="number"
-                        tick={{ fontSize: 10, fill: '#64748B' }}
+                        tick={{ fontSize: 10, fill: '#60768A' }}
                         tickLine={false}
-                        axisLine={{ stroke: '#CBD5E1', opacity: 0.3 }}
+                        axisLine={{ stroke: '#CAD6E1', opacity: 0.3 }}
                       />
                       <YAxis
                         type="category"

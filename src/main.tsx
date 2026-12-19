@@ -18,7 +18,7 @@ const root = createRoot(document.getElementById('root')!);
 
 if (!clerkPublishableKey) {
   root.render(
-    <main className="min-h-screen grid place-items-center bg-slate-950 p-6 text-center text-white">
+    <main className="min-h-svh grid place-items-center bg-slate-950 p-6 text-center text-white">
       <p role="alert">ABU is being updated. Please try again in a few minutes.</p>
     </main>
   );

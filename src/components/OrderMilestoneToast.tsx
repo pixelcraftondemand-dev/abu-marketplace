@@ -47,7 +47,7 @@ export const OrderMilestoneToast: React.FC<OrderMilestoneToastProps> = ({
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-xs font-black text-[#8df7c1]">{notification.title}</p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-[#d0e4ff]">{notification.body}</p>
+          <p className="mt-0.5 text-[11px] leading-relaxed text-[#cce6fe]">{notification.body}</p>
           {order && (
             <p className="mt-1 flex items-center gap-1 text-[10px] font-semibold text-white/80">
               <PackageCheck className="h-3 w-3" aria-hidden="true" />
@@ -77,7 +77,7 @@ export const OrderMilestoneToast: React.FC<OrderMilestoneToastProps> = ({
           type="button"
           onClick={onDismiss}
           aria-label={t('Dismiss delivery update')}
-          className="shrink-0 rounded-full p-1 text-[#d0e4ff] hover:bg-white/10 hover:text-white"
+          className="shrink-0 rounded-full p-1 text-[#cce6fe] hover:bg-white/10 hover:text-white"
         >
           <X className="h-3.5 w-3.5" aria-hidden="true" />
         </button>

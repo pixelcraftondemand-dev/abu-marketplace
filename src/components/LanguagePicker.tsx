@@ -12,7 +12,7 @@ export const LanguagePicker: React.FC<{ className?: string }> = ({ className = '
   if (!setLanguage) return null;
   return (
     <label
-      className={`relative flex items-center gap-1 rounded-full border border-[#7fa6d0]/30 bg-[#0B3B60] px-2 py-1.5 text-[11px] font-bold text-[#d0e4ff] hover:text-white focus-within:ring-2 focus-within:ring-[#8df7c1] ${className}`}
+      className={`relative flex items-center gap-1 rounded-full border border-[#7ba7cf]/30 bg-[#0B3B60] px-2 py-1.5 text-[11px] font-bold text-[#cce6fe] hover:text-white focus-within:ring-2 focus-within:ring-[#8df7c1] ${className}`}
       title={t('Language')}
     >
       <Languages className="h-3.5 w-3.5 shrink-0 text-[#8df7c1]" aria-hidden="true" />

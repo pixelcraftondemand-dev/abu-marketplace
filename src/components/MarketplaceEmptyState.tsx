@@ -54,7 +54,7 @@ export const MarketplaceEmptyState: React.FC<MarketplaceEmptyStateProps> = ({
         >
           {t('The marketplace is opening its doors')}
         </h2>
-        <p className="mt-2.5 max-w-2xl text-xs leading-relaxed text-[#5B6B78] dark:text-slate-300 sm:text-sm">
+        <p className="mt-2.5 max-w-2xl text-xs leading-relaxed text-[#5C6B78] dark:text-slate-300 sm:text-sm">
           {t('No products have been listed yet. Approved merchant products and verified storefronts appear here as soon as they are published — check back soon, or be one of the first sellers on ABU.')}
         </p>
 
@@ -78,7 +78,7 @@ export const MarketplaceEmptyState: React.FC<MarketplaceEmptyStateProps> = ({
           <button
             type="button"
             onClick={onBrowseServices}
-            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-[#5B6B78] transition-colors hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-300 dark:hover:bg-[#13222F] dark:hover:text-white"
+            className="inline-flex h-10 items-center justify-center gap-1.5 rounded-full px-4 text-xs font-bold text-[#5C6B78] transition-colors hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-300 dark:hover:bg-[#13222F] dark:hover:text-white"
           >
             <Wrench className="h-3.5 w-3.5" aria-hidden="true" />
             {t('Find artisans & services')}

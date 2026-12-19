@@ -47,11 +47,11 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
         <div className="flex-1 overflow-y-auto p-4 space-y-3">
           {wishlist.length === 0 ? (
             <div className="text-center py-16 px-4">
-              <Heart className="w-12 h-12 text-[#73777f] dark:text-slate-600 mx-auto mb-3 opacity-30" />
+              <Heart className="w-12 h-12 text-[#71787f] dark:text-slate-600 mx-auto mb-3 opacity-30" />
               <p className="font-bold text-[#1A242D] dark:text-[#F1F5F9] text-base mb-1">
                 {t('Your wishlist is empty')}
               </p>
-              <p className="text-xs text-[#5A6872] dark:text-slate-400 mb-6">
+              <p className="text-xs text-[#5B6874] dark:text-slate-400 mb-6">
                 {t('Tap the heart on any product to save items for future purchase.')}
               </p>
               <button
@@ -96,7 +96,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
                 <div className="flex flex-col items-end gap-1.5 shrink-0">
                   <button
                     onClick={() => onRemoveFromWishlist(prod)}
-                    className="text-[#73777f] dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 p-1 cursor-pointer"
+                    className="text-[#71787f] dark:text-slate-400 hover:text-red-500 dark:hover:text-red-400 p-1 cursor-pointer"
                     title={t('Remove from wishlist')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
@@ -120,7 +120,7 @@ export const WishlistDrawer: React.FC<WishlistDrawerProps> = ({
 
         {/* Footer */}
         {wishlist.length > 0 && (
-          <div className="p-4 bg-[#F4F6F8] dark:bg-[#0B121A] border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
+          <div className="p-4 bg-[#F4F6F8] dark:bg-[#09121A] border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
             <button
               onClick={() => {
                 wishlist.forEach((p) => onAddToCart(p));
