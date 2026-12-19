@@ -13,6 +13,9 @@ export type OnlineMethod = keyof typeof ONLINE_PAYMENTS;
 /** In the order the checkout lists them. */
 export const ONLINE_METHODS: readonly OnlineMethod[] = ['anbarr', 'orange', 'afrimoney'];
 
+/** The ones the checkout shows. Orange Money and Afrimoney stay known, so older orders still read right. */
+export const CHECKOUT_METHODS: readonly OnlineMethod[] = ['anbarr'];
+
 export function isOnlineMethod(method: unknown): method is OnlineMethod {
   return ONLINE_METHODS.includes(method as OnlineMethod);
 }

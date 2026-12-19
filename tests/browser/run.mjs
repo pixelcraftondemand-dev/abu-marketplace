@@ -2136,12 +2136,10 @@ async function openAnbarrPayCheckout(viewport, label) {
     await anbarr.waitFor({ state: 'visible' });
     check(`${label}: the checkout offers Anbarr Pay`, await anbarr.isEnabled());
     check(
-      `${label}: methods that are switched off say "Coming soon"`,
-      (await page.getByRole('button', { name: /Orange Money.*Coming soon/ }).isDisabled()) &&
-        (await page.getByRole('button', { name: /Afrimoney.*Coming soon/ }).isDisabled()),
+      `${label}: Orange Money and Afrimoney are not offered`,
+      !(await visible(page, page.getByRole('button', { name: /Orange Money|Afrimoney/ }))),
     );
-    const logo = anbarr.locator('img');
-    check(`${label}: with its logo`, await logo.evaluate((img) => img.complete && img.naturalWidth > 0));
+    check(`${label}: with its logo`, await visible(page, anbarr.getByRole('img', { name: 'Anbarr Pay' })));
     await anbarr.click();
     check(`${label}: it says what happens next`, await visible(page, page.getByText(/Anbarr Pay opens next/)));
     check(`${label}: and asks for no phone number to charge`, !(await visible(page, page.locator('#payer-phone'))));

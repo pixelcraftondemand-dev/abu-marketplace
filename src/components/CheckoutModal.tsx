@@ -15,7 +15,7 @@ import {
 import { CartItem, LocationNode, MobileMoneyProvider, Order, OrderPaymentView, UserProfile } from '../types';
 import { OnlinePayment } from './OnlinePayment';
 import { PaymentMark } from './PaymentMark';
-import { ONLINE_METHODS, ONLINE_PAYMENTS, paymentMethodLabel } from '../lib/paymentMethods';
+import { CHECKOUT_METHODS, ONLINE_PAYMENTS, paymentMethodLabel } from '../lib/paymentMethods';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
 import { destinationForBasket, useMarket } from '../lib/market';
 import {
@@ -189,7 +189,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const abuDelivers = hasAbuDelivery(orderCountry);
   const currency = cartItems.length ? listingCurrency(cartItems[0].product) : market.currency;
   const money = (amount: number) => formatMoney(amount, currency, market.language);
-  const offered = abuDelivers ? ONLINE_METHODS.filter((method) => methods.includes(method)) : [];
+  const offered = abuDelivers ? CHECKOUT_METHODS.filter((method) => methods.includes(method)) : [];
   const detected = abuDelivers ? detectCarrier(rawPhone) : { carrier: null } as ReturnType<typeof detectCarrier>;
 
   const subtotal = cartItems.reduce(
@@ -663,7 +663,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </label>
 
                 {/* 2. Online payment through Anbarr Pay: Sierra Leone only */}
-                {abuDelivers && ONLINE_METHODS.map((method) => {
+                {abuDelivers && CHECKOUT_METHODS.map((method) => {
                   const brand = ONLINE_PAYMENTS[method];
                   const available = offered.includes(method);
                   const selected = paymentMethod === method;
