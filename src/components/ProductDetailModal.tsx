@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { Product, LocationNode, MobileMoneyProvider } from '../types';
 import { getProductOptions } from '../lib/productOptions';
+import { shareSheet } from '../lib/nativeApp';
 import { ProductReviews } from './ProductReviews';
 import { SHARE_ORIGIN } from '../lib/share';
 import { useListingPrice, useMarket } from '../lib/market';
@@ -75,10 +76,11 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
     const shareTitle = `${product.title} - ABU Marketplace`;
     const shareMessage = `${t('Check out "{title}" on ABU Marketplace for {price}!', { title: product.title, price: priceFormatted })}\n${t('Pay when it is delivered in {country}:', { country: deliveredIn })}\n${shareUrl}`;
 
-    // 1. Try Web Share API (native on mobile devices - Android/iOS WhatsApp chooser)
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+    // 1. The phone's own share sheet (in the ABU app too), with WhatsApp in its list
+    const share = shareSheet();
+    if (share) {
       try {
-        await navigator.share({
+        await share({
           title: shareTitle,
           text: t('Check out "{title}" on ABU Marketplace for {price}!', { title: product.title, price: priceFormatted }),
           url: shareUrl,

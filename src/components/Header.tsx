@@ -17,6 +17,7 @@ import { LocationNode, Category, UserProfile, ViewMode } from '../types';
 import { AbuLogo } from './AbuLogo';
 import { ThemeToggle } from './ThemeToggle';
 import { LanguagePicker } from './LanguagePicker';
+import { InstallAppButton } from './InstallAppButton';
 import { NotificationBell } from './NotificationBell';
 import { ThemeMode } from '../lib/theme';
 import type { AppNotification } from '../services/api';
@@ -195,6 +196,9 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
               <ChevronDown className="w-3 h-3 text-[#7ba7cf] shrink-0" />
             </button>
+
+            {/* Install ABU as an app, where the browser can do it in one step */}
+            <InstallAppButton />
 
             {/* 2. Wishlist (Saved Items) */}
             <button

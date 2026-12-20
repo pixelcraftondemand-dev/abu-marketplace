@@ -1,0 +1,15 @@
+[
+  {
+    "relation": [
+      "delegate_permission/common.handle_all_urls",
+      "delegate_permission/common.get_login_creds"
+    ],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "shop.abumarketplace.app",
+      "sha256_cert_fingerprints": [
+        "B8:07:09:4B:E6:9B:27:95:A4:64:CB:E4:F8:C6:21:1D:FF:FB:14:E7:A3:E9:A8:9C:10:83:E0:C4:1F:B4:FB:17"
+      ]
+    }
+  }
+]

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ABU emblem from public/abu-logo.svg, sized for app icons and the opening screen. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.03"
+        android:scaleY="1.03"
+        android:translateX="-53.64"
+        android:translateY="-44.67">
+        <path android:pathData="M103,76C107,72 115,71.5 120,76.5C125,82 125,91 122,97C119,103 114,107 109,106C105,105 103,98 103,90Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="103" android:startY="71.5" android:endX="125" android:endY="107">
+                    <item android:color="#FF00E676" android:offset="0" />
+                    <item android:color="#FF00C853" android:offset="0.6" />
+                    <item android:color="#FF00A844" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M101,76.5C93,77.5 86,86 85,98C84,108 85.5,116 88,122C88.5,121 91,114 94,109.5C98,104 103,103 107,104C103,94 101,84 101,76.5Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="90.9" android:startY="76.5" android:endX="95.5" android:endY="122">
+                    <item android:color="#FF00D26A" android:offset="0" />
+                    <item android:color="#FF00B050" android:offset="0.6" />
+                    <item android:color="#FF00883E" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <path android:pathData="M101.5,76C93,83.5 91,94.5 96.5,102C101,108 107,113.5 113.5,118C117.5,120.8 120,122 120,122C121,118 121.5,111 120,102C118,92 113,83 107,78C104.5,76 102.5,75.8 101.5,76Z">
+            <aapt:attr name="android:fillColor">
+                <gradient android:type="linear" android:startX="96.4" android:startY="75.8" android:endX="112.7" android:endY="122">
+                    <item android:color="#FFFFC820" android:offset="0" />
+                    <item android:color="#FFF5A623" android:offset="0.35" />
+                    <item android:color="#FFEA820B" android:offset="0.75" />
+                    <item android:color="#FFD96800" android:offset="1" />
+                </gradient>
+            </aapt:attr>
+        </path>
+        <group android:rotation="-6" android:pivotX="104.5" android:pivotY="104.5">
+            <path android:pathData="M95,104.5a9.5,4.2 0 1,0 19,0a9.5,4.2 0 1,0 -19,0Z" android:fillColor="#00E599" android:fillAlpha="0.82" />
+        </group>
+        <path android:pathData="M99.8,72.8a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0Z" android:fillColor="#FFBE0B" />
+    </group>
+</vector>

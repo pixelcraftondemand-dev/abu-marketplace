@@ -1,0 +1,24 @@
+{
+  "appId": "shop.abumarketplace.app",
+  "appName": "ABU Marketplace",
+  "webDir": "www",
+  "appendUserAgent": "ABUMarketplaceApp/1.0",
+  "backgroundColor": "#F5F7FA",
+  "loggingBehavior": "debug",
+  "server": {
+    "url": "https://www.abumarketplace.shop",
+    "errorPath": "offline.html"
+  },
+  "android": {
+    "backgroundColor": "#F5F7FA"
+  },
+  "ios": {
+    "scheme": "ABU Marketplace",
+    "contentInset": "never"
+  },
+  "plugins": {
+    "SystemBars": {
+      "insetsHandling": "disable"
+    }
+  }
+}

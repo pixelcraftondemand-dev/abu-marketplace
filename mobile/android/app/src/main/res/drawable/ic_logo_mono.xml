@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ABU emblem in one colour, for phones that tint app icons to match the wallpaper. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <group
+        android:scaleX="1.03"
+        android:scaleY="1.03"
+        android:translateX="-53.64"
+        android:translateY="-44.67">
+        <path android:pathData="M103,76C107,72 115,71.5 120,76.5C125,82 125,91 122,97C119,103 114,107 109,106C105,105 103,98 103,90Z" android:fillColor="#FFFFFF" android:fillAlpha="0.55" />
+        <path android:pathData="M101,76.5C93,77.5 86,86 85,98C84,108 85.5,116 88,122C88.5,121 91,114 94,109.5C98,104 103,103 107,104C103,94 101,84 101,76.5Z" android:fillColor="#FFFFFF" android:fillAlpha="0.55" />
+        <path android:pathData="M101.5,76C93,83.5 91,94.5 96.5,102C101,108 107,113.5 113.5,118C117.5,120.8 120,122 120,122C121,118 121.5,111 120,102C118,92 113,83 107,78C104.5,76 102.5,75.8 101.5,76Z" android:fillColor="#FFFFFF" />
+        <path android:pathData="M99.8,72.8a3.2,3.2 0 1,0 6.4,0a3.2,3.2 0 1,0 -6.4,0Z" android:fillColor="#FFFFFF" />
+    </group>
+</vector>

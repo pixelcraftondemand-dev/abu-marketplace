@@ -1,3 +1,5 @@
+import { tellAppTheme } from './nativeApp';
+
 export type ThemeMode = 'light' | 'dark';
 
 const THEME_STORAGE_KEY = 'abu_marketplace_theme';
@@ -41,6 +43,8 @@ export function applyTheme(theme: ThemeMode): void {
     root.setAttribute('data-theme', 'light');
     root.style.colorScheme = 'light';
   }
+  // In the phone app, the strip behind the phone's own buttons follows the shop's look.
+  tellAppTheme(theme);
 
   try {
     localStorage.setItem(THEME_STORAGE_KEY, theme);

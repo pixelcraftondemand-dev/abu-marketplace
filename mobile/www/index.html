@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ABU Marketplace</title>
+    <style>
+      :root { --page: #f5f7fa; --ink: #12202c; --muted: #5b6b78; --button: #002541; --on: #fff; }
+      @media (prefers-color-scheme: dark) {
+        :root { --page: #070f16; --ink: #e8eef4; --muted: #a7b6c2; --button: #00875a; --on: #fff; }
+      }
+      body { margin: 0; min-height: 100vh; min-height: 100svh; box-sizing: border-box; padding: 24px; display: flex;
+        flex-direction: column; align-items: center; justify-content: center; text-align: center;
+        background: var(--page); color: var(--ink); font: 17px/1.5 system-ui, sans-serif; }
+      svg { width: 72px; height: 72px; }
+      h1 { margin: 24px 0 8px; font-size: 24px; line-height: 1.25; }
+      p { margin: 0; max-width: 300px; color: var(--muted); }
+      a { margin-top: 32px; width: 100%; max-width: 300px; height: 56px; line-height: 56px; border-radius: 28px;
+        background: var(--button); color: var(--on); font-weight: 600; text-decoration: none; white-space: nowrap; }
+    </style>
+  </head>
+  <body>
+    <svg viewBox="70 58 70 70" fill="none" aria-hidden="true">
+      <defs>
+        <linearGradient id="r" x1="0%" y1="0%" x2="100%" y2="100%"><stop offset="0%" stop-color="#00E676"/><stop offset="60%" stop-color="#00C853"/><stop offset="100%" stop-color="#00A844"/></linearGradient>
+        <linearGradient id="l" x1="30%" y1="0%" x2="50%" y2="100%"><stop offset="0%" stop-color="#00D26A"/><stop offset="60%" stop-color="#00B050"/><stop offset="100%" stop-color="#00883E"/></linearGradient>
+        <linearGradient id="a" x1="15%" y1="0%" x2="70%" y2="100%"><stop offset="0%" stop-color="#FFC820"/><stop offset="35%" stop-color="#F5A623"/><stop offset="75%" stop-color="#EA820B"/><stop offset="100%" stop-color="#D96800"/></linearGradient>
+      </defs>
+      <rect x="70" y="58" width="70" height="70" rx="16" fill="#002541"/>
+      <path d="M103 76C107 72 115 71.5 120 76.5C125 82 125 91 122 97C119 103 114 107 109 106C105 105 103 98 103 90Z" fill="url(#r)"/>
+      <path d="M101 76.5C93 77.5 86 86 85 98C84 108 85.5 116 88 122C88.5 121 91 114 94 109.5C98 104 103 103 107 104C103 94 101 84 101 76.5Z" fill="url(#l)"/>
+      <path d="M101.5 76C93 83.5 91 94.5 96.5 102C101 108 107 113.5 113.5 118C117.5 120.8 120 122 120 122C121 118 121.5 111 120 102C118 92 113 83 107 78C104.5 76 102.5 75.8 101.5 76Z" fill="url(#a)"/>
+      <ellipse cx="104.5" cy="104.5" rx="9.5" ry="4.2" transform="rotate(-6 104.5 104.5)" fill="#00E599" fill-opacity="0.82"/>
+      <circle cx="103" cy="72.8" r="3.2" fill="#FFBE0B"/>
+    </svg>
+    <h1>We can't reach ABU Marketplace</h1>
+    <p>Check your internet connection, then try again.</p>
+    <a href="https://www.abumarketplace.shop/">Try again</a>
+    <script>
+      addEventListener('online', function () { location.replace('https://www.abumarketplace.shop/'); });
+    </script>
+  </body>
+</html>

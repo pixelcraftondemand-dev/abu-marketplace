@@ -1,0 +1,13 @@
+node_modules/
+*.jks
+*.keystore
+*.p12
+*.p8
+*.mobileprovision
+signing.properties
+
+# Finished app files
+release/
+
+# The app keeps its own lockfile, so `npm ci` installs the exact Capacitor versions.
+!package-lock.json

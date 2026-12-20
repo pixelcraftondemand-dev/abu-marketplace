@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">ABU Marketplace</string>
+    <string name="title_activity_main">ABU Marketplace</string>
+    <string name="package_name">shop.abumarketplace.app</string>
+    <string name="custom_url_scheme">shop.abumarketplace.app</string>
+</resources>
