@@ -13,8 +13,27 @@ export type OnlineMethod = keyof typeof ONLINE_PAYMENTS;
 /** In the order the checkout lists them. */
 export const ONLINE_METHODS: readonly OnlineMethod[] = ['anbarr', 'orange', 'afrimoney'];
 
-/** The ones the checkout shows. Orange Money and Afrimoney stay known, so older orders still read right. */
-export const CHECKOUT_METHODS: readonly OnlineMethod[] = ['anbarr'];
+/**
+ * Which mobile-money network a Sierra Leone number is on, from its first two local digits. The same
+ * table as Anbarr Pay's (`src/lib/networks.ts` there), so both always agree; Anbarr Pay also checks
+ * it again. Null for a number not yet long enough, or on a network Anbarr Pay can't collect from.
+ */
+const NETWORK_PREFIXES: Record<'orange' | 'afrimoney', string[]> = {
+  orange: ['72', '73', '74', '75', '76', '78', '79'],
+  afrimoney: ['30', '33', '77', '80', '88', '99'],
+};
+
+export function mobileMoneyNetwork(raw: string): 'orange' | 'afrimoney' | null {
+  let digits = String(raw || '').replace(/\D/g, '');
+  if (digits.startsWith('00232')) digits = digits.slice(5);
+  else if (digits.startsWith('232')) digits = digits.slice(3);
+  digits = digits.replace(/^0/, '');
+  if (digits.length !== 8) return null;
+  const prefix = digits.slice(0, 2);
+  if (NETWORK_PREFIXES.orange.includes(prefix)) return 'orange';
+  if (NETWORK_PREFIXES.afrimoney.includes(prefix)) return 'afrimoney';
+  return null;
+}
 
 export function isOnlineMethod(method: unknown): method is OnlineMethod {
   return ONLINE_METHODS.includes(method as OnlineMethod);

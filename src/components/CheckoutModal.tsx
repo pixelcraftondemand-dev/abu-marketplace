@@ -15,7 +15,7 @@ import {
 import { CartItem, LocationNode, MobileMoneyProvider, Order, OrderPaymentView, UserProfile } from '../types';
 import { OnlinePayment } from './OnlinePayment';
 import { PaymentMark } from './PaymentMark';
-import { CHECKOUT_METHODS, ONLINE_PAYMENTS, paymentMethodLabel } from '../lib/paymentMethods';
+import { ONLINE_METHODS, ONLINE_PAYMENTS, mobileMoneyNetwork, paymentMethodLabel } from '../lib/paymentMethods';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
 import { destinationForBasket, useMarket } from '../lib/market';
 import {
@@ -78,7 +78,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   // Optional: guests have no account email, and a missing address must never block a sale.
   const [email, setEmail] = useState(currentUser?.email || '');
   const [emailError, setEmailError] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState<MobileMoneyProvider>('cash');
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderError, setOrderError] = useState('');
   // One key per checkout: a double click, a reconnect or a manual retry replays the
@@ -90,6 +89,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   // Online payment is offered only where Anbarr Pay is configured on the server.
   const [methods, setMethods] = useState<MobileMoneyProvider[]>(['cash']);
   const [payerPhone, setPayerPhone] = useState('');
+  // Anbarr Pay is paid either straight from a mobile-money phone (no Anbarr Pay account) or from a wallet.
+  const [anbarrWay, setAnbarrWay] = useState<'phone' | 'wallet'>('phone');
+  const [payWithAnbarr, setPayWithAnbarr] = useState(false);
   const [pendingOrder, setPendingOrder] = useState<Order | null>(null);
   const [pendingPayment, setPendingPayment] = useState<OrderPaymentView | null>(null);
 
@@ -189,7 +191,17 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const abuDelivers = hasAbuDelivery(orderCountry);
   const currency = cartItems.length ? listingCurrency(cartItems[0].product) : market.currency;
   const money = (amount: number) => formatMoney(amount, currency, market.language);
-  const offered = abuDelivers ? CHECKOUT_METHODS.filter((method) => methods.includes(method)) : [];
+  const offered = abuDelivers ? ONLINE_METHODS.filter((method) => methods.includes(method)) : [];
+  const canPayByPhone = offered.includes('orange') || offered.includes('afrimoney');
+  const canPayByWallet = offered.includes('anbarr');
+  const payingNetwork = mobileMoneyNetwork(payerPhone || rawPhone);
+  // A network Anbarr Pay is switched off for counts as unknown.
+  const phoneMethod = payingNetwork && offered.includes(payingNetwork) ? payingNetwork : null;
+  const way = !canPayByWallet ? 'phone' : !canPayByPhone ? 'wallet' : anbarrWay;
+  // What the order is sent with. Null while Anbarr Pay is chosen but the paying number is not usable yet.
+  const chosenMethod: MobileMoneyProvider | null = !payWithAnbarr
+    ? 'cash'
+    : way === 'wallet' ? 'anbarr' : phoneMethod;
   const detected = abuDelivers ? detectCarrier(rawPhone) : { carrier: null } as ReturnType<typeof detectCarrier>;
 
   const subtotal = cartItems.reduce(
@@ -236,15 +248,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     await completeOrder();
   };
 
-  /** Choosing a network pre-fills the paying number with the delivery phone. */
-  const chooseMethod = (method: MobileMoneyProvider) => {
-    setPaymentMethod(method);
-    if (method !== 'cash' && method !== 'anbarr' && !payerPhone) setPayerPhone(rawPhone);
+  /** Choosing Anbarr Pay pre-fills the paying number with the delivery phone. */
+  const chooseAnbarr = (online: boolean) => {
+    setPayWithAnbarr(online);
+    if (online && !payerPhone) setPayerPhone(rawPhone);
   };
 
   const completeOrder = async () => {
     // The rendered disabled state can lag a second click by one frame; the ref cannot.
     if (inFlightRef.current) return;
+    if (!chosenMethod) {
+      setOrderError(t('Enter an Orange Money or Afrimoney number to pay with mobile money.'));
+      return;
+    }
     inFlightRef.current = true;
     setIsProcessing(true);
     setOrderError('');
@@ -258,13 +274,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         streetAddress: streetAddress.trim() || orderInfo.mainCity,
         landmark: landmark.trim(),
         email: email.trim() || undefined,
-        paymentMethod: abuDelivers ? paymentMethod : 'cash',
+        paymentMethod: abuDelivers ? chosenMethod : 'cash',
         idempotencyKey: idempotencyKey || undefined,
-        paymentPhone: paymentMethod === 'cash' || paymentMethod === 'anbarr' ? undefined : (payerPhone || rawPhone),
+        paymentPhone: chosenMethod === 'cash' || chosenMethod === 'anbarr' ? undefined : (payerPhone || rawPhone),
       });
       setIdempotencyKey(newOrderKey());
       const { payment, ...placed } = backendOrder;
-      if (paymentMethod !== 'cash' && payment && payment.status !== 'paid') {
+      if (chosenMethod !== 'cash' && payment && payment.status !== 'paid') {
         // The order is saved; the buyer now approves the payment on their phone, or on
         // Anbarr Pay's page, which brings them back to this order.
         setPendingOrder(placed as Order);
@@ -303,7 +319,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 {t('ABU Marketplace Secure Checkout')}
               </h2>
               <p className="text-[11px] text-[#cce6fe]">
-                {countryLabel(orderCountry)} · {currency} · {[...offered, 'cash' as const].map(paymentMethodLabel).join(' · ')}
+                {countryLabel(orderCountry)} · {currency} · {[...(offered.length ? ['Anbarr Pay'] : []), paymentMethodLabel('cash')].join(' · ')}
               </p>
             </div>
           </div>
@@ -630,9 +646,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <div className="space-y-2.5">
                 {/* 1. Cash on Delivery (Active) */}
                 <label
-                  onClick={() => chooseMethod('cash')}
+                  onClick={() => chooseAnbarr(false)}
                   className={`p-3 rounded border flex items-center justify-between cursor-pointer transition-colors ${
-                    paymentMethod === 'cash'
+                    !payWithAnbarr
                       ? 'border-[#00875A] bg-[#f2f9f5] dark:bg-emerald-950/30 shadow-xs'
                       : 'border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400 bg-white dark:bg-[#0E1720]'
                   }`}
@@ -654,72 +670,83 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     </div>
                   </div>
                   <div className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${
-                    paymentMethod === 'cash'
+                    !payWithAnbarr
                       ? 'border-[#00875A] bg-[#00875A] text-white'
                       : 'border-[#c1c8cf] dark:border-slate-600'
                   }`}>
-                    {paymentMethod === 'cash' && <Check className="w-3.5 h-3.5" />}
+                    {!payWithAnbarr && <Check className="w-3.5 h-3.5" />}
                   </div>
                 </label>
 
                 {/* 2. Online payment through Anbarr Pay: Sierra Leone only */}
-                {abuDelivers && CHECKOUT_METHODS.map((method) => {
-                  const brand = ONLINE_PAYMENTS[method];
-                  const available = offered.includes(method);
-                  const selected = paymentMethod === method;
+                {offered.length > 0 && (() => {
+                  const brand = ONLINE_PAYMENTS.anbarr;
                   return (
                     <button
                       type="button"
-                      key={method}
-                      disabled={!available}
-                      onClick={() => chooseMethod(method)}
-                      aria-pressed={selected}
-                      className={`w-full text-left p-3 rounded border flex items-center justify-between transition-colors ${
-                        !available
-                          ? 'cursor-not-allowed border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720]'
-                          : selected
-                            ? 'cursor-pointer shadow-xs bg-white dark:bg-[#0E1720]'
-                            : 'cursor-pointer border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400 bg-white dark:bg-[#0E1720]'
+                      onClick={() => chooseAnbarr(true)}
+                      aria-pressed={payWithAnbarr}
+                      className={`w-full text-left p-3 rounded border flex items-center justify-between transition-colors cursor-pointer bg-white dark:bg-[#0E1720] ${
+                        payWithAnbarr ? 'shadow-xs' : 'border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400'
                       }`}
-                      style={selected ? { borderColor: brand.color } : undefined}
+                      style={payWithAnbarr ? { borderColor: brand.color } : undefined}
                     >
-                      <div className={`flex items-center gap-3 ${available ? '' : 'opacity-70'}`}>
-                        <PaymentMark method={method} />
+                      <div className="flex items-center gap-3">
+                        <PaymentMark method="anbarr" />
                         <div>
                           <div className="font-bold text-xs sm:text-sm text-[#1A242D] dark:text-slate-100">{brand.name}</div>
                           <div className="text-[11px] text-[#5B6874] dark:text-slate-400">
-                            {method === 'anbarr'
-                              ? t('Pay from your Anbarr Pay wallet with your PIN')
-                              : t('Approve the payment on your phone with your PIN')}
+                            {canPayByPhone
+                              ? t('Pay now with Orange Money or Afrimoney. No Anbarr Pay account needed.')
+                              : t('Pay from your Anbarr Pay wallet with your PIN')}
                           </div>
                         </div>
                       </div>
-                      {available ? (
-                        <div
-                          className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${selected ? 'text-white' : 'border-[#c1c8cf] dark:border-slate-600'}`}
-                          style={selected ? { backgroundColor: brand.color, borderColor: brand.color } : undefined}
-                        >
-                          {selected && <Check className="w-3.5 h-3.5" />}
-                        </div>
-                      ) : (
-                        <span className="ml-3 shrink-0 whitespace-nowrap rounded bg-amber-100 px-2 py-1 text-[11px] font-bold text-amber-900 dark:bg-amber-400/15 dark:text-amber-200">
-                          {t('Coming soon')}
-                        </span>
-                      )}
+                      <div
+                        className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${payWithAnbarr ? 'text-white' : 'border-[#c1c8cf] dark:border-slate-600'}`}
+                        style={payWithAnbarr ? { backgroundColor: brand.color, borderColor: brand.color } : undefined}
+                      >
+                        {payWithAnbarr && <Check className="w-3.5 h-3.5" />}
+                      </div>
                     </button>
                   );
-                })}
+                })()}
 
-                {paymentMethod === 'anbarr' && (
+                {payWithAnbarr && canPayByPhone && canPayByWallet && (
+                  <div role="radiogroup" aria-label={t('How to pay with Anbarr Pay')} className="grid grid-cols-2 gap-2">
+                    {([
+                      ['phone', t('Mobile money'), t('Orange Money or Afrimoney')],
+                      ['wallet', t('Anbarr Pay wallet'), t('Sign in and confirm with your PIN')],
+                    ] as const).map(([value, title, hint]) => (
+                      <button
+                        key={value}
+                        type="button"
+                        role="radio"
+                        aria-checked={way === value}
+                        onClick={() => setAnbarrWay(value)}
+                        className={`p-2.5 rounded border text-left cursor-pointer transition-colors ${
+                          way === value
+                            ? 'border-[#0E6E6B] bg-[#eef7f6] dark:bg-[#0E6E6B]/15'
+                            : 'border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400 bg-white dark:bg-[#0E1720]'
+                        }`}
+                      >
+                        <div className="text-xs font-bold text-[#1A242D] dark:text-slate-100">{title}</div>
+                        <div className="text-[11px] text-[#5B6874] dark:text-slate-400">{hint}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                {payWithAnbarr && way === 'wallet' && (
                   <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
                     {t('Anbarr Pay opens next. Sign in, confirm the total with your PIN, and you come back here. The seller starts preparing your order once it is paid.')}
                   </p>
                 )}
 
-                {(paymentMethod === 'orange' || paymentMethod === 'afrimoney') && (
+                {payWithAnbarr && way === 'phone' && (
                   <div className="space-y-1">
                     <label htmlFor="payer-phone" className="block text-xs font-bold text-[#1A242D] dark:text-slate-200">
-                      {paymentMethod === 'orange' ? t('Orange Money') : t('Afrimoney')}{' '}{t('number that will pay')}
+                      {t('Mobile-money number that will pay')}
                     </label>
                     <input
                       id="payer-phone"
@@ -729,10 +756,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       value={payerPhone}
                       onChange={(e) => setPayerPhone(e.target.value)}
                       placeholder="076 123 456"
+                      aria-describedby="payer-network"
                       className="w-full h-10 px-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-sm"
                     />
-                    <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
-                      {t('You will approve the payment on this phone. The seller starts preparing your order once it is paid.')}
+                    <p id="payer-network" className="text-[11px] text-[#5B6874] dark:text-slate-400">
+                      {phoneMethod
+                        ? t('{0} number. You will approve the payment on this phone. The seller starts preparing your order once it is paid.', { '0': ONLINE_PAYMENTS[phoneMethod].name })
+                        : t('Enter an Orange Money or Afrimoney number to pay with mobile money.')}
                     </p>
                   </div>
                 )}
@@ -762,7 +792,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               {/* Authorize Trigger Button */}
               <button
-                disabled={isProcessing}
+                disabled={isProcessing || !chosenMethod}
                 onClick={handleInitiatePayment}
                 className="w-full h-11 bg-[#D84315] hover:bg-[#b12d00] disabled:opacity-60 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer disabled:cursor-wait"
               >
@@ -770,9 +800,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <span>
                   {isProcessing
                     ? t('Placing Order...')
-                    : paymentMethod === 'cash'
+                    : !payWithAnbarr
                     ? t('Confirm Order with Pay on Delivery')
-                    : t('Pay {0} with {1}', { '0': money(totalAmount), '1': paymentMethodLabel(paymentMethod) })}
+                    : t('Pay {0} with {1}', { '0': money(totalAmount), '1': chosenMethod ? paymentMethodLabel(chosenMethod) : 'Anbarr Pay' })}
                 </span>
               </button>
             </div>

@@ -2169,6 +2169,125 @@ async function openAccountDeletion(viewport, label) {
  * them back to /order/<id>. Coming back without paying keeps the order and offers to carry on;
  * coming back paid shows it as paid.
  */
+/** Paying straight from a mobile-money phone: no Anbarr Pay account, no sign-in page. */
+async function openMobileMoneyCheckout(viewport, label) {
+  if (!MOCK_API) return;
+  const state = { body: null, paid: false, signInPage: false };
+  // Signed in to ABU only: the buyer has no Anbarr Pay account.
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_phone_buyer',
+      fullName: 'Fatmata Browser',
+      primaryEmailAddress: { emailAddress: 'fatmata@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  const payment = () => ({
+    status: state.paid ? 'paid' : 'processing',
+    method: 'orange',
+    attempt: 1,
+    instruction: state.paid ? null : 'Dial *715*1*0123456# on 076 123456 and approve with your Orange Money PIN.',
+    checkoutUrl: null,
+    message: '',
+    canRetry: false,
+    updatedAt: new Date().toISOString(),
+  });
+  const order = () => ({
+    id: 'ord-browser-phone',
+    trackingNumber: 'ABU-SL-PAY2-TEST',
+    items: state.body.items,
+    subtotalSLE: 15000,
+    deliveryFeeSLE: 35,
+    totalSLE: 15035,
+    recipientName: state.body.recipientName,
+    phone: state.body.phone,
+    destination: { id: 'freetown-central', name: 'Freetown (Central)', hubName: 'Freetown Hub', transitTime: 'Same-Day (2–4 hrs)', deliveryFeeSLE: 35 },
+    streetAddress: state.body.streetAddress,
+    landmark: state.body.landmark,
+    paymentMethod: 'orange',
+    paymentStatus: payment().status,
+    orderStatus: 'placed',
+    placedAt: '10:00',
+    estimatedDelivery: 'Same-Day (2–4 hrs)',
+  });
+  await page.route('https://pay.example/**', (route) => {
+    state.signInPage = true;
+    return route.fulfill({ contentType: 'text/html', body: '<h1>Sign in to pay</h1>' });
+  });
+  await page.route('**/api/payments/options', (route) =>
+    route.fulfill({ json: { success: true, data: { methods: ['cash', 'anbarr', 'orange', 'afrimoney'] } } }));
+  await page.route('**/api/notifications**', (route) =>
+    route.fulfill({ json: { success: true, data: [], unreadCount: 0, count: 0 } }));
+  await page.route('**/api/orders**', (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/api/orders/ord-browser-phone/payment') {
+      return route.fulfill({ json: { success: true, data: { paymentMethod: 'orange', payment: payment() } } });
+    }
+    if (path === '/api/orders' && request.method() === 'POST') {
+      state.body = JSON.parse(request.postData() || '{}');
+      return route.fulfill({ status: 201, json: { success: true, data: order(), payment: payment() } });
+    }
+    return route.fulfill({ json: { success: true, count: state.body ? 1 : 0, data: state.body ? [order()] : [] } });
+  });
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    const card = page.locator('article').filter({ hasText: 'Marble Tiles' }).filter({ visible: true }).first();
+    await card.waitFor({ state: 'visible', timeout: 30000 });
+    await card.getByRole('button', { name: 'Add to cart' }).click();
+    await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: 'Proceed to Checkout' }).click();
+    await page.getByPlaceholder('Enter mobile number').fill('076123456');
+    await page.getByPlaceholder('e.g. 24 Campbell Street, Brookfields').fill('24 Campbell Street');
+    await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
+    await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
+
+    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*No Anbarr Pay account needed/ });
+    await anbarr.waitFor({ state: 'visible' });
+    check(`${label}: Anbarr Pay offers mobile money with no account`, true);
+    check(`${label}: Orange Money and Afrimoney are not separate choices`,
+      !(await visible(page, page.getByRole('button', { name: /^(OM|AM)\b/ }))));
+    await anbarr.click();
+    const phoneWay = page.getByRole('radio', { name: /Mobile money/ });
+    check(`${label}: mobile money is chosen first`, (await phoneWay.getAttribute('aria-checked')) === 'true');
+    check(`${label}: the wallet is the other choice`, await visible(page, page.getByRole('radio', { name: /Anbarr Pay wallet/ })));
+    const number = page.locator('#payer-phone');
+    check(`${label}: the delivery phone is filled in`, (await number.inputValue()) === '076123456', await number.inputValue());
+    check(`${label}: its network is named`, await visible(page, page.getByText(/^Orange Money number\./)));
+    await number.fill('031234567');
+    const pay = page.getByRole('button', { name: /^Pay SLE .* with / });
+    check(`${label}: a QMoney number cannot pay`, await pay.isDisabled());
+    await number.fill('088123456');
+    check(`${label}: an Afrimoney number is recognised`, await visible(page, page.getByText(/^Afrimoney number\./)));
+    await number.fill('076123456');
+    const fits = await overflow(page);
+    check(`${label}: the payment step fits the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-choose.png` });
+
+    await page.getByRole('button', { name: /^Pay SLE .* with Orange Money$/ }).click();
+    const prompt = page.getByText(/Dial \*715\*1\*0123456#/);
+    await prompt.waitFor({ state: 'visible', timeout: 15000 });
+    check(`${label}: the order is sent as Orange Money with the paying number`,
+      state.body?.paymentMethod === 'orange' && state.body?.paymentPhone === '076123456', JSON.stringify({ m: state.body?.paymentMethod, p: state.body?.paymentPhone }));
+    check(`${label}: the buyer sees how to approve on the phone`, true);
+    check(`${label}: no Anbarr Pay sign-in page opened`, !state.signInPage && new URL(page.url()).host === new URL(BASE).host, page.url());
+    await page.screenshot({ path: `${OUT}/${label}-approve.png` });
+
+    state.paid = true;
+    const received = page.getByRole('heading', { name: 'Order Confirmed!' });
+    await received.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
+    check(`${label}: the order turns paid by itself`, await visible(page, received));
+    await page.screenshot({ path: `${OUT}/${label}-paid.png` });
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 async function openAnbarrPayCheckout(viewport, label) {
   if (!MOCK_API) return;
   const payPage = 'https://pay.example/?mode=gateway&session=CHK-BROWSER';
@@ -2311,6 +2430,8 @@ try {
   await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
   await openAnbarrPayCheckout({ width: 390, height: 844 }, 'anbarr-pay-phone');
   await openAnbarrPayCheckout({ width: 1440, height: 900 }, 'anbarr-pay-desktop');
+  await openMobileMoneyCheckout({ width: 390, height: 844 }, 'mobile-money-phone');
+  await openMobileMoneyCheckout({ width: 1440, height: 900 }, 'mobile-money-desktop');
   await openAccountDeletion({ width: 390, height: 844 }, 'account-deletion-phone');
   await openAccountDeletion({ width: 1440, height: 900 }, 'account-deletion-desktop');
   await openDesktop();
