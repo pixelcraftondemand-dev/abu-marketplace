@@ -2224,6 +2224,9 @@ async function openServiceBooking(viewport, label) {
     const dialog = page.getByRole('dialog', { name: 'Book Trade Technician Consultation' });
     await dialog.waitFor({ state: 'visible' });
     const phoneField = dialog.getByLabel('Your mobile number *');
+    check(`${label}: a signed-in customer's name is filled in`, (await dialog.locator('input[autocomplete="name"]').inputValue()) !== '');
+    await dialog.locator('input[autocomplete="name"]').fill('');
+    await phoneField.fill('');
 
     await page.getByRole('button', { name: 'Send booking request' }).click();
     check(`${label}: an empty booking names each missing field`,
@@ -2615,6 +2618,10 @@ async function openServicesForms(viewport, label) {
     check(`${label}: no unearned "Verified" badge`, !(await visible(page, dialog.getByText('Verified Artisan'))));
 
     const send = dialog.getByRole('button', { name: 'Send booking request' });
+    // Signed-in customers start with their own details; empty them to check the messages.
+    await dialog.locator('input[autocomplete="name"]').fill('');
+    await dialog.locator('input[autocomplete="tel-national"]').fill('');
+    await dialog.locator('[autocomplete="street-address"]').fill('');
     await send.click();
     check(`${label}: an empty booking names the missing name`, await visible(page, dialog.getByText('Enter your full name.')));
     check(`${label}: and the missing number`, await visible(page, dialog.getByText('Enter a mobile number.')));

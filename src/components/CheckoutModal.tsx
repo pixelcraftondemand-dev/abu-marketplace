@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { prefillFor, rememberDetails } from '../lib/savedDetails';
 import { 
   X, 
   ShieldCheck, 
@@ -67,16 +68,32 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onOpenAuth,
 }) => {
   const [step, setStep] = useState<'details' | 'payment' | 'awaiting_payment'>('details');
-  const [recipientName, setRecipientName] = useState(currentUser?.name || '');
-  const [rawPhone, setRawPhone] = useState(currentUser?.whatsappNumber || '');
+  // Signed-in buyers start with the details they used last time (or their account's), and can
+  // change any of them.
+  const [prefill] = useState(() => prefillFor(currentUser));
+  const [recipientName, setRecipientName] = useState(prefill.name);
+  const [rawPhone, setRawPhone] = useState(prefill.phone);
   const [selectedLocation, setSelectedLocation] = useState<LocationNode>(() =>
     destinationForBasket(cartItems, currentLocation),
   );
   const market = useMarket();
-  const [streetAddress, setStreetAddress] = useState('');
-  const [landmark, setLandmark] = useState('');
+  const [streetAddress, setStreetAddress] = useState(prefill.address);
+  const [landmark, setLandmark] = useState(prefill.landmark);
   // Optional: guests have no account email, and a missing address must never block a sale.
-  const [email, setEmail] = useState(currentUser?.email || '');
+  const [email, setEmail] = useState(prefill.email);
+  // The account often loads a moment after the window opens: fill only boxes still empty,
+  // never over what the buyer has typed.
+  const filledFor = React.useRef(currentUser?.id ?? '');
+  React.useEffect(() => {
+    if (!currentUser?.id || filledFor.current === currentUser.id) return;
+    filledFor.current = currentUser.id;
+    const later = prefillFor(currentUser);
+    setRecipientName((v) => v || later.name);
+    setRawPhone((v) => v || later.phone);
+    setStreetAddress((v) => v || later.address);
+    setLandmark((v) => v || later.landmark);
+    setEmail((v) => v || later.email);
+  }, [currentUser]);
   const [emailError, setEmailError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [orderError, setOrderError] = useState('');
@@ -279,6 +296,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         paymentPhone: chosenMethod === 'cash' || chosenMethod === 'anbarr' ? undefined : (payerPhone || rawPhone),
       });
       setIdempotencyKey(newOrderKey());
+      rememberDetails(currentUser?.id, { name: recipientName, phone: rawPhone, address: streetAddress, landmark });
       const { payment, ...placed } = backendOrder;
       if (chosenMethod !== 'cash' && payment && payment.status !== 'paid') {
         // The order is saved; the buyer now approves the payment on their phone, or on

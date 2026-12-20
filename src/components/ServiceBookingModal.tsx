@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { prefillFor, rememberDetails } from '../lib/savedDetails';
 import { X, Wrench, Banknote, Zap, Phone, AlertCircle, Star, CheckCircle2, MessageCircle } from 'lucide-react';
 import { BlueCollarService, UserProfile } from '../types';
 import { detectCarrier } from '../data/mockData';
@@ -69,13 +70,17 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   const ids = useId();
   const id = (name: string) => `${ids}-${name}`;
 
-  // Reset form state when the modal opens and when it closes. The booking is the
-  // customer's own declaration, so nothing is prefilled: a cached profile name or phone
-  // from another session must never appear in these fields.
+  // Each artisan opens a fresh form. A signed-in customer starts with their own name, phone
+  // and address from last time (or their account), stored per account so nobody else's
+  // details appear on a shared phone; every box can still be changed.
+  const userId = currentUser?.id;
+  const userRef = useRef(currentUser);
+  userRef.current = currentUser;
   const resetForm = useCallback(() => {
-    setCustomerName('');
-    setRawPhone('');
-    setLocation('');
+    const start = prefillFor(userRef.current);
+    setCustomerName(start.name);
+    setRawPhone(start.phone);
+    setLocation(start.address);
     setPreferredTime('');
     setIssueDescription('');
     setErrors({});
@@ -89,6 +94,15 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   useEffect(() => {
     resetForm();
   }, [service, resetForm]);
+
+  // The account can arrive after the window opens: fill only boxes that are still empty.
+  useEffect(() => {
+    if (!userId) return;
+    const later = prefillFor(userRef.current);
+    setCustomerName((v) => v || later.name);
+    setRawPhone((v) => v || later.phone);
+    setLocation((v) => v || later.address);
+  }, [userId]);
 
   // While a request is on its way the window stays put, so the answer is never lost.
   const close = useCallback(() => {
@@ -229,6 +243,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
         issueDescription: issueDescription.trim(),
       });
       setIsSubmitting(false);
+      rememberDetails(currentUser?.id, { name: customerName, phone: rawPhone, address: location });
       // The sent screen confirms it in place, with ways to reach the artisan straight away;
       // the shop's notice follows once it is closed, so it never covers those buttons.
       setSent(true);
