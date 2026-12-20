@@ -7,6 +7,34 @@
 -- This app authenticates with Clerk, so people are Clerk ids (`user_...`) stored as text,
 -- like orders.buyer_id and notifications.user_id. Safe to run more than once.
 
+-- An early setup script (docs/legal/row_level_security.sql) created a different
+-- service_bookings table (text id, client_id, district, ...) on some databases. The app never
+-- wrote to it. Keep it, under another name, rather than delete anything, so this table can be
+-- created with the columns the server uses. Its primary-key index is renamed too, since the
+-- new table's would otherwise clash with it.
+do $$
+begin
+  if exists (
+    select 1 from information_schema.tables
+    where table_schema = 'public' and table_name = 'service_bookings'
+  ) and not exists (
+    select 1 from information_schema.columns
+    where table_schema = 'public' and table_name = 'service_bookings' and column_name = 'told_email'
+  ) then
+    if exists (
+      select 1 from information_schema.tables
+      where table_schema = 'public' and table_name = 'service_bookings_legacy'
+    ) then
+      raise exception 'service_bookings has an old shape and service_bookings_legacy already exists; resolve by hand';
+    end if;
+    alter table public.service_bookings rename to service_bookings_legacy;
+    if exists (select 1 from pg_class where relname = 'service_bookings_pkey' and relkind = 'i') then
+      alter index public.service_bookings_pkey rename to service_bookings_legacy_pkey;
+    end if;
+  end if;
+end
+$$;
+
 create table if not exists public.service_bookings (
   id uuid primary key default gen_random_uuid(),
   service_id text not null,
