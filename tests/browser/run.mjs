@@ -2054,6 +2054,117 @@ async function openShopInFrench(viewport, label) {
 }
 
 /**
+ * The two pages the app store listings link to, and deleting an account from the account
+ * window: it says what to finish first, and deletes only after the shopper ticks that they
+ * understand.
+ */
+async function openAccountDeletion(viewport, label) {
+  if (!MOCK_API) return;
+  const phone = viewport.width < 768;
+  const first = await open(viewport, phone, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  try {
+    const { page } = first;
+    await page.goto(`${BASE}/privacy`, { waitUntil: 'domcontentloaded' });
+    const policy = page.getByRole('heading', { level: 1, name: 'Privacy Policy & Data Protection Statement' });
+    await policy.waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: /privacy opens the privacy policy as a page`, true);
+    check(`${label}: its tab says what it is`, (await page.title()) === 'Privacy policy | ABU Marketplace', await page.title());
+    check(`${label}: the policy explains deleting an account`, await visible(page, page.getByRole('heading', { name: '4. Seeing Your Details and Deleting Your Account' })));
+    const fits = await overflow(page);
+    check(`${label}: the privacy page fits the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-privacy.png` });
+
+    await page.getByRole('link', { name: 'See how to delete your account' }).click();
+    const howTo = page.getByRole('heading', { level: 1, name: 'Delete your ABU account' });
+    await howTo.waitFor({ state: 'visible' });
+    check(`${label}: the policy links to /delete-account`, new URL(page.url()).pathname === '/delete-account', page.url());
+    check(`${label}: the page says what the stores keep`, await visible(page, page.getByRole('heading', { name: 'What the stores keep' })));
+    check(`${label}: and gives a way in for those who cannot sign in`, await visible(page, page.getByText(/Call us on \+232 71 110 054/)));
+    const fitsToo = await overflow(page);
+    check(`${label}: the delete-account page fits the screen`, fitsToo.scrollWidth <= fitsToo.innerWidth + 1, `${fitsToo.scrollWidth} > ${fitsToo.innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-delete-account.png`, fullPage: true });
+
+    await page.getByRole('button', { name: 'Delete my account' }).click();
+    await page.getByRole('dialog', { name: 'Account authentication' }).getByRole('heading', { name: 'Sign in to ABU' }).waitFor({ state: 'visible' });
+    check(`${label}: a signed-out visitor is asked to sign in first`, true);
+    check(
+      `${label}: and the wish to delete outlives the sign-in`,
+      (await page.evaluate(() => sessionStorage.getItem('abu_delete_account_next'))) === '1',
+    );
+  } catch (err) {
+    check(`${label} pages flow completed without throwing`, false, err.message);
+    await first.page.screenshot({ path: `${OUT}/${label}-pages-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await first.context.close();
+  }
+
+  // Signed in: one order still on its way, then nothing left, then deleted.
+  const second = await open(viewport, phone, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_buyer',
+      fullName: 'Aminata Browser',
+      primaryEmailAddress: { emailAddress: 'aminata@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  const state = { blockers: [{ code: 'ORDER_IN_PROGRESS', count: 1 }], deleted: false };
+  try {
+    const { page } = second;
+    await page.route('**/api/custom-auth/me', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          isAdmin: false,
+          user: { id: 'user_browser_buyer', name: 'Aminata Browser', email: 'aminata@example.test', role: 'buyer', image: '/abu-logo.svg' },
+        },
+      }),
+    );
+    await page.route('**/api/account/deletion', (route) => route.fulfill({ json: { success: true, blockers: state.blockers } }));
+    await page.route('**/api/account', (route) => {
+      if (route.request().method() !== 'DELETE') return route.fallback();
+      if (state.blockers.length) return route.fulfill({ status: 409, json: { success: false, blockers: state.blockers } });
+      state.deleted = true;
+      return route.fulfill({ json: { success: true, data: {} } });
+    });
+
+    await page.goto(`${BASE}/delete-account`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { level: 1, name: 'Delete your ABU account' }).waitFor({ state: 'visible', timeout: 30000 });
+    await page.getByRole('button', { name: 'Delete my account' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Account authentication' });
+    await dialog.getByRole('heading', { name: 'Finish these first' }).waitFor({ state: 'visible' });
+    check(`${label}: an order on its way stops the deletion`, await visible(page, dialog.getByText('You have an order in progress')));
+    check(`${label}: and says what to do`, await visible(page, dialog.getByText(/Wait until it is delivered and completed/)));
+    check(`${label}: no delete button while blocked`, !(await visible(page, dialog.getByRole('button', { name: 'Delete my account' }))));
+    await page.screenshot({ path: `${OUT}/${label}-blocked.png` });
+    await dialog.getByRole('button', { name: 'OK' }).click();
+    await dialog.getByRole('button', { name: 'Delete account' }).waitFor({ state: 'visible' });
+    check(`${label}: OK goes back to the account`, true);
+
+    state.blockers = [];
+    await dialog.getByRole('button', { name: 'Delete account' }).click();
+    await dialog.getByRole('heading', { name: 'Delete your account?' }).waitFor({ state: 'visible' });
+    check(`${label}: the account window names the account`, await visible(page, dialog.getByText(/This deletes aminata@example\.test for good/)));
+    const confirm = dialog.getByRole('button', { name: 'Delete my account' });
+    check(`${label}: deleting waits for the tick`, await confirm.isDisabled());
+    await page.screenshot({ path: `${OUT}/${label}-confirm.png` });
+    await dialog.getByRole('checkbox').check();
+    await confirm.click();
+    await page.getByText('Your account has been deleted').waitFor({ state: 'visible' });
+    check(`${label}: the account is deleted and the shopper is told`, state.deleted);
+    check(`${label}: the account window closes`, !(await visible(page, dialog)));
+  } catch (err) {
+    check(`${label} deletion flow completed without throwing`, false, err.message);
+    await second.page.screenshot({ path: `${OUT}/${label}-deletion-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await second.context.close();
+  }
+}
+
+/**
  * Paying with Anbarr Pay: the checkout hands the buyer to Anbarr Pay's own page, which sends
  * them back to /order/<id>. Coming back without paying keeps the order and offers to carry on;
  * coming back paid shows it as paid.
@@ -2200,6 +2311,8 @@ try {
   await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
   await openAnbarrPayCheckout({ width: 390, height: 844 }, 'anbarr-pay-phone');
   await openAnbarrPayCheckout({ width: 1440, height: 900 }, 'anbarr-pay-desktop');
+  await openAccountDeletion({ width: 390, height: 844 }, 'account-deletion-phone');
+  await openAccountDeletion({ width: 1440, height: 900 }, 'account-deletion-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();

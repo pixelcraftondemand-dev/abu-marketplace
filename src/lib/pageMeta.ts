@@ -9,7 +9,7 @@
 
 export const SITE_ORIGIN = 'https://www.abumarketplace.shop';
 
-export type PublicPage = 'marketplace' | 'services' | 'stores' | 'property' | 'credits';
+export type PublicPage = 'marketplace' | 'services' | 'stores' | 'property' | 'credits' | 'privacy' | 'delete-account';
 
 export interface PageMeta {
   /** The page's own address; other addresses that open it point here as canonical. */
@@ -54,6 +54,21 @@ export const PAGE_META: Record<PublicPage, PageMeta> = {
     aliases: ['/photography-credits'],
     title: 'Photography credits | ABU Marketplace',
     description: 'The photographers and licences behind the pictures on ABU Marketplace.',
+  },
+  // The app store listings link to these two addresses: keep them working.
+  privacy: {
+    path: '/privacy',
+    aliases: ['/privacy-policy'],
+    title: 'Privacy policy | ABU Marketplace',
+    description:
+      'What ABU Marketplace collects when you shop, sell or hire, who can see it, and how to delete your account.',
+  },
+  'delete-account': {
+    path: '/delete-account',
+    aliases: [],
+    title: 'Delete your account | ABU Marketplace',
+    description:
+      'How to delete your ABU Marketplace account on the website or in the app, what is deleted, and what the stores that sold to you keep.',
   },
 };
 

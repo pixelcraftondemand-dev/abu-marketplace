@@ -46,7 +46,8 @@ English, French and Portuguese.
 **Email:** a support address people can really reach (still to be chosen)
 **Phone:** +232 71 110 054
 **Website:** https://www.abumarketplace.shop
-**Privacy policy:** a web address for the privacy policy (still to be made: see PUBLISHING-STEPS.md)
+**Privacy policy:** https://www.abumarketplace.shop/privacy
+**Account deletion:** https://www.abumarketplace.shop/delete-account
 
 **App icon:** `play-icon-512.png` in this folder
 
@@ -59,6 +60,7 @@ English, French and Portuguese.
 **Keywords** (100 letters at most): shop,Sierra Leone,Freetown,marketplace,delivery,artisans,stores,Leones,pay on delivery
 **Primary category:** Shopping
 **Description:** the full description above
+**Privacy policy URL:** https://www.abumarketplace.shop/privacy
 
 ## Screenshots
 

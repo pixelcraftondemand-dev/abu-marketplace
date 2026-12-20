@@ -97,10 +97,10 @@ function withPageMeta(html: string, page: PageMeta): string {
 }
 
 /**
- * Writes services.html, stores.html, property.html and credits.html next to index.html, each
- * the same app with that page's own title, description and canonical address, so search
- * engines and link previews read the right page before any JavaScript runs. vercel.json
- * serves each file at its page's addresses.
+ * Writes a copy of index.html for every other page in PAGE_META (services.html,
+ * privacy.html, delete-account.html and so on), each the same app with that page's own title,
+ * description and canonical address, so search engines and link previews read the right page
+ * before any JavaScript runs. vercel.json serves each file at its page's addresses.
  */
 function pageCopies(): Plugin {
   let outDir = 'dist';

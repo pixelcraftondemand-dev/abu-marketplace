@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { ClerkFailed, ClerkLoaded, ClerkLoading, SignIn, SignUp } from '@clerk/react';
-import { LogOut, ShieldCheck, X } from 'lucide-react';
+import { LogOut, ShieldCheck, Trash2, X } from 'lucide-react';
 import type { UserProfile } from '../types';
 import { AbuLogo } from './AbuLogo';
+import { DeleteAccountFlow } from './DeleteAccountFlow';
 import { EcommerceDoodles } from './EcommerceDoodles';
 import { HappyShopperCart } from './HappyShopperCart';
 import { t } from '../lib/i18n';
@@ -53,6 +54,10 @@ export interface WhatsAppAuthModalProps {
   onOpenAdmin?: () => void;
   initialTab?: string;
   initialEmailMode?: string;
+  /** Open straight on "Delete account" once signed in (from the /delete-account page). */
+  startWithDelete?: boolean;
+  /** The account was deleted: sign this device out. */
+  onAccountDeleted?: () => void;
 }
 
 export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
@@ -64,7 +69,18 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
   onOpenPrivacy,
   onOpenAdmin,
   initialEmailMode,
+  startWithDelete = false,
+  onAccountDeleted,
 }) => {
+  // "Delete account" replaces the account details while it is open; it starts open when the
+  // visitor came from the /delete-account page, and closes again with the dialog.
+  const [deleting, setDeleting] = useState(startWithDelete);
+  const [deleteSeed, setDeleteSeed] = useState({ open: false, start: startWithDelete });
+  if (deleteSeed.open !== isOpen || (isOpen && deleteSeed.start !== startWithDelete)) {
+    setDeleteSeed({ open: isOpen, start: startWithDelete });
+    setDeleting(isOpen && startWithDelete);
+  }
+
   // Sign-in / sign-up switch, seeded from the route that opened the modal. The seed is
   // applied while rendering (not in an effect) so opening the dialog from "Sign Up" paints
   // the sign-up form directly instead of flashing the sign-in form first.
@@ -93,7 +109,9 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
 
   // Send the visitor back to the origin they started on (www in production) instead of
   // the apex domain the Clerk dashboard names, which only redirects again.
-  const redirectUrl = typeof window !== 'undefined' ? window.location.origin : undefined;
+  // On the way to deleting the account, come back to the page that explains it.
+  const origin = typeof window !== 'undefined' ? window.location.origin : undefined;
+  const redirectUrl = origin && startWithDelete ? `${origin}/delete-account` : origin;
 
   // The scrim is solid rather than a backdrop blur: blurring the whole page behind the
   // dialog forces a fresh full-viewport snapshot on every repaint of the page or dialog.
@@ -137,7 +155,13 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
           <EcommerceDoodles className="opacity-90" weight="bold" simplified />
 
           <div className="relative z-10">
-            {currentUser ? (
+            {currentUser && deleting && onAccountDeleted ? (
+              <DeleteAccountFlow
+                accountLabel={currentUser.email || currentUser.name}
+                onBack={() => setDeleting(false)}
+                onDeleted={onAccountDeleted}
+              />
+            ) : currentUser ? (
               <div className="text-center">
                 <div className="mb-3 flex items-end justify-center gap-3">
                   <img
@@ -183,6 +207,16 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                   <button type="button" onClick={onClose} className="py-2 text-xs font-bold text-slate-700 hover:text-slate-900 dark:text-slate-300 dark:hover:text-white">
                     {t('Continue Shopping')}
                   </button>
+                  {onAccountDeleted && (
+                    <button
+                      type="button"
+                      onClick={() => setDeleting(true)}
+                      className="mx-auto flex items-center gap-1.5 py-1 text-[11px] font-bold text-slate-500 hover:text-rose-700 dark:text-slate-400 dark:hover:text-rose-300"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                      <span>{t('Delete account')}</span>
+                    </button>
+                  )}
                 </div>
               </div>
             ) : (

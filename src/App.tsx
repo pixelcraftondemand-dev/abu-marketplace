@@ -151,6 +151,8 @@ const AdminDisputes = lazyNamed(() => import('./components/AdminDisputes'), 'Adm
 const AdminStoreApprovals = lazyNamed(() => import('./components/AdminStoreApprovals'), 'AdminStoreApprovals');
 const ApplicationInbox = lazyNamed(() => import('./components/ApplicationInbox'), 'ApplicationInbox');
 const PhotographyCreditsView = lazy(() => import('./components/PhotographyCreditsView'));
+const PrivacyPolicyView = lazyNamed(() => import('./components/AccountInfoPages'), 'PrivacyPolicyView');
+const DeleteAccountInfoView = lazyNamed(() => import('./components/AccountInfoPages'), 'DeleteAccountInfoView');
 // Dialogs and drawers that open on a tap, kept out of the first download so the shop shows
 // sooner on a phone. Each one is fetched in the background once the page is up.
 const loadProductDetail = () => import('./components/ProductDetailModal');
@@ -197,6 +199,19 @@ function readStoredIntent(): VisitorIntent | null {
   }
 }
 
+const DELETE_AFTER_SIGN_IN_KEY = 'abu_delete_account_next';
+
+/** Clears the wish to delete the account after signing in; true when there was one. */
+function forgetDeleteAfterSignIn(): boolean {
+  try {
+    const wanted = sessionStorage.getItem(DELETE_AFTER_SIGN_IN_KEY) === '1';
+    sessionStorage.removeItem(DELETE_AFTER_SIGN_IN_KEY);
+    return wanted;
+  } catch {
+    return false;
+  }
+}
+
 /** Canonical URL for each browse view. Everything else keeps whatever path it already has. */
 const VIEW_PATHS: Record<string, string> = {
   marketplace: '/',
@@ -204,6 +219,8 @@ const VIEW_PATHS: Record<string, string> = {
   stores: '/stores',
   property: '/property',
   credits: '/credits',
+  privacy: '/privacy',
+  'delete-account': '/delete-account',
 };
 
 /** The product a shared link points at: /p/<id>, or the older ?product=<id>. */
@@ -220,6 +237,8 @@ const viewFromPath = (path: string): ViewMode | null => {
   if (path === '/stores' || path === '/showrooms') return 'stores';
   if (PROPERTY_PATHS.includes(path)) return 'property';
   if (path === '/credits' || path === '/photography-credits') return 'credits';
+  if (path === '/privacy' || path === '/privacy-policy') return 'privacy';
+  if (path === '/delete-account') return 'delete-account';
   return null;
 };
 
@@ -293,6 +312,24 @@ export default function App() {
     return 'signin';
   });
 
+  // "Delete my account" on /delete-account opens the account window on its delete step. A
+  // visitor who must sign in first may be sent back to this page by the sign-in, so the wish
+  // is kept for this tab until they are signed in or close the window.
+  const [authStartsWithDelete, setAuthStartsWithDelete] = useState(false);
+  const handleOpenDeleteAccount = () => {
+    setAuthStartsWithDelete(true);
+    if (!activeUser) {
+      try {
+        sessionStorage.setItem(DELETE_AFTER_SIGN_IN_KEY, '1');
+      } catch {
+        // Private mode: the wish lasts until a reload.
+      }
+      setAuthInitialTab('email');
+      setAuthInitialEmailMode('signin');
+    }
+    setIsWhatsAppAuthOpen(true);
+  };
+
   const handleOpenAuth = (mode: 'login' | 'register' | 'phone' = 'phone') => {
     if (mode === 'login') {
       setAuthInitialTab('email');
@@ -336,6 +373,8 @@ export default function App() {
 
   const handleCloseAuth = () => {
     setIsWhatsAppAuthOpen(false);
+    setAuthStartsWithDelete(false);
+    if (!activeUser) forgetDeleteAfterSignIn();
     // Dismissing the dialog without a session abandons the pending "Create Shop" too.
     if (!activeUser) setPendingMerchantHub(false);
     if (typeof window !== 'undefined') {
@@ -1296,6 +1335,33 @@ export default function App() {
     showToast(t('Signed out of account session'));
   };
 
+  /** Opens the privacy policy or the delete-account page at its own address, from the top. */
+  const openInfoPage = (view: 'privacy' | 'delete-account') => {
+    setActiveView(view);
+    if (typeof window === 'undefined') return;
+    const target = VIEW_PATHS[view];
+    if (window.location.pathname !== target) window.history.pushState({}, '', target);
+    window.scrollTo({ top: 0 });
+  };
+
+  const handleAccountDeleted = () => {
+    setIsWhatsAppAuthOpen(false);
+    setAuthStartsWithDelete(false);
+    // The session ended with the account; signing out only clears what this device still holds.
+    void signOut().catch(() => undefined);
+    setCurrentUser(null);
+    setIsAdmin(false);
+    setUserStoreNote(null);
+    showToast(t('Your account has been deleted'));
+  };
+
+  // Back from signing in on the way to deleting the account: carry on where they were.
+  useEffect(() => {
+    if (!activeUser || !forgetDeleteAfterSignIn()) return;
+    setAuthStartsWithDelete(true);
+    setIsWhatsAppAuthOpen(true);
+  }, [activeUser]);
+
   // Cart Handlers
   /**
    * One country per basket: an order is delivered inside its sellers' country and paid
@@ -1647,6 +1713,20 @@ export default function App() {
 
       {/* VIEW: PHOTOGRAPHY CREDITS (licences behind the seeded listing photos) */}
       {activeView === 'credits' && <DeferredView><PhotographyCreditsView onBack={() => setActiveView('property')} /></DeferredView>}
+
+      {/* VIEW: PRIVACY POLICY AND ACCOUNT DELETION (the pages the app store listings link to) */}
+      {activeView === 'privacy' && (
+        <DeferredView><PrivacyPolicyView onOpenDeleteAccount={() => openInfoPage('delete-account')} /></DeferredView>
+      )}
+      {activeView === 'delete-account' && (
+        <DeferredView>
+          <DeleteAccountInfoView
+            isSignedIn={Boolean(activeUser)}
+            onDeleteAccount={handleOpenDeleteAccount}
+            onOpenPrivacy={() => openInfoPage('privacy')}
+          />
+        </DeferredView>
+      )}
 
       {/* VIEW: MARKETPLACE PRODUCTS (CLEAN, MINIMALIST SHOP-BY-CATEGORY LAYOUT) */}
       {activeView === 'marketplace' && (
@@ -2658,9 +2738,11 @@ export default function App() {
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
         onOpenRiderQueue={() => setIsRiderQueueOpen(true)}
         onOpenLegal={(docId) => {
+          if (docId === 'privacy-policy') return openInfoPage('privacy');
           if (docId) setActiveLegalDocId(docId);
           setIsLegalModalOpen(true);
         }}
+        onOpenDeleteAccount={() => openInfoPage('delete-account')}
         onOpenCMS={isAdmin ? handleOpenCMS : undefined}
         onOpenStoreApprovals={isAdmin ? handleOpenApprovals : undefined}
       />
@@ -2810,6 +2892,8 @@ export default function App() {
         onOpenAdmin={isAdmin ? handleOpenCMS : undefined}
         initialTab={authInitialTab}
         initialEmailMode={authInitialEmailMode}
+        startWithDelete={authStartsWithDelete}
+        onAccountDeleted={handleAccountDeleted}
       />
       </MountWhenOpened>
 

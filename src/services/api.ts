@@ -1,5 +1,6 @@
 import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
+import type { DeletionBlocker } from '../lib/accountDeletion';
 import type { CountryCode, ExchangeRates } from '../lib/westAfrica';
 
 type ClerkTokenOptions = { skipCache?: boolean };
@@ -1181,6 +1182,28 @@ export const api = {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not delete your store');
     return data.data as { storeName: string; productsRemoved: number };
+  },
+
+  /** What must be finished before this account can be deleted. Empty means it can go now. */
+  async deletionBlockers(): Promise<DeletionBlocker[]> {
+    const res = await authFetch('/api/account/deletion');
+    if (!res.ok) return throwApiError(res, 'We could not check your account. Please try again.');
+    const data = await res.json();
+    return (data.blockers || []) as DeletionBlocker[];
+  },
+
+  /**
+   * Deletes the signed-in account. Resolves with the blockers instead when something must be
+   * finished first (the server answers 409 and changes nothing).
+   */
+  async deleteAccount(): Promise<{ deleted: true } | { deleted: false; blockers: DeletionBlocker[] }> {
+    const res = await authFetch('/api/account', { method: 'DELETE' });
+    if (res.status === 409) {
+      const data = await res.json().catch(() => ({}));
+      return { deleted: false, blockers: (data.blockers || []) as DeletionBlocker[] };
+    }
+    if (!res.ok) return throwApiError(res, 'We could not delete your account. Please try again.');
+    return { deleted: true };
   },
 
   /** Merchant: remove a product from the catalog. */

@@ -27,6 +27,7 @@ import {
   SupabaseConfigurationError,
   supabaseAdmin,
   withAuthCode,
+  type SessionUser,
 } from './server/supabase.js';
 import {
   approveSubmission,
@@ -146,6 +147,7 @@ import {
   sendOrderStatusUpdate,
 } from './server/mailer.js';
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
+import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
 import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
 import {
   AiToolsError,
@@ -687,6 +689,48 @@ app.post('/api/custom-auth/update-profile', requireSupabase, async (req: Request
     if (err instanceof SupabaseConfigurationError) return supabaseUnavailable(res);
     console.error('[auth] profile update failed:', err);
     res.status(500).json({ success: false, error: 'Could not update the profile.' });
+  }
+});
+
+// Account deletion (Google Play and the App Store require it). GET says what must be finished
+// first; DELETE removes the account, or answers 409 with the same list. server/accountDeletion.ts
+// decides what goes and what the stores keep.
+function accountToDelete(user: SessionUser) {
+  return { id: user.id, isStaff: isAdmin(user) || user.role === 'logistics_agent' };
+}
+
+app.get('/api/account/deletion', requireSupabase, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'account-deletion-check', 20, 10 * 60 * 1000)) return;
+  try {
+    const user = await getSessionUser(req);
+    if (!user) return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to delete your account' }));
+    res.json({ success: true, blockers: await findDeletionBlockers(accountToDelete(user)) });
+  } catch (err) {
+    if (err instanceof SupabaseConfigurationError) return supabaseUnavailable(res);
+    console.error('[account] deletion check failed:', err);
+    res.status(500).json({ success: false, error: 'We could not check your account. Please try again.' });
+  }
+});
+
+app.delete('/api/account', requireSupabase, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'account-deletion', 5, 10 * 60 * 1000)) return;
+  try {
+    const user = await getSessionUser(req);
+    if (!user) return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to delete your account' }));
+    const { secretKey } = getClerkKeys();
+    if (!secretKey) throw new Error('CLERK_SECRET_KEY is not set');
+    const clerk = createClerkClient({ secretKey });
+    const result = await deleteAccount(accountToDelete(user), (id) => clerk.users.deleteUser(id));
+    if (!result.ok) {
+      return res.status(409).json({ success: false, error: 'Your account cannot be deleted yet', blockers: result.blockers });
+    }
+    invalidateApprovedCache();
+    console.warn('[account] deleted', user.id, result.summary);
+    res.json({ success: true, data: result.summary });
+  } catch (err) {
+    if (err instanceof SupabaseConfigurationError) return supabaseUnavailable(res);
+    console.error('[account] deletion failed:', err);
+    res.status(500).json({ success: false, error: 'We could not delete your account. Please try again.' });
   }
 });
 

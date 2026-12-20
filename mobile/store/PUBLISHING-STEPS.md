@@ -19,10 +19,9 @@ address. It can take up to 30 days. Do not pay a middleman.
 
 ## 3. Finish these on the shop
 
-- [ ] A privacy policy at its own web address, such as https://www.abumarketplace.shop/privacy.
-      Today it opens only as a window from the footer, and both stores need a link.
-- [ ] A way to delete an account, inside the app and on a web page. Both stores require it for
-      apps with sign-in.
+- [x] A privacy policy at its own web address: https://www.abumarketplace.shop/privacy
+- [x] A way to delete an account, inside the app and on a web page. In the shop and the app:
+      Account, then Delete account. On the web: https://www.abumarketplace.shop/delete-account
 - [ ] A support email on the shop and the listing.
 
 ## 4. Open a Google Play account ($25, once)
@@ -47,12 +46,14 @@ download working by verifying before they apply there.
    the shop. Shop links open the Play version only after this.
 5. **Grow users > Store presence > Main store listing**: paste from `LISTING.md`.
 6. **App content**: fill in every form.
-   - Privacy policy: the address from step 3.
+   - Privacy policy: https://www.abumarketplace.shop/privacy
    - App access: give Google a test account to sign in with. Make one just for them.
    - Ads: no.
    - Data safety: match the privacy policy (name, email, phone, delivery address, approximate
      location when the shopper taps "Use my location", orders).
-   - Account deletion: the web page from step 3.
+   - Account deletion: https://www.abumarketplace.shop/delete-account. Say that accounts are
+     deleted at once, and that past orders stay with the stores without the buyer's name, email,
+     phone or address.
 7. **Production > Create new release**, choose Sierra Leone as the country, send for review.
 8. On the shop, point `ANDROID_APP.href` in `src/lib/installApp.ts` at the Play page, so "Get the
    ABU app" opens Google Play instead of downloading the file.

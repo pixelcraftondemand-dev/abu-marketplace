@@ -1,3 +1,5 @@
+import { SITE_CONTACT } from '../../lib/contact';
+
 export interface LegalDocument {
   id: string;
   slug: string;
@@ -64,9 +66,9 @@ export const LEGAL_DOCS: LegalDocument[] = [
     id: 'privacy-policy',
     slug: 'privacy',
     title: 'Privacy Policy & Data Protection Statement',
-    shortDescription: 'How ABU Marketplace collects, utilizes, safeguards, and isolates user personal data and order records.',
-    effectiveDate: 'October 1, 2026',
-    version: '2.1.0',
+    shortDescription: 'What ABU Marketplace collects, who can see it, and how to delete your account.',
+    effectiveDate: 'December 20, 2026',
+    version: '2.2.0',
     category: 'privacy',
     sections: [
       {
@@ -75,7 +77,9 @@ export const LEGAL_DOCS: LegalDocument[] = [
         bullets: [
           'Account Details: Full name, verified mobile phone number (Orange or Africell), role (buyer, merchant, artisan, admin).',
           'Delivery Information: Delivery district (Western Area, Bo, Makeni, Kenema, Kono), street address, and nearby landmarks.',
-          'Sign-in and Device Records: When you signed in, and the type of device and browser you used.'
+          'Sign-in and Device Records: When you signed in, and the type of device and browser you used.',
+          'Location, only if you allow it: your phone or browser\'s approximate position, used on your device to choose the nearest delivery area. Only the chosen area is remembered, on your device.',
+          'Photos and Listings: pictures and details you add to a listing or store are shown publicly with it.'
         ]
       },
       {
@@ -83,8 +87,8 @@ export const LEGAL_DOCS: LegalDocument[] = [
         content: 'We do not sell, rent, monetize, or trade customer personal data to third parties. Customer contact details are shared only with the assigned provincial courier exclusively for dispatching the ordered merchandise.'
       },
       {
-        heading: '3. Data Security & Buyer Privacy Protection',
-        content: 'We protect your account and order details and limit who can see them. Merchants cannot view other merchants\' sales records or private customer addresses.',
+        heading: '3. Who Can See Your Details',
+        content: 'We limit who can see your account and order details. Merchants cannot view other merchants\' sales records or private customer addresses.',
         bullets: [
           'Buyer records are strictly private: only the purchasing customer and assigned courier can access order shipment details.',
           'Merchants can only open their own storefront, products and orders.',
@@ -92,8 +96,13 @@ export const LEGAL_DOCS: LegalDocument[] = [
         ]
       },
       {
-        heading: '4. User Data Rights & Erasure',
-        content: 'Under national privacy regulations and international data standards, users have the right to inspect, export, or delete their profile and order history by contacting our Data Protection Officer at privacy@abu-marketplace.sl.'
+        heading: '4. Seeing Your Details and Deleting Your Account',
+        content: `You can see your orders in your account at any time. You can delete your account yourself, on the website or in the ABU app: open your account and choose Delete account. The steps are also at www.abumarketplace.shop/delete-account. For any question about your details, call ${SITE_CONTACT.phoneDisplay} or visit us at ${SITE_CONTACT.addressLine}.`,
+        bullets: [
+          'Deleted at once: your profile (name, email address, phone number and picture), your sign-in, your notifications, your reviews and star ratings, and items you listed for sale on your own.',
+          'Kept by the stores that sold them: your past orders, their payments and any disputes about them, without your name, email address, phone number or delivery address.',
+          'Finish first: an order still on its way, a live store, or a sale of your own item that has not been delivered yet.'
+        ]
       }
     ]
   },

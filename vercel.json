@@ -32,6 +32,14 @@
       "destination": "/credits.html"
     },
     {
+      "source": "/(privacy|privacy-policy)",
+      "destination": "/privacy.html"
+    },
+    {
+      "source": "/delete-account",
+      "destination": "/delete-account.html"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }

@@ -27,8 +27,17 @@ interface FooterProps {
   /** The courier's own queue of assigned deliveries. */
   onOpenRiderQueue?: () => void;
   onOpenLegal?: (docId?: string) => void;
+  /** The public page that explains how to delete an account. */
+  onOpenDeleteAccount?: () => void;
   onOpenCMS?: () => void;
   onOpenStoreApprovals?: () => void;
+}
+
+/** A footer link that opens its page inside the shop, and still works as a plain address. */
+function openPage(event: React.MouseEvent<HTMLAnchorElement>, open: () => void) {
+  if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+  event.preventDefault();
+  open();
 }
 
 export const Footer: React.FC<FooterProps> = ({
@@ -39,6 +48,7 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenOrderTracking,
   onOpenRiderQueue,
   onOpenLegal,
+  onOpenDeleteAccount,
   onOpenCMS,
   onOpenStoreApprovals,
 }) => {
@@ -190,13 +200,14 @@ export const Footer: React.FC<FooterProps> = ({
                 </button>
               </li>
               <li>
-                <button
-                  onClick={() => onOpenLegal && onOpenLegal('privacy-policy')}
+                <a
+                  href="/privacy"
+                  onClick={(event) => openPage(event, () => onOpenLegal?.('privacy-policy'))}
                   className="hover:text-white hover:underline flex items-center gap-2 text-left cursor-pointer transition-colors"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-[#8df7c1] shrink-0" />
                   <span>{t('Privacy & Buyer Protection')}</span>
-                </button>
+                </a>
               </li>
               {onOpenCMS && (
                 <li>
@@ -295,12 +306,21 @@ export const Footer: React.FC<FooterProps> = ({
             {t('Terms of Service')}
           </button>
           <span>•</span>
-          <button 
-            onClick={() => onOpenLegal && onOpenLegal('privacy-policy')}
+          <a
+            href="/privacy"
+            onClick={(event) => openPage(event, () => onOpenLegal?.('privacy-policy'))}
             className="hover:text-white hover:underline cursor-pointer"
           >
             {t('Privacy Policy')}
-          </button>
+          </a>
+          <span>•</span>
+          <a
+            href="/delete-account"
+            onClick={(event) => openPage(event, () => onOpenDeleteAccount?.())}
+            className="hover:text-white hover:underline cursor-pointer"
+          >
+            {t('Delete account')}
+          </a>
           <span>•</span>
           <button 
             onClick={() => onOpenLegal && onOpenLegal('merchant-terms')}

@@ -311,7 +311,7 @@ export interface PropertyListing {
   listedAt: string;
 }
 
-export type ViewMode = 'marketplace' | 'services' | 'stores' | 'property' | 'credits';
+export type ViewMode = 'marketplace' | 'services' | 'stores' | 'property' | 'credits' | 'privacy' | 'delete-account';
 
 // ----------------------------------------------------
 // USER AUTHENTICATION (WHATSAPP, GOOGLE, APPLE, PHONE)
