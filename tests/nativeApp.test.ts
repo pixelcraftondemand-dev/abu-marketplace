@@ -3,7 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { APP_ONLY_STYLES, isNativeAppAgent } from '../src/lib/nativeApp.ts';
+import { APP_ONLY_STYLES, FALLBACK_BARS, barSpace, isNativeAppAgent } from '../src/lib/nativeApp.ts';
 
 /**
  * The phone app (mobile/) is the shop in a native window. These check that the app, the shop
@@ -62,4 +62,16 @@ test('signing keys never go into the project', () => {
 test('Google sign-in, which Google blocks inside apps, is hidden only in the app', () => {
   assert.match(APP_ONLY_STYLES, /^html\[data-native-app\] \.cl-socialButtonsRoot/);
   assert.match(APP_ONLY_STYLES, /display: none/);
+});
+
+test('inside the app the shop leaves room for the phone clock bar and Back/Home buttons', () => {
+  // The phone reports its bars: use them.
+  assert.deepEqual(barSpace({ top: 32, bottom: 24 }, 800, 800), { top: 32, bottom: 24 });
+  // The app window already stops at the bars (page shorter than the screen): no extra room.
+  assert.deepEqual(barSpace({ top: 0, bottom: 0 }, 800, 712), { top: 0, bottom: 0 });
+  // Drawn under the bars with nothing reported: the usual Android sizes.
+  assert.deepEqual(barSpace({ top: 0, bottom: 0 }, 800, 800), { ...FALLBACK_BARS });
+  assert.match(APP_ONLY_STYLES, /header\.sticky \{ padding-top: var\(--app-top/);
+  assert.match(APP_ONLY_STYLES, /\[data-bottom-bar\] \{ padding-bottom: calc\(0\.375rem \+ var\(--app-bottom/);
+  assert.match(APP_ONLY_STYLES, /\.fixed\.inset-0 \{ top: var\(--app-top, 0px\); bottom: var\(--app-bottom/);
 });

@@ -99,8 +99,44 @@ export function closeTopmost(doc: Document = document): boolean {
  * Google does not allow its sign-in page inside phone apps, so the app hides "Continue with
  * Google" and people sign in with the code sent to their email, as on the website.
  */
-export const APP_ONLY_STYLES =
-  'html[data-native-app] .cl-socialButtonsRoot, html[data-native-app] .cl-dividerRow { display: none !important; }';
+export const APP_ONLY_STYLES = [
+  'html[data-native-app] .cl-socialButtonsRoot, html[data-native-app] .cl-dividerRow { display: none !important; }',
+  // Keep the shop between the phone's status bar (clock, battery) and its Back/Home buttons.
+  // The header's navy reaches up behind the clock; the bottom tabs' colour reaches down behind
+  // the buttons; full-screen windows and sheets stop at both bars.
+  'html[data-native-app] header.sticky { padding-top: var(--app-top, 0px); }',
+  'html[data-native-app] .fixed.inset-0 { top: var(--app-top, 0px); bottom: var(--app-bottom, 0px); }',
+  'html[data-native-app] [data-bottom-bar] { padding-bottom: calc(0.375rem + var(--app-bottom, 0px)) !important; }',
+  'html[data-native-app] body { padding-bottom: var(--app-bottom, 0px); }',
+].join('\n');
+
+/** Space the phone's own bars take when the app draws the page underneath them. */
+export const FALLBACK_BARS = { top: 44, bottom: 48 } as const;
+
+/**
+ * How much room to leave at the top and bottom, in CSS pixels. The phone reports its bars when
+ * it can; when the app window already stops at the bars (the page is shorter than the screen),
+ * no room is needed; otherwise the usual Android bar sizes are used.
+ */
+export function barSpace(reported: { top: number; bottom: number }, screenHeight: number, pageHeight: number) {
+  if (reported.top > 0 || reported.bottom > 0) return reported;
+  if (screenHeight - pageHeight > 16) return { top: 0, bottom: 0 };
+  return { ...FALLBACK_BARS };
+}
+
+function fitBetweenSystemBars() {
+  const probe = document.createElement('div');
+  probe.style.cssText =
+    'position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)';
+  document.body.append(probe);
+  const styles = getComputedStyle(probe);
+  const reported = { top: parseFloat(styles.paddingTop) || 0, bottom: parseFloat(styles.paddingBottom) || 0 };
+  probe.remove();
+  const space = barSpace(reported, window.screen.height, window.innerHeight);
+  const root = document.documentElement.style;
+  root.setProperty('--app-top', `${space.top}px`);
+  root.setProperty('--app-bottom', `${space.bottom}px`);
+}
 
 /** Called once at start-up: Back closes what is open before it leaves the page. */
 export function startNativeApp(): void {
@@ -109,5 +145,7 @@ export function startNativeApp(): void {
   const style = document.createElement('style');
   style.textContent = APP_ONLY_STYLES;
   document.head.append(style);
+  fitBetweenSystemBars();
+  window.addEventListener('orientationchange', () => setTimeout(fitBetweenSystemBars, 300));
   window.abuBack = () => closeTopmost();
 }
