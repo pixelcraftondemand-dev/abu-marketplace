@@ -18,6 +18,7 @@ export const DELETION_REMOVES = [
   i18nKey('Your profile: your name, email address, phone number and picture'),
   i18nKey('Your sign-in, so nobody can use the account again'),
   i18nKey('Your notifications'),
+  i18nKey('Artisan bookings you sent, and booking requests sent to you'),
   i18nKey('Your reviews and star ratings'),
   i18nKey('Items you listed for sale on your own, and your store applications'),
 ];

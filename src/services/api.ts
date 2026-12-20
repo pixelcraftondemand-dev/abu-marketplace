@@ -117,6 +117,8 @@ async function throwApiError(res: Response, fallback: string): Promise<never> {
 
 /** What the API says after a booking request reached the artisan. */
 export interface BookingResult {
+  /** The saved booking; null only when the shop runs without a database. */
+  bookingId: string | null;
   serviceId: string;
   providerName: string;
   providerPhone: string;

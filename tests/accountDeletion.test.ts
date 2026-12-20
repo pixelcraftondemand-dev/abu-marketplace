@@ -60,6 +60,11 @@ function seed() {
     product_reviews: [{ order_id: 'ord-done', product_id: 'lamp', buyer_id: ME, rating: 5 }, { order_id: 'x', product_id: 'lamp', buyer_id: someoneElse, rating: 3 }],
     order_reviews: [{ order_id: 'ord-done', store_id: 'store-bo', buyer_id: ME, rating: 5 }],
     notifications: [{ id: 'n1', user_id: ME }, { id: 'n2', user_id: someoneElse }],
+    service_bookings: [
+      { id: 'bk-sent', customer_id: ME, artisan_id: someoneElse, customer_phone: '+23276000000' },
+      { id: 'bk-received', customer_id: someoneElse, artisan_id: ME, customer_phone: '+23277000000' },
+      { id: 'bk-other', customer_id: someoneElse, artisan_id: 'user_third', customer_phone: '+23277000000' },
+    ],
     store_submissions: [
       { id: 'sub-pending', owner_id: ME, kind: 'store', status: 'pending', created_store_id: null },
       { id: 'sub-listing', owner_id: ME, kind: 'product', status: 'approved', created_store_id: 'listing-chair' },
@@ -111,7 +116,7 @@ test('deleting removes the person and keeps the sale without them', async () => 
   const signIns: string[] = [];
   const result = await deleteAccount(me, async (id) => signIns.push(id));
   assert.ok(result.ok);
-  assert.deepEqual(result.summary, { ordersCleared: 2, reviewsRemoved: 2, notificationsRemoved: 1, listingsRemoved: 1, applicationsRemoved: 1 });
+  assert.deepEqual(result.summary, { ordersCleared: 2, reviewsRemoved: 2, notificationsRemoved: 1, bookingsRemoved: 2, listingsRemoved: 1, applicationsRemoved: 1 });
   assert.deepEqual(signIns, [ME]);
 
   const kept = tables.orders.find((o) => o.id === 'ord-done')!;
@@ -127,6 +132,7 @@ test('deleting removes the person and keeps the sale without them', async () => 
 
   assert.deepEqual(tables.clerk_profiles.map((p) => p.clerk_id), [someoneElse]);
   assert.deepEqual(tables.notifications.map((n) => n.id), ['n2']);
+  assert.deepEqual(tables.service_bookings.map((b) => b.id), ['bk-other'], 'bookings sent and received go; others stay');
   assert.deepEqual(tables.product_reviews.map((r) => r.buyer_id), [someoneElse]);
   assert.equal(tables.order_reviews.length, 0);
   assert.deepEqual(tables.store_submissions.map((s) => s.id), ['sub-other']);

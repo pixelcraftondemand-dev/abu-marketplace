@@ -1295,4 +1295,5 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Enter a mobile number like {example}.", "Entrez un numéro de mobile comme {example}.", "Introduza um número de telemóvel como {example}."],
   ["Carpentry & Masonry", "Menuiserie et maçonnerie", "Carpintaria e alvenaria"],
   ["They will call you on {phone} to agree a time. Pay the {fee} callout fee in cash when they arrive.", "Il vous appellera au {phone} pour convenir d’une heure. Payez les frais de déplacement de {fee} en espèces à son arrivée.", "Vai ligar-lhe para o {phone} para combinar a hora. Pague a taxa de deslocação de {fee} em dinheiro quando chegar."],
+  ["Artisan bookings you sent, and booking requests sent to you", "Les réservations d’artisans que vous avez envoyées, et les demandes de réservation reçues", "As marcações de artesãos que enviou e os pedidos de marcação que recebeu"],
 ];

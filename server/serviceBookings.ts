@@ -6,10 +6,10 @@ import { createNotification } from './notifications.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 
 /**
- * Booking an artisan. There is no booking desk in between: the request goes straight to the
- * artisan who listed the service, in their ABU inbox and by email, with the customer's number,
- * so they can call to agree a time. A booking that reaches nobody is refused, never reported
- * to the customer as sent.
+ * Booking an artisan. Each request is saved, then goes straight to the artisan who listed the
+ * service, in their ABU inbox and by email, with the customer's number, so they can call to
+ * agree a time. A booking that reaches nobody is kept as 'undelivered' for support and refused
+ * to the customer, never reported as sent.
  */
 
 export interface ArtisanOwner {
@@ -64,9 +64,61 @@ export function bookingReachedArtisan(delivery: BookingDelivery): boolean {
   return delivery.inbox || delivery.email === 'sent';
 }
 
+/**
+ * Saves the request before anyone is told, so no booking exists only in a message. Null when
+ * the shop runs without a database (local development); a failed save throws.
+ */
+export async function saveBooking(
+  { service, owner }: BookableService,
+  request: BookingRequest,
+  customerId: string,
+): Promise<{ id: string } | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabaseAdmin
+    .from('service_bookings')
+    .insert({
+      service_id: service.id,
+      service_title: service.title,
+      artisan_id: owner?.id ?? null,
+      artisan_email: owner?.email ?? null,
+      customer_id: customerId,
+      customer_name: request.customerName,
+      customer_phone: internationalPhone(request.customerPhone, listingCountry(service)) || request.customerPhone,
+      location: request.location,
+      preferred_time: request.preferredTime || null,
+      issue_description: request.issueDescription || null,
+      callout_fee: service.calloutFeeSLE,
+      currency: listingCurrency(service),
+      status: 'requested',
+    })
+    .select('id')
+    .single();
+  if (error || !data) throw new Error(`Could not save the booking: ${error?.message ?? 'no row returned'}`);
+  return { id: String((data as { id: string }).id) };
+}
+
+/**
+ * Notes on the saved booking who was told. A failure here is only logged: the artisan has
+ * already been told, so the customer's request must still count as sent.
+ */
+export async function recordBookingDelivery(bookingId: string | null, delivery: BookingDelivery): Promise<void> {
+  if (!bookingId || !isSupabaseConfigured()) return;
+  const { error } = await supabaseAdmin
+    .from('service_bookings')
+    .update({
+      told_inbox: delivery.inbox,
+      told_email: delivery.email,
+      status: bookingReachedArtisan(delivery) ? 'requested' : 'undelivered',
+      updated_at: new Date().toISOString(),
+    })
+    .eq('id', bookingId);
+  if (error) console.error('[services] could not record who was told about booking', bookingId, error.message);
+}
+
 export async function notifyArtisanOfBooking(
   { service, owner }: BookableService,
   request: BookingRequest,
+  bookingId: string | null = null,
 ): Promise<BookingDelivery> {
   const delivery: BookingDelivery = { inbox: false, email: 'none' };
   if (!owner) return delivery;
@@ -80,7 +132,9 @@ export async function notifyArtisanOfBooking(
       'booking_new',
       `New booking request: ${service.title}`,
       `${request.customerName} (${phone}) wants you at ${request.location}${when}. Call them to agree a time.`,
-      { entityType: 'service', entityId: service.id, link: '/services' },
+      bookingId
+        ? { entityType: 'booking', entityId: bookingId, link: '/services' }
+        : { entityType: 'service', entityId: service.id, link: '/services' },
     );
     delivery.inbox = Boolean(row);
   }

@@ -68,7 +68,7 @@ export const LEGAL_DOCS: LegalDocument[] = [
     title: 'Privacy Policy & Data Protection Statement',
     shortDescription: 'What ABU Marketplace collects, who can see it, and how to delete your account.',
     effectiveDate: 'December 20, 2026',
-    version: '2.2.0',
+    version: '2.3.0',
     category: 'privacy',
     sections: [
       {
@@ -79,12 +79,13 @@ export const LEGAL_DOCS: LegalDocument[] = [
           'Delivery Information: Delivery district (Western Area, Bo, Makeni, Kenema, Kono), street address, and nearby landmarks.',
           'Sign-in and Device Records: When you signed in, and the type of device and browser you used.',
           'Location, only if you allow it: your phone or browser\'s approximate position, used on your device to choose the nearest delivery area. Only the chosen area is remembered, on your device.',
-          'Photos and Listings: pictures and details you add to a listing or store are shown publicly with it.'
+          'Photos and Listings: pictures and details you add to a listing or store are shown publicly with it.',
+          'Artisan Bookings: when you book an artisan, your name, mobile number, the job\'s location and what you describe are saved and sent to that artisan, so they can call you to agree a time.'
         ]
       },
       {
         heading: '2. Zero Selling of Personal Data',
-        content: 'We do not sell, rent, monetize, or trade customer personal data to third parties. Customer contact details are shared only with the assigned provincial courier exclusively for dispatching the ordered merchandise.'
+        content: 'We do not sell, rent, monetize, or trade customer personal data to third parties. Customer contact details are shared only with the assigned provincial courier, to deliver an order, and with an artisan you book, to arrange the job.'
       },
       {
         heading: '3. Who Can See Your Details',

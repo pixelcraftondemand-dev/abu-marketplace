@@ -149,7 +149,13 @@ import {
 } from './server/mailer.js';
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
-import { bookingReachedArtisan, findBookableService, notifyArtisanOfBooking } from './server/serviceBookings.js';
+import {
+  bookingReachedArtisan,
+  findBookableService,
+  notifyArtisanOfBooking,
+  recordBookingDelivery,
+  saveBooking,
+} from './server/serviceBookings.js';
 import { MAX_EXPERIENCE_YEARS, TRADE_CATEGORIES, validateArtisan, validateBooking } from './src/lib/serviceForms.js';
 import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
 import {
@@ -3687,7 +3693,10 @@ app.post('/api/services/book', async (req: Request, res: Response) => {
     const firstError = Object.values(errors)[0];
     if (firstError) return res.status(400).json({ success: false, error: firstError, fields: errors });
 
-    const delivery = await notifyArtisanOfBooking(found, request);
+    // Saved first, so a booking never exists only in a message; a failed save stops here.
+    const saved = await saveBooking(found, request, actor.id);
+    const delivery = await notifyArtisanOfBooking(found, request, saved?.id ?? null);
+    await recordBookingDelivery(saved?.id ?? null, delivery);
     if (!bookingReachedArtisan(delivery)) {
       console.error('[services] booking reached nobody:', found.service.id, delivery);
       return res.status(503).json({
@@ -3699,6 +3708,7 @@ app.post('/api/services/book', async (req: Request, res: Response) => {
     res.status(201).json({
       success: true,
       data: {
+        bookingId: saved?.id ?? null,
         serviceId: found.service.id,
         providerName: found.service.providerName,
         providerPhone: found.service.phone,

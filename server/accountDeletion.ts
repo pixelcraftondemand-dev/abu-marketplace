@@ -23,6 +23,7 @@ export interface DeletionSummary {
   ordersCleared: number;
   reviewsRemoved: number;
   notificationsRemoved: number;
+  bookingsRemoved: number;
   listingsRemoved: number;
   applicationsRemoved: number;
 }
@@ -135,6 +136,11 @@ export async function deleteAccount(
     (await removed('product_reviews', 'buyer_id', 'remove your product reviews')) +
     (await removed('order_reviews', 'buyer_id', 'remove your store reviews'));
   const notificationsRemoved = await removed('notifications', 'user_id', 'remove your notifications');
+  // Artisan bookings hold a name, a number and an address: the ones this person sent, and as an
+  // artisan, the ones sent to them.
+  const bookingsRemoved =
+    (await removed('service_bookings', 'customer_id', 'remove the bookings you sent')) +
+    (await removed('service_bookings', 'artisan_id', 'remove the booking requests sent to you'));
 
   // Single listings and store applications. A live store has already been deleted by its owner
   // (it is a blocker), so what is left here is theirs alone.
@@ -155,6 +161,6 @@ export async function deleteAccount(
 
   return {
     ok: true,
-    summary: { ordersCleared: orderIds.length, reviewsRemoved, notificationsRemoved, listingsRemoved, applicationsRemoved },
+    summary: { ordersCleared: orderIds.length, reviewsRemoved, notificationsRemoved, bookingsRemoved, listingsRemoved, applicationsRemoved },
   };
 }
