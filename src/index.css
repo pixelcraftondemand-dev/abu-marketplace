@@ -312,6 +312,11 @@ body {
   animation: abu-shopper-twinkle 2.2s ease-in-out infinite;
 }
 
+@keyframes bagi-bob {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
 @keyframes abu-shopper-bob {
   0%, 100% { transform: translateY(0) rotate(-2deg); }
   50% { transform: translateY(-3.5px) rotate(2deg); }

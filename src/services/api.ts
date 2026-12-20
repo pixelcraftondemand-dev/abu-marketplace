@@ -29,6 +29,15 @@ async function authHeaders(required = false, options?: ClerkTokenOptions): Promi
  * that was still being minted when the call started, lands here as a 401 that the retry
  * fixes instead of surfacing "please sign in again" to a signed-in visitor.
  */
+/** What the ABU assistant answers: its words plus live cards to show under them. */
+export interface AssistantReply {
+  reply: string;
+  action?: { type: string; label: string; payload?: string };
+  products?: Product[];
+  artisans?: BlueCollarService[];
+  orders?: { trackingNumber: string; status: string; total: number; currency: string }[];
+}
+
 async function authFetch(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = { ...(init.headers as Record<string, string> | undefined), ...await authHeaders(true) };
   const res = await fetch(path, { ...init, headers });
@@ -1352,11 +1361,12 @@ export const api = {
   async sendChatMessage(
     message: string,
     history?: { sender: 'user' | 'assistant'; text: string }[]
-  ): Promise<{ reply: string; action?: { type: string; label: string; payload?: string } }> {
+  ): Promise<AssistantReply> {
     try {
+      // Signed in, the assistant can show the person's own orders; signed out it still answers.
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await authHeaders(false).catch(() => ({}))) },
         body: JSON.stringify({ message, history }),
       });
       // Handle non-JSON error responses from the server
@@ -1365,7 +1375,13 @@ export const api = {
         throw new Error(text || 'Chatbot service unavailable');
       }
       const data = await res.json();
-      return { reply: data.reply, action: data.action };
+      return {
+        reply: data.reply,
+        action: data.action,
+        products: Array.isArray(data.products) ? data.products : [],
+        artisans: Array.isArray(data.artisans) ? data.artisans : [],
+        orders: Array.isArray(data.orders) ? data.orders : [],
+      };
     } catch (err) {
       console.warn('API error in chat, using versatile client fallback:', err);
       const query = message.toLowerCase();
@@ -1411,7 +1427,7 @@ export const api = {
       }
       if (query.includes('pay') || query.includes('money') || query.includes('cash')) {
         return {
-          reply: 'Orders on Abu Marketplace are fulfilled via Cash on Delivery / Pay on Delivery. Buyers physically inspect items upon delivery before completing payment in cash.',
+          reply: 'You can pay in cash when your order arrives, after checking it. Any other ways to pay are shown at checkout, with the total before you confirm.',
           action: { type: 'view_cart', label: 'View Cart' },
         };
       }

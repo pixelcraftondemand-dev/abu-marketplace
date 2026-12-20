@@ -3026,6 +3026,9 @@ export default function App() {
         }}
         onOpenCart={() => setIsCartOpen(true)}
         onOpenAuth={() => handleOpenAuth('login')}
+        onAddToCart={(p) => handleAddToCart(p, 1)}
+        onBookService={(srv) => setSelectedServiceToBook(srv)}
+        userName={activeUser?.name?.trim().split(/\s+/)[0] || undefined}
       />
 
       {/* Administrative Content Management System (CMS) */}

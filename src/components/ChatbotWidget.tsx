@@ -1,31 +1,29 @@
 import React, { useState, useRef, useEffect, useId } from 'react';
-import { 
-  MessageSquare, 
-  X, 
-  Send, 
-  Bot, 
-  User, 
-  Sparkles, 
-  ArrowRight, 
-  RotateCcw,
-  Minimize2,
-  ChevronDown
-} from 'lucide-react';
-import { api } from '../services/api';
-import { Category } from '../types';
+import { X, ArrowRight, RotateCcw, Plus, Truck, Wrench, Search, ArrowUp } from 'lucide-react';
+import { api, type AssistantReply } from '../services/api';
+import { BlueCollarService, Category, Product } from '../types';
 import { i18nKey, t } from '../lib/i18n';
+import { formatMoney, type CurrencyCode } from '../lib/westAfrica';
+import { useMarket } from '../lib/market';
 import { arrowStep, clampPosition, parseStoredPosition, settleToSide, type FloatBounds } from '../lib/floatingButton';
+import { BagiMascot } from './BagiMascot';
+
+type ChatOrder = NonNullable<AssistantReply['orders']>[number];
 
 interface ChatMessage {
   id: string;
   sender: 'user' | 'assistant';
   text: string;
-  timestamp: string;
+  /** Fixed words of the shop's own, translated when shown; AI replies are already in the person's language. */
+  translate?: boolean;
   action?: {
     type: string;
     label: string;
     payload?: string;
   };
+  products?: Product[];
+  artisans?: BlueCollarService[];
+  orders?: ChatOrder[];
 }
 
 interface ChatbotWidgetProps {
@@ -35,20 +33,57 @@ interface ChatbotWidgetProps {
   onSelectCategory: (category: Category) => void;
   onOpenCart: () => void;
   onOpenAuth?: () => void;
+  /** Adds a product found in the chat to the cart. */
+  onAddToCart?: (product: Product) => void;
+  /** Opens the booking form for an artisan found in the chat. */
+  onBookService?: (service: BlueCollarService) => void;
+  /** The signed-in person's first name, for the greeting. */
+  userName?: string;
 }
 
 const LAUNCHER_KEY = 'abu_assistant_position';
 const LAUNCHER_MARGIN = 12;
 const LAUNCHER_TOP = 72;
 
-const QUICK_QUESTIONS = [
-  { label: i18nKey('🏪 Create a Store'), query: 'How do I create a store or sell items as a vendor?' },
-  { label: i18nKey('🚚 Delivery & Transit'), query: 'How does delivery and shipping work across Sierra Leone?' },
-  { label: i18nKey('📦 Track My Order'), query: 'How can I track my order status?' },
-  { label: i18nKey('⚡ Solar Stations'), query: 'Tell me about solar generators and backup power equipment.' },
-  { label: i18nKey('🛠️ Trade Artisans'), query: 'Can I book blue-collar trade services like electricians?' },
-  { label: i18nKey('💵 Payment Methods'), query: 'What payment methods are supported on Abu Marketplace?' },
+/** One-tap questions. `query` is what the assistant is sent; `ask` asks the person first instead. */
+const QUICK_QUESTIONS: { label: string; query?: string; ask?: string }[] = [
+  { label: i18nKey('Find a product'), ask: i18nKey('What are you looking for? Type a product, like rice or a solar lamp.') },
+  { label: i18nKey('Where is my order?'), query: 'Where is my order?' },
+  { label: i18nKey('Hire an artisan'), query: 'I want to hire an artisan' },
+  { label: i18nKey('Delivery fees'), query: 'How much is delivery?' },
+  { label: i18nKey('How do I pay?'), query: 'How can I pay?' },
+  { label: i18nKey('Start selling'), query: 'How do I start selling on ABU?' },
 ];
+
+const ORDER_STAGE: Record<string, string> = {
+  placed: i18nKey('Order placed'),
+  packed: i18nKey('Packed'),
+  in_transit: i18nKey('On the way'),
+  delivered: i18nKey('Delivered'),
+};
+
+/** **Bold** in a reply, as the AI writes it; everything else stays plain text. */
+function Rich({ text }: { text: string }) {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  return (
+    <>
+      {parts.map((part, i) =>
+        part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <React.Fragment key={i}>{part}</React.Fragment>,
+      )}
+    </>
+  );
+}
+
+function greeting(userName?: string): ChatMessage {
+  return {
+    id: `welcome-${Date.now()}`,
+    sender: 'assistant',
+    translate: true,
+    text: userName
+      ? t('Hi {name}! I can find things on ABU, check your orders or book an artisan. What do you need?', { name: userName })
+      : i18nKey('Hi! I can find things on ABU, check your orders or book an artisan. What do you need?'),
+  };
+}
 
 export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
   onOpenMerchantHub,
@@ -57,18 +92,21 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
   onSelectCategory,
   onOpenCart,
   onOpenAuth,
+  onAddToCart,
+  onBookService,
+  userName,
 }) => {
+  const market = useMarket();
   const [isOpen, setIsOpen] = useState(false);
   const [inputMessage, setInputMessage] = useState('');
   const [isLoading, setIsLoading] = useState(false);
-  const [messages, setMessages] = useState<ChatMessage[]>([
-    {
-      id: 'welcome-1',
-      sender: 'assistant',
-      text: i18nKey('Hello! Welcome to Abu Marketplace. Ask me about a product, a delivery, an order or opening a store.'),
-      timestamp: i18nKey('Just now'),
-    },
-  ]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => [greeting(userName)]);
+  const [added, setAdded] = useState<Record<string, boolean>>({});
+
+  // Greet by name once the account loads, as long as the chat has not started.
+  useEffect(() => {
+    setMessages((prev) => (prev.length === 1 && prev[0].sender === 'assistant' ? [greeting(userName)] : prev));
+  }, [userName]);
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -190,16 +228,11 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     }
   }, [isOpen, messages, isLoading]);
 
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string, shownAs?: string) => {
     const text = (textToSend || inputMessage).trim();
     if (!text || isLoading) return;
 
-    const userMessage: ChatMessage = {
-      id: `usr-${Date.now()}`,
-      sender: 'user',
-      text,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-    };
+    const userMessage: ChatMessage = { id: `usr-${Date.now()}`, sender: 'user', text: shownAs ?? text };
 
     const updatedHistory = [...messages, userMessage];
     setMessages(updatedHistory);
@@ -215,8 +248,10 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
         id: `ast-${Date.now()}`,
         sender: 'assistant',
         text: response.reply,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
         action: response.action,
+        products: response.products,
+        artisans: response.artisans,
+        orders: response.orders,
       };
       setMessages((prev) => [...prev, assistantMessage]);
     } catch (err) {
@@ -225,8 +260,8 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
         {
           id: `ast-${Date.now()}`,
           sender: 'assistant',
-          text: i18nKey("I'm here to assist! You can ask about our catalog items, vendor stores, improving your account & sign-in experience, delivery routes across Sierra Leone, or order tracking."),
-          timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+          translate: true,
+          text: i18nKey('I could not reach the shop just now. Check your connection and try again.'),
         },
       ]);
     } finally {
@@ -250,16 +285,27 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     }
   };
 
-  const handleResetChat = () => {
-    setMessages([
-      {
-        id: 'welcome-reset',
-        sender: 'assistant',
-        text: i18nKey('Chat history cleared. How else can I assist you with shopping, selling, or account features today?'),
-        timestamp: i18nKey('Just now'),
-      },
-    ]);
+  const askQuick = (q: (typeof QUICK_QUESTIONS)[number]) => {
+    if (q.ask) {
+      setMessages((prev) => [...prev, { id: `ask-${Date.now()}`, sender: 'assistant', text: q.ask!, translate: true }]);
+      inputRef.current?.focus();
+      return;
+    }
+    if (q.query) handleSendMessage(q.query, t(q.label));
   };
+
+  const handleResetChat = () => {
+    setMessages([greeting(userName)]);
+    setAdded({});
+  };
+
+  const addFromChat = (product: Product) => {
+    onAddToCart?.(product);
+    setAdded((prev) => ({ ...prev, [product.id]: true }));
+  };
+
+  const money = (amount: number, currency?: string) =>
+    formatMoney(amount, (currency as CurrencyCode) || 'SLE', market.language);
 
   return (
     <>
@@ -271,17 +317,16 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
           className={`fixed z-40 flex items-center gap-2 ${launcherPos ? '' : 'bottom-24 md:bottom-5 right-4 sm:right-6'} ${launcherOnLeft ? 'flex-row-reverse' : ''} ${dragging ? '' : 'transition-[left,top] duration-200 ease-out motion-reduce:transition-none'}`}
           style={launcherPos ? { left: launcherPos.x, top: launcherPos.y } : undefined}
         >
-          {/* Quick Helper Teaser */}
           <button
+            type="button"
             onClick={() => setIsOpen(true)}
-            className="hidden sm:flex items-center gap-2 bg-white text-[#002541] px-3.5 py-2 rounded-full shadow-lg border border-[#E7ECF0] text-xs font-semibold hover:shadow-xl transition-all hover:scale-105 cursor-pointer"
+            className="hidden sm:flex items-center gap-2 bg-white dark:bg-[#0E1E2C] text-[#002541] dark:text-[#E6EEF5] px-3.5 py-2 rounded-full shadow-lg border border-[#E7ECF0] dark:border-[#1E3346] text-xs font-semibold hover:shadow-xl transition-all hover:scale-105 cursor-pointer"
           >
-            <Sparkles className="w-3.5 h-3.5 text-[#00875A]" />
-            <span>{t('Questions? Ask AI Assistant')}</span>
+            <span>{t('Ask Bagi, the ABU assistant')}</span>
           </button>
 
-          {/* Main Floating Circle Button */}
           <button
+            type="button"
             onClick={openFromLauncher}
             onPointerDown={onLauncherPointerDown}
             onPointerMove={onLauncherPointerMove}
@@ -289,13 +334,12 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             onPointerCancel={onLauncherPointerUp}
             onKeyDown={onLauncherKeyDown}
             style={{ touchAction: 'none' }}
-            className={`w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform select-none focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2 ${dragging ? 'scale-110 cursor-grabbing shadow-2xl' : 'hover:scale-105 active:scale-95 cursor-pointer'}`}
+            className={`w-14 h-14 rounded-full bg-[#002541] hover:bg-[#0B3B60] shadow-xl flex items-center justify-center relative transition-transform select-none ring-2 ring-[#8df7c1]/40 focus:ring-[#8df7c1] focus:ring-offset-2 ${dragging ? 'scale-110 cursor-grabbing shadow-2xl' : 'hover:scale-105 active:scale-95 cursor-pointer'}`}
             title={t('Ask AI Assistant · drag to move')}
             aria-label={t('Open Chatbot')}
             aria-describedby={moveHintId}
           >
-            <MessageSquare className="w-6 h-6 text-[#8df7c1]" />
-            <span className="absolute top-0 right-0 w-3.5 h-3.5 bg-[#00875A] border-2 border-white rounded-full"></span>
+            <BagiMascot size={34} cheeks={false} className="motion-safe:animate-[bagi-bob_3s_ease-in-out_infinite]" />
           </button>
           <span id={moveHintId} className="sr-only">
             {t('Drag the button, or use the arrow keys, to move it.')}
@@ -303,161 +347,213 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
         </div>
       )}
 
-      {/* Responsive Chat Window */}
+      {/* Chat window: the whole screen on a phone, a panel on larger screens */}
       {isOpen && (
-        <div className={`fixed bottom-4 ${launcherOnLeft ? 'left-3 sm:left-6' : 'right-3 sm:right-6'} z-50 w-[calc(100vw-24px)] sm:w-[390px] h-[540px] max-h-[85svh] bg-white rounded-2xl shadow-2xl border border-[#E7ECF0] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200`}>
+        <div
+          role="dialog"
+          aria-label={t('Bagi, the ABU assistant')}
+          className={`fixed inset-0 sm:inset-auto sm:bottom-5 ${launcherOnLeft ? 'sm:left-6' : 'sm:right-6'} z-50 sm:w-[400px] sm:h-[620px] sm:max-h-[86svh] bg-[#F4F6F8] dark:bg-[#08131C] sm:rounded-3xl shadow-2xl sm:border border-[#E1E8EF] dark:border-[#1B3347] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200`}
+        >
           {/* Header */}
-          <div className="bg-[#002541] text-white px-4 py-3 flex items-center justify-between shrink-0 shadow-xs">
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-full bg-[#0B3B60] border border-[#144b77] flex items-center justify-center relative">
-                <Bot className="w-4 h-4 text-[#8df7c1]" />
-                <span className="absolute bottom-0 right-0 w-2 h-2 bg-[#00875A] rounded-full ring-1 ring-[#002541]"></span>
-              </div>
-              <div>
-                <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5 leading-tight">
-                  <span>{t('ABU Assistant')}</span>
-                  <span className="bg-[#8df7c1]/20 text-[#8df7c1] text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase">
-                    {t('AI Support')}
-                  </span>
-                </div>
-                <p className="text-[10px] text-[#cce6fe] leading-none mt-0.5">
-                  {t('Instant Q&A · Sierra Leone Commerce')}
-                </p>
-              </div>
+          <div className="bg-[#002541] text-white px-4 py-3 flex items-center gap-3 shrink-0">
+            <div className="w-12 h-12 rounded-full bg-[#0B3B60] flex items-center justify-center shrink-0">
+              <BagiMascot size={32} />
             </div>
-
-            <div className="flex items-center gap-1">
-              <button
-                onClick={handleResetChat}
-                className="p-1.5 text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
-                title={t('Restart conversation')}
-              >
-                <RotateCcw className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="p-1.5 text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
-                title={t('Minimize chat')}
-              >
-                <Minimize2 className="w-3.5 h-3.5" />
-              </button>
-              <button
-                onClick={() => setIsOpen(false)}
-                className="p-1.5 text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] rounded transition-colors cursor-pointer"
-                title={t('Close chat')}
-              >
-                <X className="w-4 h-4" />
-              </button>
+            <div className="flex-1 min-w-0">
+              <p className="text-[17px] font-extrabold leading-tight">{t('Bagi · ABU assistant')}</p>
+              <p className="text-xs text-[#8df7c1] mt-0.5">{t('Finds products, orders and artisans')}</p>
             </div>
+            <button
+              type="button"
+              onClick={handleResetChat}
+              className="w-11 h-11 rounded-xl text-[#cce6fe] hover:text-white hover:bg-[#0B3B60] flex items-center justify-center transition-colors"
+              title={t('Restart conversation')}
+              aria-label={t('Restart conversation')}
+            >
+              <RotateCcw className="w-4.5 h-4.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsOpen(false)}
+              className="w-11 h-11 rounded-xl bg-[#0B3B60] hover:bg-[#144b77] text-white flex items-center justify-center transition-colors"
+              title={t('Close chat')}
+              aria-label={t('Close chat')}
+            >
+              <X className="w-5 h-5" />
+            </button>
           </div>
 
-          {/* Quick FAQ Pills Tray */}
-          <div className="bg-[#F8FAFC] border-b border-[#E7ECF0] px-3 py-2 shrink-0">
-            <div className="text-[10px] uppercase font-bold text-[#5B6773] tracking-wider mb-1.5">
-              {t('Quick Questions:')}
-            </div>
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pb-0.5">
-              {QUICK_QUESTIONS.map((q, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleSendMessage(q.query)}
-                  disabled={isLoading}
-                  className="whitespace-nowrap px-2.5 py-1 bg-white hover:bg-[#0B3B60] hover:text-white text-[#1A242D] border border-[#DCE1E5] rounded-full text-[11px] font-medium transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+          {/* Messages */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-3" aria-live="polite">
+            {messages.map((msg, index) => (
+              <div key={msg.id} className={`flex flex-col gap-2 ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
+                <div
+                  className={`max-w-[85%] px-3.5 py-2.5 text-[15px] leading-relaxed whitespace-pre-line ${
+                    msg.sender === 'user'
+                      ? 'bg-[#00875A] text-white rounded-[18px] rounded-br-md'
+                      : 'bg-white dark:bg-[#0E1E2C] text-[#10202E] dark:text-[#E6EEF5] border border-[#DCE3EA] dark:border-[#1B3347] rounded-[18px] rounded-bl-md'
+                  }`}
                 >
-                  {t(q.label)}
-                </button>
-              ))}
-            </div>
-          </div>
+                  <Rich text={msg.translate ? t(msg.text) : msg.text} />
+                </div>
 
-          {/* Chat Messages Body */}
-          <div className="flex-1 overflow-y-auto p-3.5 space-y-3 bg-[#FCFCFD]">
-            {messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`flex gap-2.5 ${msg.sender === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
-                {msg.sender === 'assistant' && (
-                  <div className="w-7 h-7 rounded-full bg-[#002541] text-[#8df7c1] flex items-center justify-center shrink-0 mt-0.5">
-                    <Bot className="w-3.5 h-3.5" />
+                {/* One-tap questions under the greeting */}
+                {index === 0 && msg.sender === 'assistant' && (
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {QUICK_QUESTIONS.map((q) => (
+                      <button
+                        key={q.label}
+                        type="button"
+                        onClick={() => askQuick(q)}
+                        disabled={isLoading}
+                        className="h-10 px-3.5 rounded-full border border-[#B9E4CF] dark:border-[#1F5B44] bg-[#E8F7EF] dark:bg-[#0D2A20] text-[#00613F] dark:text-[#8df7c1] text-[13px] font-bold hover:bg-[#d5f0e2] dark:hover:bg-[#123a2c] transition-colors disabled:opacity-50"
+                      >
+                        {t(q.label)}
+                      </button>
+                    ))}
                   </div>
                 )}
 
-                <div className={`max-w-[82%] flex flex-col ${msg.sender === 'user' ? 'items-end' : 'items-start'}`}>
-                  <div
-                    className={`px-3.5 py-2.5 rounded-2xl text-xs sm:text-[13px] leading-relaxed ${
-                      msg.sender === 'user'
-                        ? 'bg-[#002541] text-white rounded-br-xs font-normal'
-                        : 'bg-[#F1F4F8] text-[#1A242D] rounded-bl-xs border border-[#E1E8EF]'
-                    }`}
+                {msg.products && msg.products.length > 0 && (
+                  <div className="grid grid-cols-2 gap-2.5 w-full">
+                    {msg.products.map((p) => (
+                      <article key={p.id} className="bg-white dark:bg-[#0E1E2C] border border-[#DCE3EA] dark:border-[#1B3347] rounded-2xl p-2 flex flex-col gap-1.5">
+                        <img src={p.image} alt="" loading="lazy" className="w-full aspect-[4/3] object-cover rounded-xl bg-[#E6ECF1]" />
+                        <h3 className="text-sm font-bold leading-snug line-clamp-2 text-[#10202E] dark:text-[#E6EEF5]">{p.title}</h3>
+                        <div className="mt-auto flex items-center justify-between gap-1">
+                          <span className="text-[15px] font-extrabold text-[#002541] dark:text-[#8df7c1]">{money(p.priceSLE, p.currency)}</span>
+                          {onAddToCart && (
+                            <button
+                              type="button"
+                              onClick={() => addFromChat(p)}
+                              aria-label={`${t('Add to cart')}: ${p.title}`}
+                              className="w-10 h-10 rounded-xl bg-[#00875A] hover:bg-[#00704a] text-white flex items-center justify-center shrink-0"
+                            >
+                              <Plus className="w-5 h-5" aria-hidden="true" />
+                            </button>
+                          )}
+                        </div>
+                        {added[p.id] && (
+                          <button type="button" onClick={onOpenCart} className="text-left text-xs font-bold text-[#00704A] dark:text-[#8df7c1] underline underline-offset-2">
+                            {t('Added · view cart')}
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {msg.artisans && msg.artisans.length > 0 && (
+                  <div className="flex flex-col gap-2 w-full">
+                    {msg.artisans.map((a) => (
+                      <article key={a.id} className="bg-white dark:bg-[#0E1E2C] border border-[#DCE3EA] dark:border-[#1B3347] rounded-2xl p-3 flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#E8F7EF] dark:bg-[#0D2A20] text-[#00704A] dark:text-[#8df7c1] flex items-center justify-center shrink-0">
+                          <Wrench className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="text-sm font-bold truncate text-[#10202E] dark:text-[#E6EEF5]">{a.title}</h3>
+                          <p className="text-xs text-[#4A5E70] dark:text-[#9FB3C4] truncate">
+                            {a.locationHub} · {money(a.calloutFeeSLE)}
+                          </p>
+                        </div>
+                        {onBookService && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setIsOpen(false);
+                              onBookService(a);
+                            }}
+                            className="h-10 px-4 rounded-xl bg-[#00875A] hover:bg-[#00704a] text-white text-sm font-bold shrink-0"
+                          >
+                            {t('Book')}
+                          </button>
+                        )}
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {msg.orders && msg.orders.length > 0 && (
+                  <div className="flex flex-col gap-2 w-full">
+                    {msg.orders.map((o) => (
+                      <article key={o.trackingNumber} className="bg-white dark:bg-[#0E1E2C] border border-[#DCE3EA] dark:border-[#1B3347] rounded-2xl p-3 flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-[#FFF1E3] dark:bg-[#2A1C0E] text-[#B45A0A] dark:text-[#F7B977] flex items-center justify-center shrink-0">
+                          <Truck className="w-5 h-5" aria-hidden="true" />
+                        </div>
+                        <div className="flex-1 min-w-0">
+                          <h3 className="text-sm font-bold text-[#10202E] dark:text-[#E6EEF5]">{t(ORDER_STAGE[o.status] ?? ORDER_STAGE.placed)}</h3>
+                          <p className="text-xs text-[#4A5E70] dark:text-[#9FB3C4] truncate">
+                            {o.trackingNumber} · {money(o.total, o.currency)}
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsOpen(false);
+                            onOpenOrderTracking();
+                          }}
+                          className="h-10 px-4 rounded-xl border border-[#B9E4CF] dark:border-[#1F5B44] text-[#00613F] dark:text-[#8df7c1] text-sm font-bold shrink-0"
+                        >
+                          {t('Track')}
+                        </button>
+                      </article>
+                    ))}
+                  </div>
+                )}
+
+                {msg.action && (
+                  <button
+                    type="button"
+                    onClick={() => handleActionClick(msg.action!)}
+                    className="inline-flex items-center gap-1.5 h-10 px-4 bg-[#00875A] hover:bg-[#00704a] text-white text-sm font-bold rounded-xl transition-all"
                   >
-                    <p className="whitespace-pre-line">{msg.sender === 'assistant' ? t(msg.text) : msg.text}</p>
-                  </div>
-
-                  {/* Optional Interactive Action Button */}
-                  {msg.action && (
-                    <button
-                      onClick={() => handleActionClick(msg.action!)}
-                      className="mt-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 bg-[#00875A] hover:bg-[#00704a] text-white text-[11px] font-bold rounded-lg shadow-2xs transition-all cursor-pointer hover:gap-2"
-                    >
-                      <span>{msg.action.label}</span>
-                      <ArrowRight className="w-3 h-3" />
-                    </button>
-                  )}
-
-                  <span className="text-[9px] text-[#8E9AA6] mt-1 px-1">
-                    {t(msg.timestamp)}
-                  </span>
-                </div>
-
-                {msg.sender === 'user' && (
-                  <div className="w-7 h-7 rounded-full bg-[#0B3B60] text-white flex items-center justify-center shrink-0 mt-0.5">
-                    <User className="w-3.5 h-3.5 text-[#cce6fe]" />
-                  </div>
+                    <span>{t(msg.action.label)}</span>
+                    <ArrowRight className="w-4 h-4" aria-hidden="true" />
+                  </button>
                 )}
               </div>
             ))}
 
-            {/* Typing Indicator */}
             {isLoading && (
-              <div className="flex gap-2.5 items-start">
-                <div className="w-7 h-7 rounded-full bg-[#002541] text-[#8df7c1] flex items-center justify-center shrink-0 mt-0.5">
-                  <Bot className="w-3.5 h-3.5" />
-                </div>
-                <div className="bg-[#F1F4F8] border border-[#E1E8EF] px-4 py-2.5 rounded-2xl rounded-bl-xs flex items-center gap-1.5">
-                  <span className="w-2 h-2 rounded-full bg-[#002541] animate-bounce"></span>
-                  <span className="w-2 h-2 rounded-full bg-[#002541] animate-bounce [animation-delay:0.2s]"></span>
-                  <span className="w-2 h-2 rounded-full bg-[#002541] animate-bounce [animation-delay:0.4s]"></span>
-                </div>
+              <div className="flex items-center gap-2" role="status">
+                <BagiMascot size={26} cheeks={false} className="motion-safe:animate-bounce" />
+                <span className="text-sm text-[#4A5E70] dark:text-[#9FB3C4]">{t('Bagi is looking…')}</span>
               </div>
             )}
 
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Input Box Footer */}
+          {/* Input */}
           <form
             onSubmit={(e) => {
               e.preventDefault();
               handleSendMessage();
             }}
-            className="p-2.5 bg-white border-t border-[#E7ECF0] flex items-center gap-2 shrink-0"
+            className="p-3 bg-white dark:bg-[#0B1924] border-t border-[#DCE3EA] dark:border-[#1B3347] flex items-center gap-2 shrink-0"
           >
-            <input
-              ref={inputRef}
-              type="text"
-              value={inputMessage}
-              onChange={(e) => setInputMessage(e.target.value)}
-              placeholder={t('Type your question...')}
-              className="flex-1 h-9.5 px-3.5 bg-[#F4F6F8] text-[#1A242D] placeholder-[#71787e] text-xs sm:text-sm rounded-full border border-transparent focus:border-[#0B3B60] focus:bg-white transition-all"
-            />
+            <label htmlFor={`${moveHintId}-ask`} className="sr-only">{t('Ask Bagi')}</label>
+            <div className="relative flex-1 min-w-0">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-[#6B7C8C]" aria-hidden="true" />
+              <input
+                id={`${moveHintId}-ask`}
+                ref={inputRef}
+                type="text"
+                enterKeyHint="send"
+                value={inputMessage}
+                onChange={(e) => setInputMessage(e.target.value)}
+                placeholder={t('Ask about products, orders, delivery…')}
+                className="w-full h-12 pl-10 pr-3.5 bg-[#F4F6F8] dark:bg-[#0E1E2C] text-[#10202E] dark:text-[#E6EEF5] placeholder-[#6B7C8C] text-[15px] rounded-2xl border border-[#C9D3DC] dark:border-[#1E3346] focus:border-[#00875A] focus:bg-white dark:focus:bg-[#0E1E2C] transition-all"
+              />
+            </div>
             <button
               type="submit"
               disabled={!inputMessage.trim() || isLoading}
-              className="w-9.5 h-9.5 rounded-full bg-[#002541] hover:bg-[#0B3B60] disabled:bg-[#DCE1E5] text-white flex items-center justify-center transition-colors shrink-0 cursor-pointer disabled:cursor-not-allowed"
+              className="w-12 h-12 rounded-2xl bg-[#00875A] hover:bg-[#00704a] disabled:bg-[#C9D3DC] dark:disabled:bg-[#1E3346] text-white flex items-center justify-center transition-colors shrink-0 disabled:cursor-not-allowed"
               title={t('Send message')}
+              aria-label={t('Send message')}
             >
-              <Send className="w-4 h-4 text-white" />
+              <ArrowUp className="w-5 h-5" aria-hidden="true" />
             </button>
           </form>
         </div>

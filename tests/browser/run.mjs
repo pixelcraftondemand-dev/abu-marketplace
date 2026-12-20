@@ -2715,6 +2715,53 @@ async function openServicesForms(viewport, label) {
  * phone menu bar, which it used to cover; the arrow keys move it too, and the chat opens on
  * the side it sits on.
  */
+/** Bagi shows real products as cards, and + puts one in the cart. */
+async function openAssistantCards(viewport, label) {
+  const phone = viewport.width < 768;
+  const { context, page } = await open(viewport, phone, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  try {
+    await page.route('**/api/chat', (route) =>
+      route.fulfill({
+        status: 200,
+        json: {
+          success: true,
+          reply: 'Here is what I found on **ABU**.',
+          products: [{ id: 'chat-lamp', title: 'Solar lantern', priceSLE: 180, currency: 'SLE', image: '/icons/icon-192.png', category: 'Solar & Power', merchantName: 'Shop', stock: 5 }],
+          artisans: [],
+          orders: [],
+        },
+      }),
+    );
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    const button = page.getByRole('button', { name: 'Open Chatbot' });
+    await button.waitFor({ state: 'visible', timeout: 30000 });
+    await button.click();
+    const dialog = page.getByRole('dialog', { name: 'Bagi, the ABU assistant' });
+    await dialog.waitFor({ state: 'visible' });
+    check(`${label}: Bagi greets with quick buttons`, await visible(page, dialog.getByRole('button', { name: 'Where is my order?' })));
+    if (phone) {
+      const b = await dialog.boundingBox();
+      check(`${label}: the chat fills the phone screen`, !!b && b.width >= viewport.width - 1, JSON.stringify(b));
+    }
+    await dialog.getByPlaceholder('Ask about products, orders, delivery…').fill('solar lamp');
+    await dialog.getByRole('button', { name: 'Send message' }).click();
+    const card = dialog.locator('article').filter({ hasText: 'Solar lantern' });
+    await card.waitFor({ state: 'visible', timeout: 10000 });
+    check(`${label}: a product found shows as a card with its price`, (await card.innerText()).includes('180'));
+    check(`${label}: bold in a reply is shown as bold`, await visible(page, dialog.locator('strong', { hasText: 'ABU' })));
+    await card.getByRole('button', { name: 'Add to cart: Solar lantern' }).click();
+    check(`${label}: + adds it to the cart`, await visible(page, dialog.getByRole('button', { name: 'Added · view cart' })));
+    await page.screenshot({ path: `${OUT}/${label}-cards.png` });
+  } catch (err) {
+    check(`${label} assistant cards completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-cards-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 async function openAssistantPlacement(viewport, label) {
   const phone = viewport.width < 768;
   const { context, page } = await open(viewport, phone, () => {
@@ -2722,7 +2769,7 @@ async function openAssistantPlacement(viewport, label) {
   });
   const button = page.getByRole('button', { name: 'Open Chatbot' });
   const launcher = page.getByTestId('assistant-launcher');
-  const chatInput = page.getByPlaceholder('Type your question...');
+  const chatInput = page.getByPlaceholder('Ask about products, orders, delivery…');
   // The frame around the button and its label: it does not grow on hover or while dragged.
   const box = async () => {
     await page.waitForTimeout(300);
@@ -2809,6 +2856,8 @@ try {
   await openServicesForms({ width: 390, height: 844 }, 'services-phone');
   await openServicesForms({ width: 1440, height: 900 }, 'services-desktop');
   await openAssistantPlacement({ width: 390, height: 844 }, 'assistant-placement-phone');
+  await openAssistantCards({ width: 390, height: 844 }, 'assistant-cards-phone');
+  await openAssistantCards({ width: 1440, height: 900 }, 'assistant-cards-desktop');
   await openAssistantPlacement({ width: 1440, height: 900 }, 'assistant-placement-desktop');
   await openDesktop();
   await openMobile();
