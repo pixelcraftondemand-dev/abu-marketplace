@@ -36,6 +36,10 @@ interface ChatbotWidgetProps {
   onOpenAuth?: () => void;
 }
 
+const LAUNCHER_KEY = 'abu_assistant_position';
+const LAUNCHER_MARGIN = 12;
+const LAUNCHER_TOP = 72;
+
 const QUICK_QUESTIONS = [
   { label: i18nKey('🏪 Create a Store'), query: 'How do I create a store or sell items as a vendor?' },
   { label: i18nKey('🚚 Delivery & Transit'), query: 'How does delivery and shipping work across Sierra Leone?' },
@@ -67,6 +71,94 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+
+  // The launcher can be dragged anywhere so it never sits on top of what the visitor is
+  // reading. It settles against the nearer side and remembers its place between visits.
+  const launcherRef = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ startX: number; startY: number; offX: number; offY: number; moved: boolean; x: number; y: number } | null>(null);
+  const justDragged = useRef(false);
+  const [launcherPos, setLauncherPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(LAUNCHER_KEY) || 'null');
+      return saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? saved : null;
+    } catch {
+      return null;
+    }
+  });
+  const [dragging, setDragging] = useState(false);
+
+  const clampLauncher = (x: number, y: number) => {
+    const el = launcherRef.current;
+    const w = el?.offsetWidth ?? 56;
+    const h = el?.offsetHeight ?? 56;
+    return {
+      x: Math.min(Math.max(LAUNCHER_MARGIN, x), window.innerWidth - w - LAUNCHER_MARGIN),
+      y: Math.min(Math.max(LAUNCHER_TOP, y), window.innerHeight - h - LAUNCHER_MARGIN),
+    };
+  };
+
+  const onLauncherPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (e.button !== 0) return;
+    const box = launcherRef.current?.getBoundingClientRect();
+    if (!box) return;
+    drag.current = { startX: e.clientX, startY: e.clientY, offX: e.clientX - box.left, offY: e.clientY - box.top, moved: false, x: box.left, y: box.top };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const onLauncherPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    if (!d.moved && Math.hypot(e.clientX - d.startX, e.clientY - d.startY) < 6) return;
+    if (!d.moved) {
+      d.moved = true;
+      setDragging(true);
+    }
+    const next = clampLauncher(e.clientX - d.offX, e.clientY - d.offY);
+    // Kept here as well as in state: a quick flick can end before the screen redraws.
+    d.x = next.x;
+    d.y = next.y;
+    setLauncherPos(next);
+  };
+
+  const onLauncherPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (!d?.moved) return;
+    justDragged.current = true;
+    setDragging(false);
+    const w = launcherRef.current?.offsetWidth ?? 56;
+    // Settle against the side the button itself (the round one, at the outer end) is on.
+    const centre = e.clientX;
+    const x = centre < window.innerWidth / 2 ? LAUNCHER_MARGIN : window.innerWidth - w - LAUNCHER_MARGIN;
+    const next = clampLauncher(x, d.y);
+    setLauncherPos(next);
+    try {
+      localStorage.setItem(LAUNCHER_KEY, JSON.stringify(next));
+    } catch {
+      /* private browsing: the place is kept for this visit only */
+    }
+  };
+
+  const openFromLauncher = () => {
+    // The click that ends a drag must not open the chat.
+    if (justDragged.current) {
+      justDragged.current = false;
+      return;
+    }
+    setIsOpen(true);
+  };
+
+  // Keep the launcher on screen when the window is resized or a phone is turned.
+  useEffect(() => {
+    if (!launcherPos) return;
+    const onResize = () => setLauncherPos((p) => (p ? clampLauncher(p.x, p.y) : p));
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [launcherPos === null]);
+
+  const launcherOnLeft = !!launcherPos && launcherPos.x < window.innerWidth / 2;
 
   // Auto scroll to bottom
   const scrollToBottom = () => {
@@ -155,7 +247,12 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     <>
       {/* Floating Trigger Button */}
       {!isOpen && (
-        <div className="fixed bottom-5 right-4 sm:right-6 z-40 flex items-center gap-2">
+        <div
+          ref={launcherRef}
+          data-testid="assistant-launcher"
+          className={`fixed z-40 flex items-center gap-2 ${launcherPos ? '' : 'bottom-5 right-4 sm:right-6'} ${launcherOnLeft ? 'flex-row-reverse' : ''} ${dragging ? '' : 'transition-[left,top] duration-200 ease-out motion-reduce:transition-none'}`}
+          style={launcherPos ? { left: launcherPos.x, top: launcherPos.y } : undefined}
+        >
           {/* Quick Helper Teaser */}
           <button
             onClick={() => setIsOpen(true)}
@@ -167,9 +264,14 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
 
           {/* Main Floating Circle Button */}
           <button
-            onClick={() => setIsOpen(true)}
-            className="w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform hover:scale-105 active:scale-95 cursor-pointer focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2"
-            title={t('Open Quick Q&A Chatbot')}
+            onClick={openFromLauncher}
+            onPointerDown={onLauncherPointerDown}
+            onPointerMove={onLauncherPointerMove}
+            onPointerUp={onLauncherPointerUp}
+            onPointerCancel={onLauncherPointerUp}
+            style={{ touchAction: 'none' }}
+            className={`w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform select-none focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2 ${dragging ? 'scale-110 cursor-grabbing shadow-2xl' : 'hover:scale-105 active:scale-95 cursor-pointer'}`}
+            title={t('Ask AI Assistant · drag to move')}
             aria-label={t('Open Chatbot')}
           >
             <MessageSquare className="w-6 h-6 text-[#8df7c1]" />
@@ -180,7 +282,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
 
       {/* Responsive Chat Window */}
       {isOpen && (
-        <div className="fixed bottom-4 right-3 sm:right-6 z-50 w-[calc(100vw-24px)] sm:w-[390px] h-[540px] max-h-[85svh] bg-white rounded-2xl shadow-2xl border border-[#E7ECF0] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200">
+        <div className={`fixed bottom-4 ${launcherOnLeft ? 'left-3 sm:left-6' : 'right-3 sm:right-6'} z-50 w-[calc(100vw-24px)] sm:w-[390px] h-[540px] max-h-[85svh] bg-white rounded-2xl shadow-2xl border border-[#E7ECF0] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200`}>
           {/* Header */}
           <div className="bg-[#002541] text-white px-4 py-3 flex items-center justify-between shrink-0 shadow-xs">
             <div className="flex items-center gap-2.5">

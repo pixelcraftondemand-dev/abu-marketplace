@@ -2170,6 +2170,122 @@ async function openAccountDeletion(viewport, label) {
  * coming back paid shows it as paid.
  */
 /** Paying straight from a mobile-money phone: no Anbarr Pay account, no sign-in page. */
+async function openServiceBooking(viewport, label) {
+  const state = { attempts: 0, body: null };
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_service_buyer',
+      fullName: 'Aminata Browser',
+      primaryEmailAddress: { emailAddress: 'aminata@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  // The first booking attempt is refused, so the form must say so instead of claiming it was sent.
+  await page.route('**/api/services/book', (route) => {
+    state.attempts += 1;
+    state.body = route.request().postDataJSON();
+    if (state.attempts === 1) {
+      return route.fulfill({ status: 503, json: { success: false, error: 'Bookings are paused for a moment. Try again shortly.' } });
+    }
+    return route.fulfill({ status: 201, json: { success: true, data: { id: 'bk-browser', status: 'accepted' } } });
+  });
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await switchExperience(page, 'Services');
+    await page.getByRole('button', { name: /Book Consultation/ }).first().click();
+    const dialog = page.locator('form').filter({ has: page.locator('#booking-phone') });
+    await dialog.waitFor({ state: 'visible' });
+
+    await page.getByRole('button', { name: 'Send booking request' }).click();
+    check(`${label}: an empty booking names each missing field`,
+      (await visible(page, page.getByText('Enter your full name.'))) &&
+      (await visible(page, page.getByText('Enter your mobile number so the artisan can call you.'))) &&
+      (await visible(page, page.getByText('Enter where the job is, with a landmark.'))));
+    check(`${label}: nothing is sent while fields are missing`, state.attempts === 0);
+    check(`${label}: the phone field opens the number keypad`, (await page.locator('#booking-phone').getAttribute('inputmode')) === 'tel');
+
+    await page.locator('#booking-name').fill('Aminata Kamara');
+    await page.locator('#booking-phone').fill('123');
+    await page.locator('#booking-location').fill('15 Main Motor Road, Congo Cross');
+    await page.getByRole('button', { name: 'Send booking request' }).click();
+    check(`${label}: a short number is refused`, await visible(page, page.getByText(/8-digit Sierra Leone mobile number/)));
+    check(`${label}: still nothing sent`, state.attempts === 0);
+
+    await page.locator('#booking-phone').fill('076 123 456');
+    await page.locator('#booking-issue').fill('Inverter beeps and shuts off');
+    await page.getByRole('button', { name: 'Send booking request' }).click();
+    const refused = page.getByRole('alert').filter({ hasText: 'Bookings are paused' });
+    await refused.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: a refused booking is reported, not shown as sent`,
+      (await visible(page, refused)) && !(await visible(page, page.getByText(/Request sent to/))));
+
+    await page.getByRole('button', { name: 'Send booking request' }).click();
+    const sent = page.getByText('Request sent to Musa Solar Works');
+    await sent.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
+    check(`${label}: the sent screen appears once the artisan has it`, await visible(page, sent));
+    check(`${label}: the number is sent in local form`, state.body?.customerPhone === '76123456', JSON.stringify(state.body?.customerPhone));
+    check(`${label}: the customer can call the artisan`,
+      (await page.getByRole('link', { name: 'Call now' }).getAttribute('href')) === 'tel:+23276000009');
+    const wa = await page.locator('a[href^="https://wa.me/23276000009"]').first().getAttribute('href');
+    check(`${label}: WhatsApp opens with the job filled in`, !!wa && wa.startsWith('https://wa.me/23276000009?text=') && decodeURIComponent(wa).includes('Inverter beeps'));
+    const o = await overflow(page);
+    check(`${label}: the booking fits the screen`, o.scrollWidth <= o.innerWidth, `${o.scrollWidth} > ${o.innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-sent.png` });
+    await page.getByRole('button', { name: 'Done' }).click();
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, String(err?.message || err).slice(0, 200));
+    await page.screenshot({ path: `${OUT}/${label}-failure.png` }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
+async function openMovableAssistant(viewport, label) {
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    const button = page.getByRole('button', { name: 'Open Chatbot' });
+    await button.waitFor({ state: 'visible' });
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await page.waitForTimeout(800);
+    const before = await button.boundingBox();
+    check(`${label}: the assistant starts bottom-right`, !!before && before.x > viewport.width / 2);
+
+    const cx = before.x + before.width / 2;
+    const cy = before.y + before.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx - 60, cy - 40, { steps: 4 });
+    await page.mouse.move(80, 300, { steps: 8 });
+    await page.mouse.up();
+    await page.waitForTimeout(400);
+    const after = await button.boundingBox();
+    check(`${label}: dragging moves it and it settles on the left edge`, !!after && after.x < 40, `x=${after?.x}`);
+    check(`${label}: it stays where it was dropped vertically`, !!after && Math.abs(after.y + after.height / 2 - 300) < 30, `y=${after?.y}`);
+    // The launcher is only drawn while the chat is closed.
+    check(`${label}: a drag does not open the chat`, await visible(page, button));
+
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await button.waitFor({ state: 'visible' });
+    const reloaded = await button.boundingBox();
+    check(`${label}: its place is remembered after a reload`, !!reloaded && reloaded.x < 40 && Math.abs(reloaded.y - after.y) < 4);
+
+    await button.click();
+    await page.waitForTimeout(300);
+    check(`${label}: a tap still opens the chat`, !(await visible(page, button)));
+    await page.screenshot({ path: `${OUT}/${label}-moved.png` });
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, String(err?.message || err).slice(0, 200));
+    await page.screenshot({ path: `${OUT}/${label}-failure.png` }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 async function openMobileMoneyCheckout(viewport, label) {
   if (!MOCK_API) return;
   const state = { body: null, paid: false, signInPage: false };
@@ -2432,6 +2548,10 @@ try {
   await openAnbarrPayCheckout({ width: 1440, height: 900 }, 'anbarr-pay-desktop');
   await openMobileMoneyCheckout({ width: 390, height: 844 }, 'mobile-money-phone');
   await openMobileMoneyCheckout({ width: 1440, height: 900 }, 'mobile-money-desktop');
+  await openServiceBooking({ width: 390, height: 844 }, 'service-booking-phone');
+  await openServiceBooking({ width: 1440, height: 900 }, 'service-booking-desktop');
+  await openMovableAssistant({ width: 390, height: 844 }, 'assistant-phone');
+  await openMovableAssistant({ width: 1440, height: 900 }, 'assistant-desktop');
   await openAccountDeletion({ width: 390, height: 844 }, 'account-deletion-phone');
   await openAccountDeletion({ width: 1440, height: 900 }, 'account-deletion-desktop');
   await openDesktop();

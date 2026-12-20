@@ -15,6 +15,7 @@ import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerId
 import { rankProducts } from './src/lib/search.js';
 import {
   currencyOf,
+  isValidMobileNumber,
   sellerDeliveryDestinations,
   toCountryCode,
 } from './src/lib/westAfrica.js';
@@ -3658,13 +3659,22 @@ app.post('/api/services/book', async (req: Request, res: Response) => {
   ]);
   const { serviceId } = body;
   const customerName = sanitizeText(body.customerName, 120) || 'Sierra Leone Client';
-  const customerPhone = sanitizePhone(body.customerPhone) || '076 000 000';
+  const customerPhone = sanitizePhone(body.customerPhone);
+  if (!isValidMobileNumber(customerPhone, 'SL')) {
+    return res.status(400).json({ success: false, error: 'Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).' });
+  }
+  if (!sanitizeText(body.customerName, 120) || !sanitizeText(body.location, 120)) {
+    return res.status(400).json({ success: false, error: 'Your name and the job location are required' });
+  }
   const location = sanitizeText(body.location, 120) || 'Freetown';
   const preferredTime = sanitizeText(body.preferredTime, 80) || 'Within 2 hours';
   const issueDescription = sanitizeLongText(body.issueDescription, 1000) || 'General diagnostic and repair requested';
-  const paymentMethod = ['cash', 'orange', 'afrimoney'].includes(body.paymentMethod) ? body.paymentMethod : 'orange';
+  // The callout fee is paid to the artisan in cash on arrival.
+  const paymentMethod = 'cash';
 
-  const targetService = services.find((s) => s.id === serviceId);
+  // Artisans approved through the hub are bookable just like the built-in ones.
+  const approvedServices = await approvedListings<BlueCollarService>('service');
+  const targetService = [...approvedServices, ...services].find((s) => s.id === serviceId);
   if (!targetService) {
     return res.status(404).json({ success: false, error: 'Service provider not found' });
   }
@@ -3676,12 +3686,12 @@ app.post('/api/services/book', async (req: Request, res: Response) => {
     providerName: targetService.providerName,
     providerPhone: targetService.phone,
     customerName: customerName || 'Sierra Leone Client',
-    customerPhone: customerPhone || '076 000 000',
+    customerPhone,
     location: location || 'Freetown',
     preferredTime: preferredTime || 'Within 2 hours',
     issueDescription: issueDescription || 'General diagnostic and repair requested',
     calloutFeeSLE: targetService.calloutFeeSLE,
-    paymentMethod: paymentMethod || 'orange',
+    paymentMethod,
     status: 'accepted',
     createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
   };

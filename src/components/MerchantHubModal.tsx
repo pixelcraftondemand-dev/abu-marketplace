@@ -59,7 +59,7 @@ import {
   prepareStoreLogo,
 } from '../lib/logoImage';
 import { useMarket } from '../lib/market';
-import { COUNTRIES, CURRENCIES, countryInfo, countryName, currencyOf, type CountryCode } from '../lib/westAfrica';
+import { COUNTRIES, CURRENCIES, countryInfo, countryName, currencyOf, isValidMobileNumber, type CountryCode } from '../lib/westAfrica';
 import { countryLabel, i18nKey, t } from '../lib/i18n';
 
 /** Why a chosen file cannot be used as a store logo, or null when it can be. */
@@ -550,6 +550,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   const [serviceHub, setServiceHub] = useState('Lumley & Aberdeen');
   const [skillsText, setSkillsText] = useState('');
   const [certification, setCertification] = useState('');
+  const [serviceDescription, setServiceDescription] = useState('');
+  const [serviceErrors, setServiceErrors] = useState<Partial<Record<'title' | 'name' | 'phone' | 'fee', string>>>({});
 
   // Analytics Calculations
   // Seller analytics only ever cover real, approved stores — no demo shopfronts.
@@ -840,7 +842,18 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
   const handleServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!serviceTitle || !providerName || !servicePhone) return;
+    const problems: typeof serviceErrors = {};
+    if (!serviceTitle.trim()) problems.title = t('Give your service a title.');
+    if (!providerName.trim()) problems.name = t('Enter the technician or business name.');
+    if (!servicePhone.trim()) problems.phone = t('Enter the number customers will call.');
+    else if (!isValidMobileNumber(servicePhone, 'SL')) problems.phone = t('Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).');
+    const feeValue = Number(calloutFeeSLE);
+    if (!calloutFeeSLE.trim() || !Number.isFinite(feeValue) || feeValue < 10) problems.fee = t('Enter a callout fee of at least SLE 10.');
+    setServiceErrors(problems);
+    if (Object.keys(problems).length > 0) {
+      document.getElementById(`service-${Object.keys(problems)[0]}`)?.focus();
+      return;
+    }
 
     setIsSubmitting(true);
     setStoreError('');
@@ -857,7 +870,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       payoutProvider: detection.carrier || 'orange',
       experienceYears: parseInt(experienceYears, 10) || 5,
       locationHub: serviceHub,
-      calloutFeeSLE: parseFloat(calloutFeeSLE) || 100,
+      calloutFeeSLE: feeValue,
+      description: serviceDescription.trim() || undefined,
       skills: skills.length > 0 ? skills : ['On-site diagnosis', 'Standard tools supplied'],
       certification: certification.trim() || 'Certified Guild Artisan SL',
       avatar: '/products/solar_inverter_power_station_1791485447453.jpg',
@@ -868,6 +882,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       setSuccessMessage(t('"{name}" was submitted for review. The artisan goes live once an admin approves it.', { name: submission.name }));
       setServiceTitle('');
       setProviderName('');
+      setServicePhone('');
+      setCalloutFeeSLE('');
+      setServiceDescription('');
+      setSkillsText('');
+      setServiceErrors({});
       void loadApplications();
     } catch (err) {
       setStoreError(describeMerchantFailure(err, i18nKey('register this service')));
@@ -1476,7 +1495,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
           {/* TRACK 3: OFFER A BLUE-COLLAR SERVICE */}
           {activeTab === 'service' && (
-            <form onSubmit={handleServiceSubmit} className="merchant-hub-form space-y-3.5 text-xs">
+            <form onSubmit={handleServiceSubmit} noValidate className="merchant-hub-form space-y-3.5 text-xs">
               <div className="bg-[#f5faff] p-3 rounded border border-[#DCE1E5]">
                 <h4 className="font-bold text-[#0B3B60] mb-1">
                   {t('Blue-Collar Artisan & Technician Registration')}
@@ -1488,10 +1507,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-trade" className="block font-bold text-[#1A242D] mb-1">
                     {t('Trade Profession *')}
                   </label>
                   <select
+                    id="service-trade"
                     value={tradeCategory}
                     onChange={(e) => setTradeCategory(e.target.value as TradeCategory)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs font-semibold focus:border-[#0B3B60]"
@@ -1506,51 +1526,71 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-title" className="block font-bold text-[#1A242D] mb-1">
                     {t('Service Listing Title *')}
                   </label>
                   <input
+                    id="service-title"
                     type="text"
-                    required
+                    maxLength={200}
                     value={serviceTitle}
-                    onChange={(e) => setServiceTitle(e.target.value)}
+                    onChange={(e) => { setServiceTitle(e.target.value); if (serviceErrors.title) setServiceErrors({ ...serviceErrors, title: undefined }); }}
                     placeholder={t('e.g. Master Inverter & Solar Wiring Technician')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                    aria-invalid={!!serviceErrors.title}
+                    aria-describedby={serviceErrors.title ? 'service-title-error' : undefined}
+                    className={`w-full h-10 sm:h-9 px-3 bg-white border rounded text-xs focus:border-[#0B3B60] ${serviceErrors.title ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
                   />
+                  {serviceErrors.title && (
+                    <p id="service-title-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.title}</p>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-name" className="block font-bold text-[#1A242D] mb-1">
                     {t('Technician / Business Name *')}
                   </label>
                   <input
+                    id="service-name"
                     type="text"
-                    required
+                    maxLength={120}
+                    autoComplete="organization"
                     value={providerName}
-                    onChange={(e) => setProviderName(e.target.value)}
+                    onChange={(e) => { setProviderName(e.target.value); if (serviceErrors.name) setServiceErrors({ ...serviceErrors, name: undefined }); }}
                     placeholder={t('Technician or business name')}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                    aria-invalid={!!serviceErrors.name}
+                    aria-describedby={serviceErrors.name ? 'service-name-error' : undefined}
+                    className={`w-full h-10 sm:h-9 px-3 bg-white border rounded text-xs focus:border-[#0B3B60] ${serviceErrors.name ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
                   />
+                  {serviceErrors.name && (
+                    <p id="service-name-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.name}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-phone" className="block font-bold text-[#1A242D] mb-1">
                     {t('Mobile / WhatsApp (+232) *')}
                   </label>
                   <input
-                    type="text"
-                    required
+                    id="service-phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel-national"
                     value={servicePhone}
-                    onChange={(e) => setServicePhone(e.target.value)}
+                    onChange={(e) => { setServicePhone(e.target.value); if (serviceErrors.phone) setServiceErrors({ ...serviceErrors, phone: undefined }); }}
                     placeholder="076 123 456"
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                    aria-invalid={!!serviceErrors.phone}
+                    aria-describedby={serviceErrors.phone ? 'service-phone-error' : undefined}
+                    className={`w-full h-10 sm:h-9 px-3 bg-white border rounded text-xs focus:border-[#0B3B60] ${serviceErrors.phone ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
                   />
+                  {serviceErrors.phone && (
+                    <p id="service-phone-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.phone}</p>
+                  )}
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-fee" className="block font-bold text-[#1A242D] mb-1">
                     {t('Consultation & Diagnostic Fee (SLE) *')}
                   </label>
                   <div className="flex items-stretch">
@@ -1558,24 +1598,31 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                       SLE
                     </span>
                     <input
+                      id="service-fee"
                       type="number"
-                      required
+                      inputMode="numeric"
                       min="10"
                       value={calloutFeeSLE}
-                      onChange={(e) => setCalloutFeeSLE(e.target.value)}
+                      onChange={(e) => { setCalloutFeeSLE(e.target.value); if (serviceErrors.fee) setServiceErrors({ ...serviceErrors, fee: undefined }); }}
                       placeholder="100"
-                      className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded-r text-xs focus:border-[#0B3B60]"
+                      aria-invalid={!!serviceErrors.fee}
+                      aria-describedby={serviceErrors.fee ? 'service-fee-error' : undefined}
+                      className={`w-full h-10 sm:h-9 px-3 bg-white border rounded-r text-xs focus:border-[#0B3B60] ${serviceErrors.fee ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
                     />
                   </div>
+                  {serviceErrors.fee && (
+                    <p id="service-fee-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.fee}</p>
+                  )}
                 </div>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-hub" className="block font-bold text-[#1A242D] mb-1">
                     {t('Primary Hub & Service Area')}
                   </label>
                   <select
+                    id="service-hub"
                     value={serviceHub}
                     onChange={(e) => setServiceHub(e.target.value)}
                     className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
@@ -1590,11 +1637,13 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 </div>
 
                 <div>
-                  <label className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="service-years" className="block font-bold text-[#1A242D] mb-1">
                     {t('Years of Trade Experience')}
                   </label>
                   <input
+                    id="service-years"
                     type="number"
+                    inputMode="numeric"
                     min="1"
                     value={experienceYears}
                     onChange={(e) => setExperienceYears(e.target.value)}
@@ -1604,10 +1653,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               </div>
 
               <div>
-                <label className="block font-bold text-[#1A242D] mb-1">
+                <label htmlFor="service-skills" className="block font-bold text-[#1A242D] mb-1">
                   {t('Key Skills & Tools Supplied (comma separated)')}
                 </label>
                 <input
+                  id="service-skills"
                   type="text"
                   value={skillsText}
                   onChange={(e) => setSkillsText(e.target.value)}
@@ -1616,9 +1666,24 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                 />
               </div>
 
+              <div>
+                <label htmlFor="service-description" className="block font-bold text-[#1A242D] mb-1">
+                  {t('What you do (shown to customers)')}
+                </label>
+                <textarea
+                  id="service-description"
+                  rows={3}
+                  maxLength={2000}
+                  value={serviceDescription}
+                  onChange={(e) => setServiceDescription(e.target.value)}
+                  placeholder={t('e.g. I install and repair solar systems and inverters in homes and shops across Freetown.')}
+                  className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                />
+              </div>
+
               <button
                 type="submit"
-                disabled={isSubmitting || !serviceTitle || !providerName}
+                disabled={isSubmitting}
                 className="w-full h-10 bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
                 <Wrench className="w-4 h-4 text-[#8df7c1]" />

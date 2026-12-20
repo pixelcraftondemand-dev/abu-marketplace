@@ -1323,20 +1323,17 @@ export const api = {
     preferredTime: string;
     issueDescription: string;
     paymentMethod: MobileMoneyProvider;
-  }): Promise<ServiceBooking | null> {
-    try {
-      const res = await fetch('/api/services/book', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(bookingData),
-      });
-      if (!res.ok) throw new Error('Failed to book service');
-      const data = await res.json();
-      return data.data;
-    } catch (err) {
-      console.warn('API error booking service:', err);
-      return null;
-    }
+  }): Promise<ServiceBooking> {
+    // A booking needs the customer's account, so it goes out signed in and a refusal is
+    // reported to the form instead of being shown as a sent request.
+    const res = await authFetch('/api/services/book', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(bookingData),
+    });
+    if (!res.ok) return throwApiError(res, 'Failed to book service');
+    const data = await res.json();
+    return data.data;
   },
 
   // 9. Interactive Chatbot Q&A API
