@@ -704,8 +704,26 @@ async function chooseIntent(page, title) {
 }
 
 async function switchExperience(page, label) {
-  await page.getByRole('button', { name: label, exact: true }).click();
+  // On phones the switch sits in the Account panel of the bottom bar.
+  const direct = page.getByRole('button', { name: label, exact: true });
+  if (!(await direct.first().isVisible().catch(() => false))) {
+    await page.locator('[data-bottom-bar]').getByRole('button').last().click(); // Account, in any language
+  }
+  await page.getByRole('button', { name: label, exact: true }).first().click();
   await page.waitForTimeout(350);
+}
+
+/** On phones, language and the experience switch sit in the Account panel; open it when they are hidden. */
+async function openPhoneAccountIfHidden(page, locator) {
+  const shown = locator.filter({ visible: true }).first();
+  if (await shown.isVisible().catch(() => false)) return false;
+  await page.locator('[data-bottom-bar]').getByRole('button').last().click(); // Account, in any language
+  await shown.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  return true;
+}
+
+async function openPhoneBrowse(page) {
+  await page.locator('[data-bottom-bar]').getByRole('button', { name: 'Browse Categories' }).click();
 }
 
 async function openDesktop() {
@@ -873,10 +891,12 @@ async function openMobile() {
     await page.screenshot({ path: `${OUT}/chooser-mobile.png` });
 
     await chooseIntent(page, 'Shop products');
+    const buyingOpened = await openPhoneAccountIfHidden(page, page.getByRole('button', { name: 'Buying', exact: true }));
     check(
       'mobile buyer: Buying is active',
       (await page.getByRole('button', { name: 'Buying', exact: true }).getAttribute('aria-pressed')) === 'true',
     );
+    if (buyingOpened) await page.keyboard.press('Escape');
     check('mobile buyer: Start selling strip is hidden', !(await visible(page, page.getByText('Selling on ABU:', { exact: false }))));
     const homeOverflow = await overflow(page);
     check('mobile buyer: no horizontal overflow', homeOverflow.scrollWidth <= homeOverflow.innerWidth + 1, JSON.stringify(homeOverflow));
@@ -905,6 +925,7 @@ async function openMobile() {
 
     await switchExperience(page, 'Selling');
     check('mobile seller: Start selling strip is visible', await visible(page, page.getByText('Selling on ABU:', { exact: false })));
+    await openPhoneBrowse(page);
     await page.getByRole('button', { name: 'Stores and Showrooms' }).click();
     await page.getByRole('button', { name: /Browse Store Products/i }).first().waitFor({ timeout: 20000 }).catch(() => {});
     check(
@@ -2004,7 +2025,7 @@ async function openShopInFrench(viewport, label) {
     await shelf('Latest on ABU').getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 });
     check(`${label}: the shop starts in English`, (await page.locator('html').getAttribute('lang')) === 'en');
 
-    await languageSelect.selectOption('fr');
+    { const opened = await openPhoneAccountIfHidden(page, page.locator('select').filter({ has: page.locator('option[value="pt"]') })); await languageSelect.selectOption('fr'); if (opened) await page.keyboard.press('Escape'); }
     const french = shelf('Nouveautés sur ABU');
     await french.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     check(`${label}: choosing Français translates the shelves`, await visible(page, french));
@@ -2026,7 +2047,7 @@ async function openShopInFrench(viewport, label) {
     check(`${label}: country names are in French`, /Sénégal/.test(await senegal.innerText().catch(() => '')));
     await page.getByRole('button', { name: 'Fermer le choix du lieu' }).click();
 
-    await languageSelect.selectOption('pt');
+    { const opened = await openPhoneAccountIfHidden(page, page.locator('select').filter({ has: page.locator('option[value="pt"]') })); await languageSelect.selectOption('pt'); if (opened) await page.keyboard.press('Escape'); }
     const portuguese = shelf('Novidades no ABU');
     await portuguese.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     check(`${label}: choosing Português translates the shelves`, await visible(page, portuguese));

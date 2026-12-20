@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { 
   Search, 
   ShoppingCart, 
@@ -96,6 +96,16 @@ export const Header: React.FC<HeaderProps> = ({
       document.getElementById('catalog-results') ?? document.getElementById('main-content');
     target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
+
+  // On phones the delivery line folds away once the visitor scrolls, so the header
+  // shrinks to the logo, search and cart while they browse.
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const onScroll = () => setScrolled(window.scrollY > 120);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, []);
 
   return (
     <header className="abu-surface-navy sticky top-0 z-40 bg-gradient-to-r from-[#002541] via-[#032C4A] to-[#002541] text-white shadow-[0_8px_24px_-12px_rgba(0,21,38,0.8)] border-b border-[#144b77]/70 w-full max-w-full overflow-x-clip">
@@ -198,12 +208,12 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             {/* Install ABU as an app, where the browser can do it in one step */}
-            <InstallAppButton />
+            <InstallAppButton className="max-sm:hidden" />
 
             {/* 2. Wishlist (Saved Items) */}
             <button
               onClick={onOpenWishlist}
-              className="relative p-2 text-[#cce6fe] hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center shrink-0 min-w-[36px] min-h-[36px]"
+              className="max-sm:hidden relative p-2 text-[#cce6fe] hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center shrink-0 min-w-[36px] min-h-[36px]"
               title={t('Saved Items / Wishlist')}
               aria-label={t('Wishlist')}
             >
@@ -218,12 +228,12 @@ export const Header: React.FC<HeaderProps> = ({
             {/* 3. Shopping Cart */}
             <button
               onClick={onOpenCart}
-              className="relative flex items-center gap-1 sm:gap-1.5 px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-md cursor-pointer shrink-0 border border-[#7ba7cf]/30 min-h-[36px]"
+              className="relative flex items-center justify-center gap-1 sm:gap-1.5 max-sm:h-11 max-sm:w-11 max-sm:rounded-xl px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-md cursor-pointer shrink-0 border border-[#7ba7cf]/30 min-h-[36px]"
               title={t('View Shopping Cart')}
               aria-label={t('Cart')}
             >
               <div className="relative">
-                <ShoppingCart className="w-4 h-4 text-[#8df7c1]" />
+                <ShoppingCart className="w-5 h-5 sm:w-4 sm:h-4 text-[#8df7c1]" />
                 {cartCount > 0 && (
                   <span className="absolute -top-2 -right-2.5 bg-[#00875A] text-white text-[9px] font-black h-3.5 min-w-3.5 px-0.5 rounded-full flex items-center justify-center ring-1 ring-[#002541]">
                     {cartCount}
@@ -234,11 +244,11 @@ export const Header: React.FC<HeaderProps> = ({
             </button>
 
             {/* English, French or Portuguese */}
-            <LanguagePicker className="shrink-0" />
+            <LanguagePicker className="shrink-0 max-sm:hidden" />
 
             {/* Light / Dark Mode Toggle */}
             {onToggleTheme && (
-              <ThemeToggle theme={theme} onToggle={onToggleTheme} className="shrink-0" />
+              <ThemeToggle theme={theme} onToggle={onToggleTheme} className="shrink-0 max-sm:hidden" />
             )}
 
             {/* Administrative entry - only visible to admins */}
@@ -304,7 +314,15 @@ export const Header: React.FC<HeaderProps> = ({
                 </button>
               </div>
             ) : (
-
+              <>
+              {/* Phones: one quiet link; the account panel in the bottom bar has the rest. */}
+              <button
+                type="button"
+                onClick={() => onOpenAuth?.('signin')}
+                className="order-first flex h-11 shrink-0 items-center px-2.5 text-sm font-bold text-[#8df7c1] hover:text-white sm:hidden"
+              >
+                {t('Sign in')}
+              </button>
               <div className="hidden items-center gap-1.5 sm:flex">
                 <button
                   type="button"
@@ -327,85 +345,69 @@ export const Header: React.FC<HeaderProps> = ({
                   {t('Sign Up')}
                 </button>
               </div>
+              </>
             )}
           </div>
         </div>
 
         {/* Mobile Search Row & Delivery Location Strip */}
-        <div className="block md:hidden mt-2 pt-1 border-t border-white/10 w-full space-y-1.5">
-          <div className="relative w-full flex items-center">
-            <Search className="w-4 h-4 text-[#71787f] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+        <div className="block md:hidden mt-2.5 w-full">
+          <form
+            role="search"
+            onSubmit={(e) => {
+              e.preventDefault();
+              (document.activeElement as HTMLElement | null)?.blur();
+              scrollToResults();
+            }}
+            className="relative w-full flex items-center"
+          >
+            <Search className="w-5 h-5 text-[#3E5363] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" aria-hidden="true" />
             <input
               type="text"
+              inputMode="search"
+              enterKeyHint="search"
               value={searchQuery}
               onChange={(e) => onSearchChange(e.target.value)}
-              placeholder={t('What are you looking for on ABU?')}
+              placeholder={t('Search products, stores and services…')}
               aria-label={t('Search products, stores and services')}
-              className="w-full h-9 pl-9 pr-18 bg-[#F4F6F8] text-[#1A242D] placeholder-[#71787f] text-sm rounded-full border border-transparent focus:border-[#8df7c1] focus:bg-white transition-all shadow-2xs"
+              className="w-full h-12 pl-11 pr-10 bg-[#F4F7FA] text-[#0B1F2E] placeholder-[#5B6B78] text-[15px] rounded-2xl border border-transparent focus:border-[#8df7c1] focus:bg-white transition-all"
             />
             {searchQuery && (
               <button
+                type="button"
                 onClick={() => onSearchChange('')}
-                className="absolute right-14 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-700 p-1 cursor-pointer"
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-9 w-9 flex items-center justify-center text-[#5B6B78] hover:text-[#0B1F2E] cursor-pointer"
                 aria-label={t('Clear search')}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
-            <button
-              type="button"
-              onClick={scrollToResults}
-              className="absolute right-1 top-1 bottom-1 px-3 bg-[#00875A] hover:bg-[#00704A] text-white text-[11px] font-bold rounded-full flex items-center gap-1 transition-colors cursor-pointer shrink-0"
-            >
-              <Search className="w-3 h-3" />
-              <span>{t('Search')}</span>
-            </button>
-          </div>
+          </form>
 
-          {/* Mobile Delivery Location Banner */}
-          <div className="flex items-center justify-between text-[11px] text-[#cce6fe] px-1 pt-0.5">
-            <button
-              type="button"
-              onClick={onOpenLocationPicker}
-              className="flex items-center gap-1 text-[#8df7c1] hover:underline cursor-pointer"
-            >
-              <MapPin className="w-3 h-3 shrink-0" />
-              <span className="truncate max-w-[200px]">{t('Deliver to:')}{' '}<strong>{deliveryLabel(currentLocation)}</strong></span>
-              <span className="text-[10px] text-white/60">({t(currentLocation.transitTime)})</span>
-            </button>
-            <button
-              type="button"
-              onClick={onOpenLocationPicker}
-              className="text-[#8df7c1] font-semibold text-[10px] hover:underline cursor-pointer shrink-0"
-            >
-              {t('Change')}
-            </button>
+          {/* Folds away while scrolling so the header stays small. */}
+          <div
+            className={`grid transition-[grid-template-rows,opacity] duration-200 motion-reduce:transition-none ${
+              scrolled ? 'max-sm:grid-rows-[0fr] max-sm:opacity-0' : 'grid-rows-[1fr] opacity-100'
+            }`}
+          >
+            <div className="overflow-hidden">
+              <button
+                type="button"
+                onClick={onOpenLocationPicker}
+                tabIndex={scrolled ? -1 : 0}
+                className="mt-1.5 flex h-8 items-center gap-1.5 text-[13px] text-[#B9C9D6] hover:text-white cursor-pointer"
+              >
+                <MapPin className="w-3.5 h-3.5 shrink-0 text-[#8df7c1]" aria-hidden="true" />
+                <span className="truncate">
+                  {t('Deliver to')}{' '}<strong className="font-bold text-white">{deliveryLabel(currentLocation)}</strong>
+                  <span className="text-[#9FB3C4]"> · {t(currentLocation.transitTime)}</span>
+                </span>
+                <ChevronDown className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Full-width auth actions on small screens, where the inline pair is hidden */}
-        {!currentUser && (
-          <div className="flex w-full items-center gap-2 pt-2 sm:hidden">
-            <button
-              type="button"
-              onClick={() => onOpenAuth?.('signin')}
-              className="flex h-10 flex-1 items-center justify-center rounded-full border border-[#8df7c1]/60 bg-transparent text-sm font-bold text-[#8df7c1] transition-colors hover:border-[#8df7c1] hover:bg-[#8df7c1]/10"
-              aria-label={t('Sign In')}
-            >
-              {t('Sign In')}
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenAuth?.('signup')}
-              aria-busy={isAuthLoading}
-              className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-full bg-[#00875A] text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#00704A]"
-              aria-label={t('Sign Up')}
-            >
-              {isAuthLoading && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
-              {t('Sign Up')}
-            </button>
-          </div>
-        )}
       </div>
     </header>
   );

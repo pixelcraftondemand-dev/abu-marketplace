@@ -257,7 +257,26 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
 
   return (
     <div id="category-scroll-container" className="max-w-[1440px] mx-auto px-3 sm:px-6 pt-3 pb-1 w-full max-w-full overflow-hidden scroll-mt-24">
-      <div className="flex items-center justify-between mb-2.5">
+      {/* Phones: one row of chips to swipe, so products start sooner. */}
+      <nav aria-label={t('Shop by Category')} className="sm:hidden -mx-3 px-3 flex gap-2 overflow-x-auto no-scrollbar snap-x touch-pan-x pb-1">
+        {items.map((item, idx) => (
+          <button
+            key={idx}
+            type="button"
+            onClick={item.onClick}
+            aria-pressed={item.isActive}
+            className={`h-10 shrink-0 snap-start rounded-full px-4 text-[13px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              item.isActive
+                ? 'bg-[#00875A] text-white'
+                : 'bg-white text-slate-700 border border-[#E3E9EF] dark:bg-[#0E2233] dark:text-slate-200 dark:border-[#1B3347]'
+            }`}
+          >
+            {t(item.label)}
+          </button>
+        ))}
+      </nav>
+
+      <div className="hidden sm:flex items-center justify-between mb-2.5">
         <h2 className="text-[13px] sm:text-[15px] font-extrabold text-slate-900 dark:text-slate-100 tracking-tight">
           {t('Shop by Category')}
         </h2>
@@ -273,7 +292,7 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
       </div>
 
       {/* Pure Icon-Based Category Cards (Zero Pictures/Photos, Smooth Mobile & Desktop Carousel with touch snap) */}
-      <div className="flex gap-2 sm:gap-2.5 py-1 overflow-x-auto no-scrollbar scroll-smooth w-full pb-2 snap-x snap-mandatory touch-pan-x">
+      <div className="hidden sm:flex gap-2 sm:gap-2.5 py-1 overflow-x-auto no-scrollbar scroll-smooth w-full pb-2 snap-x snap-mandatory touch-pan-x">
         {items.map((item, idx) => {
           const Icon = item.icon;
           return (

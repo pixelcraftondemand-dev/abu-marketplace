@@ -133,7 +133,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
         <button
           type="button"
           onClick={(e) => onToggleWishlist(product, e)}
-          className={`absolute top-2 right-2 w-7 h-7 sm:w-7 sm:h-7 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs hover:bg-white dark:hover:bg-slate-800 transition-all shadow-2xs cursor-pointer flex items-center justify-center active:scale-95 ${
+          className={`absolute top-2 right-2 w-9 h-9 sm:w-7 sm:h-7 rounded-full bg-white/90 dark:bg-slate-900/90 backdrop-blur-xs hover:bg-white dark:hover:bg-slate-800 transition-all shadow-2xs cursor-pointer flex items-center justify-center active:scale-95 ${
             isWishlisted ? 'text-[#0B3B60] dark:text-[#38BDF8]' : 'text-gray-400 hover:text-[#0B3B60] dark:hover:text-[#38BDF8]'
           }`}
           aria-label={isWishlisted ? t('Remove from wishlist') : t('Add to wishlist')}
@@ -145,10 +145,10 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
       </div>
 
       {/* Clean Details */}
-      <div className="p-2 sm:p-2.5 flex flex-col justify-between flex-1">
+      <div className="p-3 sm:p-2.5 flex flex-col justify-between flex-1">
         <div>
           {/* Subtle seller line */}
-          <div className="text-[10px] text-[#5B6874] dark:text-slate-400 truncate mb-0.5 flex items-center gap-1">
+          <div className="text-[11px] sm:text-[10px] font-semibold sm:font-normal text-[#5B6874] dark:text-slate-400 truncate mb-0.5 flex items-center gap-1">
             <span className="truncate">{product.sellerName}</span>
             {product.isVerifiedSeller && (
               <CheckCircle2 className="w-3 h-3 text-[#00875A] shrink-0" />
@@ -161,15 +161,15 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           )}
 
           {/* Clean 2-line title with snug line height */}
-          <h3 className="text-xs sm:text-[13px] font-semibold text-[#1A242D] dark:text-[#F1F5F9] line-clamp-2 leading-snug group-hover:text-[#0B3B60] dark:group-hover:text-[#38BDF8] transition-colors min-h-[32px] sm:min-h-[36px]">
+          <h3 className="text-[15px] sm:text-[13px] font-bold sm:font-semibold text-[#1A242D] dark:text-[#F1F5F9] line-clamp-2 leading-snug group-hover:text-[#0B3B60] dark:group-hover:text-[#38BDF8] transition-colors min-h-[38px] sm:min-h-[36px]">
             {product.title}
           </h3>
         </div>
 
         {/* Snug price and add button row */}
-        <div className="flex items-center justify-between pt-1.5 mt-1 border-t border-[#F0F4F8] dark:border-[#1E2E3D] gap-1">
+        <div className="flex items-center justify-between pt-2 sm:pt-1.5 mt-1 sm:border-t border-[#F0F4F8] dark:border-[#1E2E3D] gap-1">
           <div className="flex flex-col sm:flex-row sm:items-baseline gap-0 sm:gap-1 min-w-0">
-            <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs sm:text-sm tabular-nums whitespace-nowrap">
+            <span className="font-extrabold text-[#0B3B60] dark:text-[#8df7c1] sm:dark:text-[#38BDF8] text-[17px] sm:text-sm tabular-nums whitespace-nowrap">
               {!mark.markAfter && (
                 <span className="text-[10px] font-semibold text-[#5B6874] dark:text-slate-400 mr-0.5">{mark.mark}</span>
               )}
@@ -193,11 +193,11 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           <button
             type="button"
             onClick={(e) => onAddToCart(product, e)}
-            className="w-8 h-8 rounded-full bg-gradient-to-br from-[#0B3B60] to-[#002541] hover:from-[#00875A] hover:to-[#00704A] text-white flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 shadow-sm ring-2 ring-transparent hover:ring-[#8df7c1]/40"
+            className="w-10 h-10 sm:w-8 sm:h-8 rounded-full max-sm:bg-none max-sm:bg-[#00875A] bg-gradient-to-br from-[#0B3B60] to-[#002541] hover:from-[#00875A] hover:to-[#00704A] text-white flex items-center justify-center transition-all cursor-pointer shrink-0 active:scale-95 shadow-sm ring-2 ring-transparent hover:ring-[#8df7c1]/40"
             title={t('Add to cart')}
             aria-label={t('Add to cart')}
           >
-            <Plus className="w-4 h-4" />
+            <Plus className="w-5 h-5 sm:w-4 sm:h-4" strokeWidth={2.5} />
           </button>
         </div>
       </div>

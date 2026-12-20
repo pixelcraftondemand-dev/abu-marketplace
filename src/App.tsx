@@ -1633,7 +1633,12 @@ export default function App() {
       {/* Everything below the header is the page's main landmark. */}
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20">
       {/* Chosen experience bar: visible on every view so shoppers can switch easily. */}
-      {intent && <IntentSwitcher intent={intent} onSelect={handleChooseIntent} />}
+      {/* On phones the switch lives in the account panel of the bottom bar instead. */}
+      {intent && (
+        <div className="max-sm:hidden">
+          <IntentSwitcher intent={intent} onSelect={handleChooseIntent} />
+        </div>
+      )}
 
       {activeUser && newSalesCount > 0 && (
         <div className="max-w-[1440px] mx-auto w-full px-3 sm:px-6 pt-3">
@@ -1788,7 +1793,12 @@ export default function App() {
           )}
 
           {/* A warm, time-aware hello for whoever is browsing the home page. */}
-          {isSectionedHome && <WelcomeGreeting name={activeUser?.name} />}
+          {/* Phones skip it so products come first. */}
+          {isSectionedHome && (
+            <div className="max-sm:hidden">
+              <WelcomeGreeting name={activeUser?.name} />
+            </div>
+          )}
 
           {/* "Shop by Category" Only - Clean, Distraction-Free Navigation */}
           <CategoryIconRow
@@ -1998,7 +2008,7 @@ export default function App() {
                     {t('View All')}
                   </button>
                 </div>
-                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                   {marketProducts.slice(0, 6).map((prod, idx) => (
                     <ProductCard
                       key={prod.id}
@@ -2040,7 +2050,7 @@ export default function App() {
                       {t('View All (')}{fashionProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {fashionProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2072,7 +2082,7 @@ export default function App() {
                       {t('View All (')}{solarProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {solarProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2104,7 +2114,7 @@ export default function App() {
                       {t('View All (')}{phoneProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {phoneProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2136,7 +2146,7 @@ export default function App() {
                       {t('View All (')}{techProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {techProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2168,7 +2178,7 @@ export default function App() {
                       {t('View All (')}{homeProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {homeProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2200,7 +2210,7 @@ export default function App() {
                       {t('View All (')}{groceryProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {groceryProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2232,7 +2242,7 @@ export default function App() {
                       {t('View All (')}{applianceProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {applianceProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2264,7 +2274,7 @@ export default function App() {
                       {t('View All (')}{furnitureProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {furnitureProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2296,7 +2306,7 @@ export default function App() {
                       {t('View All (')}{vehicleProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {vehicleProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2328,7 +2338,7 @@ export default function App() {
                       {t('View All (')}{toolsProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {toolsProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2360,7 +2370,7 @@ export default function App() {
                       {t('View All (')}{sportsProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {sportsProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2392,7 +2402,7 @@ export default function App() {
                       {t('View All (')}{booksArtProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {booksArtProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2424,7 +2434,7 @@ export default function App() {
                       {t('View All (')}{beautyProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {beautyProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2456,7 +2466,7 @@ export default function App() {
                       {t('View All (')}{babyProducts.length})
                     </button>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {babyProducts.slice(0, 6).map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2485,7 +2495,7 @@ export default function App() {
                       {moreProducts.length} {moreProducts.length === 1 ? 'listing' : 'listings'}
                     </span>
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-2 sm:gap-3 md:gap-4 w-full">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 xl:grid-cols-6 gap-3 md:gap-4 w-full">
                     {moreProducts.map((prod) => (
                       <ProductCard
                         key={prod.id}
@@ -2757,6 +2767,12 @@ export default function App() {
         onOpenCart={() => setIsCartOpen(true)}
         currentUser={activeUser}
         onOpenWhatsAppAuth={handleOpenAuthModal}
+        onOpenWishlist={() => setIsWishlistOpen(true)}
+        wishlistCount={wishlist.length}
+        theme={theme}
+        onToggleTheme={handleToggleTheme}
+        intent={intent}
+        onSelectIntent={handleChooseIntent}
       />
 
       {/* Modals & Slide-Overs */}
