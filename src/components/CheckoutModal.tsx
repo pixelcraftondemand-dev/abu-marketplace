@@ -157,7 +157,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             </button>
           </div>
           <div className="p-5 sm:p-6 text-center space-y-3">
-            <p className="text-xs sm:text-sm text-[#5A6872] dark:text-slate-400 leading-relaxed">
+            <p className="text-xs sm:text-sm text-[#5B6874] dark:text-slate-400 leading-relaxed">
               {t('ABU ties every order to an account so you can track it, confirm delivery and open a dispute if something goes wrong. Sign in to finish your order — your cart is kept.')}
             </p>
             {onOpenAuth && (
@@ -291,7 +291,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/70 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
       <div 
-        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-2xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92vh] flex flex-col"
+        className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-2xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92svh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
@@ -302,7 +302,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               <h2 className="font-bold text-sm sm:text-base">
                 {t('ABU Marketplace Secure Checkout')}
               </h2>
-              <p className="text-[11px] text-[#d0e4ff]">
+              <p className="text-[11px] text-[#cce6fe]">
                 {countryLabel(orderCountry)} · {currency} · {[...offered, 'cash' as const].map(paymentMethodLabel).join(' · ')}
               </p>
             </div>
@@ -328,12 +328,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             >
               1
             </span>
-            <span className={`text-[11px] sm:text-xs ${step === 'details' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5A6872] dark:text-slate-400'}`}>
+            <span className={`text-[11px] sm:text-xs ${step === 'details' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5B6874] dark:text-slate-400'}`}>
               <span className="hidden xs:inline">{t('Delivery')}{' '}</span>{t('Details')}
             </span>
           </div>
 
-          <span className="text-[#c2c7cf] dark:text-slate-600">———</span>
+          <span className="text-[#c1c8cf] dark:text-slate-600">———</span>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span
@@ -342,29 +342,29 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   ? 'bg-[#0B3B60] text-white'
                   : step === 'awaiting_payment'
                   ? 'bg-[#00875A] text-white'
-                  : 'bg-white dark:bg-slate-800 text-[#73777f] border border-[#c2c7cf] dark:border-slate-600'
+                  : 'bg-white dark:bg-slate-800 text-[#71787f] border border-[#c1c8cf] dark:border-slate-600'
               }`}
             >
               2
             </span>
-            <span className={`text-[11px] sm:text-xs ${step === 'payment' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5A6872] dark:text-slate-400'}`}>
+            <span className={`text-[11px] sm:text-xs ${step === 'payment' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5B6874] dark:text-slate-400'}`}>
               {t('Payment')}
             </span>
           </div>
 
-          <span className="text-[#c2c7cf] dark:text-slate-600">———</span>
+          <span className="text-[#c1c8cf] dark:text-slate-600">———</span>
 
           <div className="flex items-center gap-1.5 sm:gap-2">
             <span
               className={`w-5 h-5 rounded-full flex items-center justify-center font-bold text-[10px] shrink-0 ${
                 step === 'awaiting_payment'
                   ? 'bg-[#0B3B60] text-white'
-                  : 'bg-white dark:bg-slate-800 text-[#73777f] border border-[#c2c7cf] dark:border-slate-600'
+                  : 'bg-white dark:bg-slate-800 text-[#71787f] border border-[#c1c8cf] dark:border-slate-600'
               }`}
             >
               3
             </span>
-            <span className={`text-[11px] sm:text-xs ${step === 'awaiting_payment' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5A6872] dark:text-slate-400'}`}>
+            <span className={`text-[11px] sm:text-xs ${step === 'awaiting_payment' ? 'font-bold text-[#0B3B60] dark:text-[#38BDF8]' : 'text-[#5B6874] dark:text-slate-400'}`}>
               {t('Confirm')}
             </span>
           </div>
@@ -383,7 +383,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 <h3 className="font-bold text-sm text-[#1A242D] mb-1">
                   {t('Recipient & Contact')}
                 </h3>
-                <p className="text-xs text-[#5A6872]">
+                <p className="text-xs text-[#5B6874]">
                   {t('We will call this number to confirm arrival. Delivery details are required before payment.')}
                 </p>
               </div>
@@ -404,7 +404,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     placeholder={t('Enter recipient full name')}
                     aria-invalid={Boolean(fieldErrors.recipientName)}
                     aria-describedby={fieldErrors.recipientName ? 'checkout-error-recipientName' : undefined}
-                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.recipientName ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
+                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.recipientName ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                   />
                   {fieldErrors.recipientName && (
                     <p id="checkout-error-recipientName" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
@@ -440,7 +440,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       inputMode="tel"
                       aria-invalid={Boolean(fieldErrors.phone)}
                       aria-describedby={fieldErrors.phone ? 'checkout-error-phone' : undefined}
-                      className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded-r text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.phone ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
+                      className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded-r text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.phone ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                     />
                   </div>
                   {fieldErrors.phone && (
@@ -454,7 +454,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               {/* Optional receipt email: blank is fine, a typo gets corrected here */}
               <div>
                 <label className="block text-xs font-bold text-[#1A242D] dark:text-slate-200 mb-1">
-                  {t('Email for receipt')}{' '}<span className="font-medium text-[#5A6872] dark:text-slate-400">{t('(optional)')}</span>
+                  {t('Email for receipt')}{' '}<span className="font-medium text-[#5B6874] dark:text-slate-400">{t('(optional)')}</span>
                 </label>
                 <input
                   type="email"
@@ -468,7 +468,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   inputMode="email"
                   aria-invalid={Boolean(emailError)}
                   aria-describedby={emailError ? 'checkout-error-email' : undefined}
-                  className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${
+                  className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${
                     emailError ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'
                   }`}
                 />
@@ -477,7 +477,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {emailError}
                   </p>
                 ) : (
-                  <p className="mt-1 text-[11px] text-[#5A6872] dark:text-slate-400">
+                  <p className="mt-1 text-[11px] text-[#5B6874] dark:text-slate-400">
                     {t('We will email your tracking number. No email? Your receipt is still on screen.')}
                   </p>
                 )}
@@ -509,7 +509,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     );
                     if (found) setSelectedLocation(found);
                   }}
-                  className="w-full h-10 px-3 bg-white dark:bg-[#0E1720] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-sm sm:text-xs font-medium text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] cursor-pointer"
+                  className="w-full h-10 px-3 bg-white dark:bg-[#0E1720] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-sm sm:text-xs font-medium text-[#1A242D] dark:text-[#F1F5F9] focus:border-[#0B3B60] dark:focus:border-[#38BDF8] cursor-pointer"
                 >
                   {SIERRA_LEONE_LOCATIONS.map((loc) => (
                     <option key={loc.id} value={loc.id} className="bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-slate-100">
@@ -536,7 +536,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     placeholder={t('e.g. 24 Campbell Street, Brookfields')}
                     aria-invalid={Boolean(fieldErrors.streetAddress)}
                     aria-describedby={fieldErrors.streetAddress ? 'checkout-error-streetAddress' : undefined}
-                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.streetAddress ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
+                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.streetAddress ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                   />
                   {fieldErrors.streetAddress && (
                     <p id="checkout-error-streetAddress" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
@@ -559,7 +559,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     placeholder={t('Near Youyi Building / Total Station')}
                     aria-invalid={Boolean(fieldErrors.landmark)}
                     aria-describedby={fieldErrors.landmark ? 'checkout-error-landmark' : undefined}
-                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:outline-none focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.landmark ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
+                    className={`w-full h-10 px-3 bg-white dark:bg-[#0E1720] border rounded text-sm sm:text-xs text-[#1A242D] dark:text-[#F1F5F9] focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${fieldErrors.landmark ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
                   />
                   {fieldErrors.landmark && (
                     <p id="checkout-error-landmark" className="mt-1 text-[11px] font-medium text-red-700 dark:text-red-300">
@@ -577,7 +577,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                     {t('Subtotal:')}{' '}{money(subtotal)}
                   </span>
                 </div>
-                <div className="space-y-1 text-[#5A6872] dark:text-slate-400 max-h-24 overflow-y-auto">
+                <div className="space-y-1 text-[#5B6874] dark:text-slate-400 max-h-24 overflow-y-auto">
                   {cartItems.map(({ product, quantity, variant }) => (
                     <div key={`${product.id}-${variant ?? ''}`} className="flex justify-between items-center text-[11px]">
                       <span className="truncate max-w-[240px] sm:max-w-[280px]">
@@ -609,7 +609,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <h3 className="font-bold text-sm text-[#1A242D] mb-0.5">
                     {t('Select Payment Method')}
                   </h3>
-                  <p className="text-xs text-[#5A6872]">
+                  <p className="text-xs text-[#5B6874]">
                     {!abuDelivers
                       ? t('Pay the seller when your order arrives. Mobile money works in Sierra Leone only for now.')
                       : offered.length
@@ -633,7 +633,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   onClick={() => chooseMethod('cash')}
                   className={`p-3 rounded border flex items-center justify-between cursor-pointer transition-colors ${
                     paymentMethod === 'cash'
-                      ? 'border-[#00875A] bg-[#f0faf5] dark:bg-emerald-950/30 shadow-xs'
+                      ? 'border-[#00875A] bg-[#f2f9f5] dark:bg-emerald-950/30 shadow-xs'
                       : 'border-[#DCE1E5] dark:border-[#1E2E3D] hover:border-gray-400 bg-white dark:bg-[#0E1720]'
                   }`}
                 >
@@ -648,7 +648,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                           {t('Active')}
                         </span>
                       </div>
-                      <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                      <div className="text-[11px] text-[#5B6874] dark:text-slate-400">
                         {t('Inspect goods in person upon arrival before paying physical cash')}
                       </div>
                     </div>
@@ -656,7 +656,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <div className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${
                     paymentMethod === 'cash'
                       ? 'border-[#00875A] bg-[#00875A] text-white'
-                      : 'border-[#c2c7cf] dark:border-slate-600'
+                      : 'border-[#c1c8cf] dark:border-slate-600'
                   }`}>
                     {paymentMethod === 'cash' && <Check className="w-3.5 h-3.5" />}
                   </div>
@@ -687,7 +687,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                         <PaymentMark method={method} />
                         <div>
                           <div className="font-bold text-xs sm:text-sm text-[#1A242D] dark:text-slate-100">{brand.name}</div>
-                          <div className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                          <div className="text-[11px] text-[#5B6874] dark:text-slate-400">
                             {method === 'anbarr'
                               ? t('Pay from your Anbarr Pay wallet with your PIN')
                               : t('Approve the payment on your phone with your PIN')}
@@ -696,7 +696,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       </div>
                       {available ? (
                         <div
-                          className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${selected ? 'text-white' : 'border-[#c2c7cf] dark:border-slate-600'}`}
+                          className={`ml-3 shrink-0 w-5 h-5 rounded-full border flex items-center justify-center ${selected ? 'text-white' : 'border-[#c1c8cf] dark:border-slate-600'}`}
                           style={selected ? { backgroundColor: brand.color, borderColor: brand.color } : undefined}
                         >
                           {selected && <Check className="w-3.5 h-3.5" />}
@@ -711,7 +711,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 })}
 
                 {paymentMethod === 'anbarr' && (
-                  <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                  <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
                     {t('Anbarr Pay opens next. Sign in, confirm the total with your PIN, and you come back here. The seller starts preparing your order once it is paid.')}
                   </p>
                 )}
@@ -731,7 +731,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                       placeholder="076 123 456"
                       className="w-full h-10 px-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-sm"
                     />
-                    <p className="text-[11px] text-[#5A6872] dark:text-slate-400">
+                    <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
                       {t('You will approve the payment on this phone. The seller starts preparing your order once it is paid.')}
                     </p>
                   </div>
@@ -740,13 +740,13 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
               {/* Order Financial Breakdown */}
               <div className="bg-[#f5faff] dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] space-y-1.5 text-xs">
-                <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
+                <div className="flex justify-between text-[#5B6874] dark:text-slate-400">
                   <span>{t('Items Subtotal:')}</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-100 tabular-nums">
                     {money(subtotal)}
                   </span>
                 </div>
-                <div className="flex justify-between text-[#5A6872] dark:text-slate-400">
+                <div className="flex justify-between text-[#5B6874] dark:text-slate-400">
                   <span>{abuDelivers ? t('Fulfillment to {name}:', { name: selectedLocation.name }) : t('Delivery in {0}:', { '0': countryLabel(orderCountry) })}</span>
                   <span className="font-bold text-[#1A242D] dark:text-slate-100 tabular-nums">
                     {abuDelivers ? money(deliveryFee) : t('Agreed with the seller')}

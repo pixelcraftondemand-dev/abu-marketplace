@@ -70,17 +70,12 @@ test('the link-preview image is 1200 × 630', () => {
   assert.equal(png.readUInt32BE(20), 630);
 });
 
-// Checkout is being reworked in a separate change that is not committed yet. Take it off
-// this list, and run the same fixes on it, once that change lands.
-const PENDING = new Set(['src/components/CheckoutModal.tsx']);
-const checked = sources.filter(({ file }) => !PENDING.has(file.split(path.sep).join('/')));
-
 test('full-height panels use svh, so phone toolbars never cover their bottom edge', () => {
-  for (const { file, text } of checked.filter(({ file }) => file.endsWith('.tsx'))) {
+  for (const { file, text } of sources.filter(({ file }) => file.endsWith('.tsx'))) {
     assert.doesNotMatch(text, /\d+d?vh\]|\b(?:min-h|max-h|h)-screen\b/, file);
   }
   // Stylesheets may give a vh value only as the fallback just before the same svh one.
-  for (const { file, text } of checked.filter(({ file }) => file.endsWith('.css'))) {
+  for (const { file, text } of sources.filter(({ file }) => file.endsWith('.css'))) {
     for (const match of text.matchAll(/^(\s*)([\w-]+):\s*([^;]*?)\b(\d+)vh([^;]*);\s*$/gm)) {
       const [, , property, before, amount, after] = match;
       const next = text.slice(match.index! + match[0].length).split('\n').find((line) => line.trim());
@@ -90,13 +85,13 @@ test('full-height panels use svh, so phone toolbars never cover their bottom edg
 });
 
 test('no element hides its keyboard focus ring', () => {
-  for (const { file, text } of checked) {
+  for (const { file, text } of sources) {
     assert.doesNotMatch(text, /\boutline-none\b|outline:\s*(?:none|0)\b/, file);
   }
 });
 
 test('shadows are tinted with the surface colour, never pure black', () => {
-  for (const { file, text } of checked) {
+  for (const { file, text } of sources) {
     assert.doesNotMatch(text, /shadow[^"'`\n]*rgba?\(0,\s*0,\s*0\b|\bshadow-black\b/, file);
   }
   const css = fs.readFileSync(path.join(root, 'src', 'index.css'), 'utf8');
