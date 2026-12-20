@@ -2147,7 +2147,12 @@ async function openAccountDeletion(viewport, label) {
     state.blockers = [];
     await dialog.getByRole('button', { name: 'Delete account' }).click();
     await dialog.getByRole('heading', { name: 'Delete your account?' }).waitFor({ state: 'visible' });
-    check(`${label}: the account window names the account`, await visible(page, dialog.getByText(/This deletes aminata@example\.test for good/)));
+    // The name shows first and the email replaces it once the profile has loaded.
+    const named = await dialog
+      .getByText(/This deletes aminata@example\.test for good/)
+      .waitFor({ state: 'visible', timeout: 10000 })
+      .then(() => true, () => false);
+    check(`${label}: the account window names the account`, named);
     const confirm = dialog.getByRole('button', { name: 'Delete my account' });
     check(`${label}: deleting waits for the tick`, await confirm.isDisabled());
     await page.screenshot({ path: `${OUT}/${label}-confirm.png` });
@@ -2195,28 +2200,29 @@ async function openServiceBooking(viewport, label) {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await switchExperience(page, 'Services');
     await page.getByRole('button', { name: /Book Consultation/ }).first().click();
-    const dialog = page.locator('form').filter({ has: page.locator('#booking-phone') });
+    const dialog = page.getByRole('dialog', { name: 'Book Trade Technician Consultation' });
     await dialog.waitFor({ state: 'visible' });
+    const phoneField = dialog.getByLabel('Your mobile number *');
 
     await page.getByRole('button', { name: 'Send booking request' }).click();
     check(`${label}: an empty booking names each missing field`,
       (await visible(page, page.getByText('Enter your full name.'))) &&
-      (await visible(page, page.getByText('Enter your mobile number so the artisan can call you.'))) &&
-      (await visible(page, page.getByText('Enter where the job is, with a landmark.'))));
+      (await visible(page, page.getByText('Enter a mobile number.'))) &&
+      (await visible(page, page.getByText('Enter the street and a landmark, so the artisan can find you.'))));
     check(`${label}: nothing is sent while fields are missing`, state.attempts === 0);
-    check(`${label}: the phone field opens the number keypad`, (await page.locator('#booking-phone').getAttribute('inputmode')) === 'tel');
+    check(`${label}: the phone field opens the number keypad`, (await phoneField.getAttribute('inputmode')) === 'tel');
 
-    await page.locator('#booking-name').fill('Aminata Kamara');
-    await page.locator('#booking-phone').fill('123');
-    await page.locator('#booking-location').fill('15 Main Motor Road, Congo Cross');
+    await dialog.getByLabel('Your Full Name *').fill('Aminata Kamara');
+    await phoneField.fill('123');
+    await dialog.getByLabel('Job Location / Street & Landmark *').fill('15 Main Motor Road, Congo Cross');
     await page.getByRole('button', { name: 'Send booking request' }).click();
     check(`${label}: a short number is refused`, await visible(page, page.getByText(/8-digit Sierra Leone mobile number/)));
     check(`${label}: still nothing sent`, state.attempts === 0);
 
-    await page.locator('#booking-phone').fill('076 123 456');
-    await page.locator('#booking-issue').fill('Inverter beeps and shuts off');
+    await phoneField.fill('076 123 456');
+    await dialog.getByLabel('Describe Fault or Installation Needed').fill('Inverter beeps and shuts off');
     await page.getByRole('button', { name: 'Send booking request' }).click();
-    const refused = page.getByRole('alert').filter({ hasText: 'Bookings are paused' });
+    const refused = page.getByRole('alert').filter({ hasText: 'We could not pass your request' });
     await refused.waitFor({ state: 'visible', timeout: 10000 }).catch(() => {});
     check(`${label}: a refused booking is reported, not shown as sent`,
       (await visible(page, refused)) && !(await visible(page, page.getByText(/Request sent to/))));
@@ -2527,6 +2533,224 @@ async function openAnbarrPayCheckout(viewport, label) {
   }
 }
 
+/**
+ * The services forms: booking an artisan says what to fix next to each field, keeps the form
+ * open with a way to call the artisan when the request does not get through, and confirms
+ * with the customer's own number when it does. Registering as an artisan checks every field
+ * and sends only what the artisan typed.
+ */
+async function openServicesForms(viewport, label) {
+  if (!MOCK_API) return;
+  const phone = viewport.width < 768;
+  const { context, page } = await open(viewport, phone, () => {
+    if (!localStorage.getItem('abu_visitor_intent')) localStorage.setItem('abu_visitor_intent', 'service');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_buyer',
+      fullName: 'Aminata Browser',
+      primaryEmailAddress: { emailAddress: 'aminata@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  const state = { bookMode: 'unreachable', booking: null, bookingAuth: '', registration: null };
+  try {
+    await page.route('**/api/custom-auth/me', (route) =>
+      route.fulfill({
+        json: {
+          success: true,
+          isAdmin: false,
+          user: { id: 'user_browser_buyer', name: 'Aminata Browser', email: 'aminata@example.test', role: 'buyer', image: '/abu-logo.svg' },
+        },
+      }),
+    );
+    await page.route('**/api/services/book', (route) => {
+      state.booking = JSON.parse(route.request().postData() || '{}');
+      state.bookingAuth = route.request().headers().authorization || '';
+      if (state.bookMode === 'unreachable') {
+        return route.fulfill({ status: 503, json: { success: false, code: 'ARTISAN_UNREACHABLE', error: 'unreachable' } });
+      }
+      return route.fulfill({
+        status: 201,
+        json: { success: true, data: { serviceId: fixtureService.id, providerName: fixtureService.providerName, providerPhone: fixtureService.phone, delivery: { inbox: true, email: 'sent' } } },
+      });
+    });
+    await page.route('**/api/services', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      state.registration = JSON.parse(route.request().postData() || '{}');
+      return route.fulfill({
+        status: 201,
+        json: { success: true, emailStatus: 'logged', data: { id: 'sub-browser-1', kind: 'service', name: state.registration.title, status: 'pending', payload: null } },
+      });
+    });
+
+    await page.goto(`${BASE}/services`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('heading', { name: fixtureService.title }).waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: a rated artisan shows the rating and jobs done`, await visible(page, page.getByText('41 jobs done')));
+
+    await page.getByRole('button', { name: 'Book Consultation' }).first().click();
+    const dialog = page.getByRole('dialog', { name: 'Book Trade Technician Consultation' });
+    await dialog.waitFor({ state: 'visible' });
+    check(`${label}: the booking form is a named dialog`, true);
+    check(`${label}: no unearned "Verified" badge`, !(await visible(page, dialog.getByText('Verified Artisan'))));
+
+    const send = dialog.getByRole('button', { name: 'Send booking request' });
+    await send.click();
+    check(`${label}: an empty booking names the missing name`, await visible(page, dialog.getByText('Enter your full name.')));
+    check(`${label}: and the missing number`, await visible(page, dialog.getByText('Enter a mobile number.')));
+    check(`${label}: and the missing address`, await visible(page, dialog.getByText('Enter the street and a landmark, so the artisan can find you.')));
+    check(`${label}: nothing is sent while fields are wrong`, state.booking === null);
+    check(
+      `${label}: the first field to fix gets the focus`,
+      await page.evaluate(() => document.activeElement?.getAttribute('autocomplete') === 'name'),
+    );
+    await page.screenshot({ path: `${OUT}/${label}-booking-errors.png` });
+
+    await dialog.getByLabel('Your Full Name *').fill('Aminata Browser');
+    check(`${label}: a fixed field's message goes away at once`, !(await visible(page, dialog.getByText('Enter your full name.'))));
+    await dialog.getByLabel('Your mobile number *').fill('076 12');
+    await dialog.getByLabel('Job Location / Street & Landmark *').fill('15 Main Motor Road, Congo Cross');
+    await send.click();
+    check(`${label}: a short number is refused`, await visible(page, dialog.getByText(/8-digit Sierra Leone mobile number/)));
+    await dialog.getByLabel('Your mobile number *').fill('076 123 456');
+
+    await send.click();
+    const alert = dialog.getByRole('alert');
+    await alert.waitFor({ state: 'visible' });
+    check(`${label}: a request that reaches nobody is not called a booking`, (await alert.innerText()).includes('We could not pass your request'));
+    const call = alert.getByRole('link', { name: `Call ${fixtureService.providerName}` });
+    check(`${label}: it offers to call the artisan instead`, (await call.getAttribute('href')) === 'tel:+23276000009', await call.getAttribute('href'));
+    check(`${label}: the form keeps what was typed`, (await dialog.getByLabel('Your Full Name *').inputValue()) === 'Aminata Browser');
+    check(`${label}: the request is sent signed in`, state.bookingAuth.startsWith('Bearer '), state.bookingAuth);
+    await page.screenshot({ path: `${OUT}/${label}-booking-unreachable.png` });
+
+    state.bookMode = 'ok';
+    await send.click();
+    const done = dialog.getByText(/They will call you on \+232 76 123 456 to agree a time/);
+    await done.waitFor({ state: 'visible' });
+    check(`${label}: a sent request confirms the customer's own number`, true);
+    await dialog.getByRole('button', { name: 'Done' }).click();
+    await dialog.waitFor({ state: 'hidden' });
+    check(`${label}: Done closes the booking window`, true);
+    check(`${label}: the request carries the details`, state.booking?.location === '15 Main Motor Road, Congo Cross' && state.booking?.serviceId === fixtureService.id);
+    check(`${label}: no made-up payment choice is sent`, state.booking && !('paymentMethod' in state.booking));
+
+    await page.getByRole('button', { name: 'Book Consultation' }).first().click();
+    await dialog.waitFor({ state: 'visible' });
+    await page.keyboard.press('Escape');
+    await dialog.waitFor({ state: 'hidden' });
+    check(`${label}: Escape closes the booking form`, true);
+    check(
+      `${label}: the focus goes back to the button that opened it`,
+      await page.evaluate(() => document.activeElement?.textContent?.includes('Book Consultation') ?? false),
+    );
+
+    // Registering as an artisan, from the Selling experience.
+    await page.evaluate(() => localStorage.setItem('abu_visitor_intent', 'seller'));
+    await page.goto(`${BASE}/services`, { waitUntil: 'domcontentloaded' });
+    await page.getByRole('button', { name: 'Register as a Service Provider' }).click({ timeout: 30000 });
+    const hub = page.getByText('Blue-Collar Artisan & Technician Registration');
+    await hub.waitFor({ state: 'visible' });
+    const submit = page.getByRole('button', { name: 'Send for review' });
+    await submit.click();
+    check(`${label}: an empty registration asks for a title`, await visible(page, page.getByText('Give your service a title of at least 5 letters.')));
+    check(`${label}: and a fee`, await visible(page, page.getByText('Enter a fee of at least 10.')));
+    check(`${label}: and a description`, await visible(page, page.getByText('Describe the work you do in a sentence or two.')));
+    check(`${label}: nothing is registered while fields are wrong`, state.registration === null);
+    await page.screenshot({ path: `${OUT}/${label}-artisan-errors.png` });
+
+    await page.getByLabel('Service Listing Title *').fill('Solar wiring and repair');
+    await page.getByLabel('Technician / Business Name *').fill('Browser Solar');
+    await page.getByLabel('Mobile / WhatsApp (+232) *').fill('088 123 456');
+    await page.getByLabel('Consultation & Diagnostic Fee (SLE) *').fill('150');
+    await page.getByLabel('What you do *').fill('I install and repair solar panels and inverters in Freetown.');
+    await submit.click();
+    await page.getByText('"Solar wiring and repair" was submitted for review', { exact: false }).waitFor({ state: 'visible' });
+    check(`${label}: a complete registration is sent for review`, true);
+    const sent = state.registration || {};
+    check(`${label}: it sends the description`, sent.description === 'I install and repair solar panels and inverters in Freetown.');
+    check(`${label}: no made-up certificate, photo or skills`, !('certification' in sent) && !('avatar' in sent) && Array.isArray(sent.skills) && sent.skills.length === 0, JSON.stringify(sent));
+    check(`${label}: the fee is the one typed`, sent.calloutFeeSLE === 150);
+    check(`${label}: the form empties for the next one`, (await page.getByLabel('Service Listing Title *').inputValue()) === '');
+    const fits = await overflow(page);
+    check(`${label}: the services forms fit the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
+    await page.screenshot({ path: `${OUT}/${label}-artisan-sent.png` });
+  } catch (err) {
+    check(`${label} services forms completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-services-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * Where the moved assistant button may go: never off screen, never over the header or the
+ * phone menu bar, which it used to cover; the arrow keys move it too, and the chat opens on
+ * the side it sits on.
+ */
+async function openAssistantPlacement(viewport, label) {
+  const phone = viewport.width < 768;
+  const { context, page } = await open(viewport, phone, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+  });
+  const button = page.getByRole('button', { name: 'Open Chatbot' });
+  const launcher = page.getByTestId('assistant-launcher');
+  const chatInput = page.getByPlaceholder('Type your question...');
+  // The frame around the button and its label: it does not grow on hover or while dragged.
+  const box = async () => {
+    await page.waitForTimeout(300);
+    const b = await launcher.boundingBox();
+    return b ? { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.width), h: Math.round(b.height) } : null;
+  };
+  const dragTo = async (x, y) => {
+    const b = await button.boundingBox();
+    const cx = b.x + b.width / 2;
+    const cy = b.y + b.height / 2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx - 30, cy - 30, { steps: 4 });
+    await page.mouse.move(x, y, { steps: 8 });
+    await page.mouse.up();
+  };
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await button.waitFor({ state: 'visible', timeout: 30000 });
+    const bar = phone ? await page.locator('[data-bottom-bar]').boundingBox() : null;
+    const start = await box();
+    if (bar) check(`${label}: the button starts above the phone menu bar`, start.y + start.h <= bar.y, `${start.y + start.h} > ${bar.y}`);
+
+    await dragTo(viewport.width / 2 + 40, viewport.height + 300);
+    const low = await box();
+    check(`${label}: dragged down, it stays on screen`, low.y + low.h <= viewport.height, JSON.stringify(low));
+    if (bar) check(`${label}: and never covers the phone menu bar`, low.y + low.h <= bar.y, `${low.y + low.h} > ${bar.y}`);
+
+    await dragTo(-300, -300);
+    const high = await box();
+    check(`${label}: dragged up, it stays on screen and below the header`, high.x >= 0 && high.y >= 72, JSON.stringify(high));
+
+    await button.focus();
+    await page.keyboard.press('ArrowDown');
+    const keyed = await box();
+    check(`${label}: the arrow keys move it`, keyed.y === high.y + 16, JSON.stringify({ high, keyed }));
+    const saved = await page.evaluate(() => JSON.parse(localStorage.getItem('abu_assistant_position') || 'null'));
+    check(`${label}: and the new place is kept`, saved?.y === keyed.y, JSON.stringify(saved));
+
+    await button.click();
+    await chatInput.waitFor({ state: 'visible' });
+    const chat = await chatInput.boundingBox();
+    check(`${label}: the chat opens on the side the button is on`, chat.x < viewport.width / 2, `x=${chat.x}`);
+    await page.getByTitle('Close chat').click();
+    await button.waitFor({ state: 'visible' });
+    const back = await box();
+    check(`${label}: closing the chat brings the button back to its place`, back.x === keyed.x && back.y === keyed.y, JSON.stringify({ keyed, back }));
+    await page.screenshot({ path: `${OUT}/${label}-placed.png` });
+  } catch (err) {
+    check(`${label} assistant placement completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-placement-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 try {
   const ops = { browser, check, visible, overflow, consoleErrors, BASE, OUT, now };
   await openOperationsCenter(ops, { width: 390, height: 844 }, 'ops-phone');
@@ -2554,6 +2778,10 @@ try {
   await openMovableAssistant({ width: 1440, height: 900 }, 'assistant-desktop');
   await openAccountDeletion({ width: 390, height: 844 }, 'account-deletion-phone');
   await openAccountDeletion({ width: 1440, height: 900 }, 'account-deletion-desktop');
+  await openServicesForms({ width: 390, height: 844 }, 'services-phone');
+  await openServicesForms({ width: 1440, height: 900 }, 'services-desktop');
+  await openAssistantPlacement({ width: 390, height: 844 }, 'assistant-placement-phone');
+  await openAssistantPlacement({ width: 1440, height: 900 }, 'assistant-placement-desktop');
   await openDesktop();
   await openMobile();
   await openStorefrontLoading();

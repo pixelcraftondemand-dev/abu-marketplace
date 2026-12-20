@@ -48,6 +48,7 @@ import {
 } from 'recharts';
 import { Category, Product, VendorStore, BlueCollarService, TradeCategory, ItemCondition, UserProfile } from '../types';
 import { detectCarrier } from '../data/mockData';
+import { MIN_CALLOUT_FEE, TRADE_CATEGORIES, hasErrors, validateArtisan, type ArtisanErrors } from '../lib/serviceForms';
 import { api, ApiError, StoreSubmission } from '../services/api';
 import { AbuLogo } from './AbuLogo';
 import { MerchantDashboard } from './MerchantDashboard';
@@ -59,7 +60,7 @@ import {
   prepareStoreLogo,
 } from '../lib/logoImage';
 import { useMarket } from '../lib/market';
-import { COUNTRIES, CURRENCIES, countryInfo, countryName, currencyOf, isValidMobileNumber, type CountryCode } from '../lib/westAfrica';
+import { COUNTRIES, CURRENCIES, countryInfo, countryName, currencyOf, type CountryCode } from '../lib/westAfrica';
 import { countryLabel, i18nKey, t } from '../lib/i18n';
 
 /** Why a chosen file cannot be used as a store logo, or null when it can be. */
@@ -90,6 +91,47 @@ export const describeLogoUploadFailure = (error: unknown): string => {
   if (status === 415) return t('That file is not a readable image. Choose a JPEG, PNG, or WebP instead.');
   if (status >= 500) return t('The image service could not store the logo just now. Choose the image again in a moment.');
   return t('The logo could not be uploaded. Choose the image again.');
+};
+
+/**
+ * One field of the artisan form: its label, the input, and either a hint or what to fix.
+ * The input gets its id, the error styling and the screen-reader link to the message.
+ */
+const ArtisanField: React.FC<{
+  id: string;
+  label: string;
+  error?: string;
+  hint?: string;
+  children: React.ReactElement<React.InputHTMLAttributes<HTMLElement>>;
+}> = ({ id, label, error, hint, children }) => {
+  const inputId = `artisan-${id}`;
+  const noteId = `${inputId}-note`;
+  const base =
+    'w-full px-3 bg-white border rounded text-sm sm:text-xs focus:border-[#0B3B60] ' +
+    (children.type === 'textarea' ? 'py-2' : 'h-10') +
+    (error ? ' border-[#C62828] dark:border-[#F87171]' : ' border-[#DCE1E5]');
+  const input = React.cloneElement(children, {
+    id: inputId,
+    className: base,
+    'aria-invalid': error ? true : undefined,
+    'aria-describedby': error || hint ? noteId : undefined,
+  });
+  return (
+    <div>
+      <label htmlFor={inputId} className="block font-bold text-[#1A242D] mb-1">
+        {t(label)}
+      </label>
+      {input}
+      {error ? (
+        <p id={noteId} className="mt-1 flex items-start gap-1 text-[11px] font-semibold text-[#C62828] dark:text-[#F87171]">
+          <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
+          <span>{error}</span>
+        </p>
+      ) : hint ? (
+        <p id={noteId} className="mt-1 text-[10px] text-[#5B6773] dark:text-slate-400">{t(hint)}</p>
+      ) : null}
+    </div>
+  );
 };
 
 /**
@@ -551,7 +593,14 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   const [skillsText, setSkillsText] = useState('');
   const [certification, setCertification] = useState('');
   const [serviceDescription, setServiceDescription] = useState('');
-  const [serviceErrors, setServiceErrors] = useState<Partial<Record<'title' | 'name' | 'phone' | 'fee', string>>>({});
+  const [serviceErrors, setServiceErrors] = useState<ArtisanErrors>({});
+
+  // The result of a form shows at the top of the panel, so the panel scrolls up to it:
+  // otherwise a merchant who pressed the button at the bottom never sees it.
+  const formBodyRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (storeError || successMessage) formBodyRef.current?.scrollTo({ top: 0 });
+  }, [storeError, successMessage]);
 
   // Analytics Calculations
   // Seller analytics only ever cover real, approved stores — no demo shopfronts.
@@ -840,27 +889,43 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
     }
   };
 
+  // A field's message clears as soon as the artisan fixes it, not on the next submit.
+  const editService = (field: keyof ArtisanErrors, setter: (value: string) => void) => (value: string) => {
+    setter(value);
+    if (serviceErrors[field]) {
+      const next = { ...serviceErrors };
+      delete next[field];
+      setServiceErrors(next);
+    }
+  };
+
   const handleServiceSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const problems: typeof serviceErrors = {};
-    if (!serviceTitle.trim()) problems.title = t('Give your service a title.');
-    if (!providerName.trim()) problems.name = t('Enter the technician or business name.');
-    if (!servicePhone.trim()) problems.phone = t('Enter the number customers will call.');
-    else if (!isValidMobileNumber(servicePhone, 'SL')) problems.phone = t('Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).');
-    const feeValue = Number(calloutFeeSLE);
-    if (!calloutFeeSLE.trim() || !Number.isFinite(feeValue) || feeValue < 10) problems.fee = t('Enter a callout fee of at least SLE 10.');
-    setServiceErrors(problems);
-    if (Object.keys(problems).length > 0) {
-      document.getElementById(`service-${Object.keys(problems)[0]}`)?.focus();
+    if (isSubmitting) return;
+    setStoreError('');
+    setSuccessMessage('');
+    const found = validateArtisan({
+      title: serviceTitle,
+      providerName,
+      phone: servicePhone,
+      calloutFee: calloutFeeSLE,
+      experienceYears,
+      description: serviceDescription,
+    });
+    setServiceErrors(found);
+    if (hasErrors(found)) {
+      // The first field to fix gets the focus, so the artisan sees what to change.
+      const order: Array<keyof ArtisanErrors> = ['title', 'providerName', 'phone', 'calloutFee', 'experienceYears', 'description'];
+      const first = order.find((field) => found[field]);
+      if (first) document.getElementById(`artisan-${first}`)?.focus();
       return;
     }
 
     setIsSubmitting(true);
-    setStoreError('');
-    setSuccessMessage('');
     const detection = detectCarrier(servicePhone);
     const skills = skillsText.split(',').map((s) => s.trim()).filter(Boolean);
 
+    // Only what the artisan typed: no stock photo, made-up certificate or default skills.
     const servicePayload: Partial<BlueCollarService> = {
       title: serviceTitle.trim(),
       tradeCategory,
@@ -868,13 +933,12 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       phone: servicePhone.trim(),
       whatsapp: servicePhone.trim(),
       payoutProvider: detection.carrier || 'orange',
-      experienceYears: parseInt(experienceYears, 10) || 5,
+      experienceYears: experienceYears.trim() ? Number(experienceYears) : 0,
       locationHub: serviceHub,
-      calloutFeeSLE: feeValue,
-      description: serviceDescription.trim() || undefined,
-      skills: skills.length > 0 ? skills : ['On-site diagnosis', 'Standard tools supplied'],
-      certification: certification.trim() || 'Certified Guild Artisan SL',
-      avatar: '/products/solar_inverter_power_station_1791485447453.jpg',
+      calloutFeeSLE: Number(calloutFeeSLE),
+      description: serviceDescription.trim(),
+      skills,
+      ...(certification.trim() ? { certification: certification.trim() } : {}),
     };
 
     try {
@@ -883,9 +947,11 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
       setServiceTitle('');
       setProviderName('');
       setServicePhone('');
+      setExperienceYears('');
       setCalloutFeeSLE('');
-      setServiceDescription('');
       setSkillsText('');
+      setCertification('');
+      setServiceDescription('');
       setServiceErrors({});
       void loadApplications();
     } catch (err) {
@@ -1047,9 +1113,9 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
         )}
 
         {/* Form Body */}
-        <div className="p-4 sm:p-6 max-h-[75svh] overflow-y-auto space-y-4">
+        <div ref={formBodyRef} className="p-4 sm:p-6 max-h-[75svh] overflow-y-auto space-y-4">
           {successMessage && (
-            <div className="bg-[#eaf5ff] border border-[#00875A] p-3 rounded flex items-center gap-2 text-xs text-[#00875A] font-bold">
+            <div role="status" className="bg-[#eaf5ff] dark:bg-[#0E2A1F] border border-[#00875A] p-3 rounded flex items-center gap-2 text-xs text-[#00875A] dark:text-[#8df7c1] font-bold">
               <Check className="w-4 h-4 shrink-0" />
               <span>{successMessage}</span>
               <button
@@ -1062,7 +1128,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
           )}
 
           {storeError && (
-            <div className="bg-rose-50 border border-rose-300 p-3 rounded flex items-center gap-2 text-xs text-rose-700 font-bold">
+            <div role="alert" className="bg-rose-50 dark:bg-[#3B1414] border border-rose-300 dark:border-[#7F1D1D] p-3 rounded flex items-center gap-2 text-xs text-rose-700 dark:text-[#FCA5A5] font-bold">
               <AlertCircle className="w-4 h-4 shrink-0" />
               <span>{storeError}</span>
             </div>
@@ -1496,136 +1562,94 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
           {/* TRACK 3: OFFER A BLUE-COLLAR SERVICE */}
           {activeTab === 'service' && (
             <form onSubmit={handleServiceSubmit} noValidate className="merchant-hub-form space-y-3.5 text-xs">
-              <div className="bg-[#f5faff] p-3 rounded border border-[#DCE1E5]">
-                <h4 className="font-bold text-[#0B3B60] mb-1">
+              <div className="bg-[#f5faff] dark:bg-[#152738] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
+                <h4 className="font-bold text-[#0B3B60] dark:text-[#8df7c1] mb-1">
                   {t('Blue-Collar Artisan & Technician Registration')}
                 </h4>
-                <p className="text-[11px] text-[#2f4254]">
-                  {t('Join ABU Marketplace\'s verified trade network. Get booked by homeowners and businesses for solar setups, electrical work, plumbing, AC maintenance, and auto diagnostics.')}
+                <p className="text-[11px] text-[#2f4254] dark:text-slate-300">
+                  {t('List your trade on ABU Marketplace. Customers send you booking requests for solar setups, electrical work, plumbing, AC maintenance and auto repairs, and you call them back. An admin checks each listing before it goes live.')}
                 </p>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="service-trade" className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="artisan-trade" className="block font-bold text-[#1A242D] mb-1">
                     {t('Trade Profession *')}
                   </label>
                   <select
-                    id="service-trade"
+                    id="artisan-trade"
                     value={tradeCategory}
                     onChange={(e) => setTradeCategory(e.target.value as TradeCategory)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs font-semibold focus:border-[#0B3B60]"
+                    className="w-full h-10 px-2 bg-white border border-[#DCE1E5] rounded text-xs font-semibold focus:border-[#0B3B60]"
                   >
-                    <option value="Solar & Inverter Technician">{t('Solar & Inverter Technician')}</option>
-                    <option value="Electrician & Generator">{t('Electrician & Generator')}</option>
-                    <option value="AC & Refrigeration">{t('AC & Refrigeration')}</option>
-                    <option value="Plumbing & Water Tanks">{t('Plumbing & Water Tanks')}</option>
-                    <option value="Auto Mechanic & Diagnostics">{t('Auto Mechanic & Diagnostics')}</option>
-                    <option value="Phone & Laptop Repair">{t('Phone & Laptop Repair')}</option>
+                    {TRADE_CATEGORIES.map((trade) => (
+                      <option key={trade} value={trade}>{t(trade)}</option>
+                    ))}
                   </select>
                 </div>
 
-                <div>
-                  <label htmlFor="service-title" className="block font-bold text-[#1A242D] mb-1">
-                    {t('Service Listing Title *')}
-                  </label>
+                <ArtisanField id="title" label={i18nKey('Service Listing Title *')} error={serviceErrors.title}>
                   <input
-                    id="service-title"
                     type="text"
+                    required
                     maxLength={200}
                     value={serviceTitle}
-                    onChange={(e) => { setServiceTitle(e.target.value); if (serviceErrors.title) setServiceErrors({ ...serviceErrors, title: undefined }); }}
+                    onChange={(e) => editService('title', setServiceTitle)(e.target.value)}
                     placeholder={t('e.g. Master Inverter & Solar Wiring Technician')}
-                    aria-invalid={!!serviceErrors.title}
-                    aria-describedby={serviceErrors.title ? 'service-title-error' : undefined}
-                    className={`w-full h-10 sm:h-9 px-3 bg-white border rounded text-xs focus:border-[#0B3B60] ${serviceErrors.title ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
                   />
-                  {serviceErrors.title && (
-                    <p id="service-title-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.title}</p>
-                  )}
-                </div>
+                </ArtisanField>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div>
-                  <label htmlFor="service-name" className="block font-bold text-[#1A242D] mb-1">
-                    {t('Technician / Business Name *')}
-                  </label>
+                <ArtisanField id="providerName" label={i18nKey('Technician / Business Name *')} error={serviceErrors.providerName}>
                   <input
-                    id="service-name"
                     type="text"
+                    required
                     maxLength={120}
                     autoComplete="organization"
                     value={providerName}
-                    onChange={(e) => { setProviderName(e.target.value); if (serviceErrors.name) setServiceErrors({ ...serviceErrors, name: undefined }); }}
+                    onChange={(e) => editService('providerName', setProviderName)(e.target.value)}
                     placeholder={t('Technician or business name')}
-                    aria-invalid={!!serviceErrors.name}
-                    aria-describedby={serviceErrors.name ? 'service-name-error' : undefined}
-                    className={`w-full h-10 sm:h-9 px-3 bg-white border rounded text-xs focus:border-[#0B3B60] ${serviceErrors.name ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
                   />
-                  {serviceErrors.name && (
-                    <p id="service-name-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.name}</p>
-                  )}
-                </div>
+                </ArtisanField>
 
-                <div>
-                  <label htmlFor="service-phone" className="block font-bold text-[#1A242D] mb-1">
-                    {t('Mobile / WhatsApp (+232) *')}
-                  </label>
+                <ArtisanField id="phone" label={i18nKey('Mobile / WhatsApp (+232) *')} error={serviceErrors.phone}>
                   <input
-                    id="service-phone"
                     type="tel"
                     inputMode="tel"
+                    required
+                    maxLength={20}
                     autoComplete="tel-national"
                     value={servicePhone}
-                    onChange={(e) => { setServicePhone(e.target.value); if (serviceErrors.phone) setServiceErrors({ ...serviceErrors, phone: undefined }); }}
-                    placeholder="076 123 456"
-                    aria-invalid={!!serviceErrors.phone}
-                    aria-describedby={serviceErrors.phone ? 'service-phone-error' : undefined}
-                    className={`w-full h-10 sm:h-9 px-3 bg-white border rounded text-xs focus:border-[#0B3B60] ${serviceErrors.phone ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
+                    onChange={(e) => editService('phone', setServicePhone)(e.target.value)}
+                    placeholder="76 123 456"
                   />
-                  {serviceErrors.phone && (
-                    <p id="service-phone-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.phone}</p>
-                  )}
-                </div>
+                </ArtisanField>
 
-                <div>
-                  <label htmlFor="service-fee" className="block font-bold text-[#1A242D] mb-1">
-                    {t('Consultation & Diagnostic Fee (SLE) *')}
-                  </label>
-                  <div className="flex items-stretch">
-                    <span className="h-9 px-2 bg-[#eaf5ff] border border-r-0 border-[#DCE1E5] rounded-l text-xs font-bold text-[#0B3B60] flex items-center">
-                      SLE
-                    </span>
-                    <input
-                      id="service-fee"
-                      type="number"
-                      inputMode="numeric"
-                      min="10"
-                      value={calloutFeeSLE}
-                      onChange={(e) => { setCalloutFeeSLE(e.target.value); if (serviceErrors.fee) setServiceErrors({ ...serviceErrors, fee: undefined }); }}
-                      placeholder="100"
-                      aria-invalid={!!serviceErrors.fee}
-                      aria-describedby={serviceErrors.fee ? 'service-fee-error' : undefined}
-                      className={`w-full h-10 sm:h-9 px-3 bg-white border rounded-r text-xs focus:border-[#0B3B60] ${serviceErrors.fee ? 'border-[#B42318]' : 'border-[#DCE1E5]'}`}
-                    />
-                  </div>
-                  {serviceErrors.fee && (
-                    <p id="service-fee-error" className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">{serviceErrors.fee}</p>
-                  )}
-                </div>
+                <ArtisanField id="calloutFee" label={i18nKey('Consultation & Diagnostic Fee (SLE) *')} error={serviceErrors.calloutFee}>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    required
+                    min={MIN_CALLOUT_FEE}
+                    step="1"
+                    value={calloutFeeSLE}
+                    onChange={(e) => editService('calloutFee', setCalloutFeeSLE)(e.target.value)}
+                    placeholder="100"
+                  />
+                </ArtisanField>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label htmlFor="service-hub" className="block font-bold text-[#1A242D] mb-1">
+                  <label htmlFor="artisan-hub" className="block font-bold text-[#1A242D] mb-1">
                     {t('Primary Hub & Service Area')}
                   </label>
                   <select
-                    id="service-hub"
+                    id="artisan-hub"
                     value={serviceHub}
                     onChange={(e) => setServiceHub(e.target.value)}
-                    className="w-full h-9 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                    className="w-full h-10 px-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
                   >
                     <option value="Lumley & Aberdeen">{t('Lumley & Aberdeen')}</option>
                     <option value="Freetown CBD">{t('Freetown Central')}</option>
@@ -1636,59 +1660,71 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
                   </select>
                 </div>
 
-                <div>
-                  <label htmlFor="service-years" className="block font-bold text-[#1A242D] mb-1">
-                    {t('Years of Trade Experience')}
-                  </label>
+                <ArtisanField id="experienceYears" label={i18nKey('Years of Trade Experience')} error={serviceErrors.experienceYears}>
                   <input
-                    id="service-years"
                     type="number"
                     inputMode="numeric"
-                    min="1"
+                    min="0"
+                    max="60"
+                    step="1"
                     value={experienceYears}
-                    onChange={(e) => setExperienceYears(e.target.value)}
-                    className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                    onChange={(e) => editService('experienceYears', setExperienceYears)(e.target.value)}
+                    placeholder="5"
                   />
-                </div>
+                </ArtisanField>
               </div>
 
-              <div>
-                <label htmlFor="service-skills" className="block font-bold text-[#1A242D] mb-1">
-                  {t('Key Skills & Tools Supplied (comma separated)')}
-                </label>
-                <input
-                  id="service-skills"
-                  type="text"
-                  value={skillsText}
-                  onChange={(e) => setSkillsText(e.target.value)}
-                  placeholder={t('e.g. AC chemical cleaning, OBD2 car diagnostics, water pump repair')}
-                  className="w-full h-9 px-3 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
-                />
-              </div>
-
-              <div>
-                <label htmlFor="service-description" className="block font-bold text-[#1A242D] mb-1">
-                  {t('What you do (shown to customers)')}
-                </label>
+              <ArtisanField
+                id="description"
+                label={i18nKey('What you do *')}
+                error={serviceErrors.description}
+                hint={i18nKey('Customers read this before they book you.')}
+              >
                 <textarea
-                  id="service-description"
                   rows={3}
+                  required
                   maxLength={2000}
                   value={serviceDescription}
-                  onChange={(e) => setServiceDescription(e.target.value)}
-                  placeholder={t('e.g. I install and repair solar systems and inverters in homes and shops across Freetown.')}
-                  className="w-full p-2 bg-white border border-[#DCE1E5] rounded text-xs focus:border-[#0B3B60]"
+                  onChange={(e) => editService('description', setServiceDescription)(e.target.value)}
+                  placeholder={t('e.g. I install and repair solar panels, inverters and batteries in homes and shops around Freetown.')}
                 />
+              </ArtisanField>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <ArtisanField id="skills" label={i18nKey('Key Skills & Tools Supplied (comma separated)')}>
+                  <input
+                    type="text"
+                    maxLength={400}
+                    value={skillsText}
+                    onChange={(e) => setSkillsText(e.target.value)}
+                    placeholder={t('e.g. AC chemical cleaning, OBD2 car diagnostics, water pump repair')}
+                  />
+                </ArtisanField>
+
+                <ArtisanField
+                  id="certification"
+                  label={i18nKey('Licence or training (optional)')}
+                  hint={i18nKey('Only list one you hold. Customers may ask to see it.')}
+                >
+                  <input
+                    type="text"
+                    maxLength={120}
+                    value={certification}
+                    onChange={(e) => setCertification(e.target.value)}
+                    placeholder={t('e.g. Electrical installation certificate')}
+                  />
+                </ArtisanField>
               </div>
 
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full h-10 bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
+                aria-busy={isSubmitting}
+                className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-60 disabled:cursor-wait text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
               >
-                <Wrench className="w-4 h-4 text-[#8df7c1]" />
+                <Wrench className="w-4 h-4 text-[#8df7c1]" aria-hidden="true" />
                 <span>
-                  {isSubmitting ? t('Registering Trade Profile...') : t('Register as Verified Artisan')}
+                  {isSubmitting ? t('Sending for review…') : t('Send for review')}
                 </span>
               </button>
             </form>

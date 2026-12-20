@@ -42,6 +42,7 @@ export type StoreMailKind =
   | 'order_dispatched'
   | 'order_delivered'
   | 'store_empty_reminder'
+  | 'artisan_new_booking'
   | 'ops_alert';
 
 // The verified Resend sending domain, so the default sender is deliverable.
@@ -749,6 +750,62 @@ export function buildMerchantNewOrderEmail(input: MerchantOrderMailInput): Built
 export async function sendMerchantNewOrder(input: MerchantOrderMailInput): Promise<MailResult> {
   const email = buildMerchantNewOrderEmail(input);
   return deliver(input.to, email.subject, 'merchant_new_order', email.html, email.text);
+}
+
+export interface ArtisanBookingMailInput {
+  to: string;
+  ownerName?: string | null;
+  serviceTitle: string;
+  customerName: string;
+  customerPhone: string;
+  location: string;
+  preferredTime?: string | null;
+  issueDescription?: string | null;
+  /** The listing's own fee, already formatted in its currency. */
+  feeText: string;
+}
+
+/**
+ * Builds the "someone wants to book you" notice for an artisan, without sending it. The
+ * customer's number is the point of it: the artisan calls them to agree a time.
+ */
+export function buildArtisanBookingEmail(input: ArtisanBookingMailInput): BuiltEmail {
+  const who = escapeHtml(input.ownerName?.trim() || 'there');
+  const subject = `New booking request: ${input.serviceTitle}`;
+  const rows = [
+    ['Customer', `${input.customerName} · ${input.customerPhone}`],
+    ['Where', input.location],
+    ['When', input.preferredTime?.trim() || 'Not given: ask the customer'],
+    ['The job', input.issueDescription?.trim() || 'Not described: ask the customer'],
+    ['Your fee', `${input.feeText}, paid to you in cash`],
+  ];
+  const html = layout(
+    'You have a booking request',
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Someone wants to book <strong>${escapeHtml(input.serviceTitle)}</strong> on ${BRAND}.
+       Call them to agree a time.
+     </p>
+     <div style="margin:0 0 16px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;line-height:1.7">
+       ${rows.map(([label, value]) => `<div><strong>${label}:</strong> ${escapeHtml(value)}</div>`).join('\n       ')}
+     </div>
+     <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
+       Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.
+     </p>`,
+    'You are receiving this because you offer a service on ABU Marketplace.',
+    'New booking',
+  );
+  const text =
+    `Hello ${input.ownerName?.trim() || 'there'},\n\n` +
+    `Someone wants to book "${input.serviceTitle}" on ${BRAND}. Call them to agree a time.\n\n` +
+    rows.map(([label, value]) => `${label}: ${value}`).join('\n') +
+    `\n\nQuestions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
+  return { subject, html, text };
+}
+
+export async function sendArtisanNewBooking(input: ArtisanBookingMailInput): Promise<MailResult> {
+  const email = buildArtisanBookingEmail(input);
+  return deliver(input.to, email.subject, 'artisan_new_booking', email.html, email.text);
 }
 
 export interface OrderStatusMailInput {

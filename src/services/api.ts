@@ -1,4 +1,4 @@
-import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService, ServiceBooking } from '../types';
+import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
 import type { DeletionBlocker } from '../lib/accountDeletion';
 import type { CountryCode, ExchangeRates } from '../lib/westAfrica';
@@ -113,6 +113,14 @@ async function throwApiError(res: Response, fallback: string): Promise<never> {
     }
   }
   throw new ApiError(message, res.status, code);
+}
+
+/** What the API says after a booking request reached the artisan. */
+export interface BookingResult {
+  serviceId: string;
+  providerName: string;
+  providerPhone: string;
+  delivery: { inbox: boolean; email: 'sent' | 'logged' | 'failed' | 'none' };
 }
 
 export type ReviewStatus = 'pending' | 'approved' | 'rejected';
@@ -1315,6 +1323,11 @@ export const api = {
     return data.data;
   },
 
+  /**
+   * Sends a booking request to the artisan. It needs a signed-in customer, and it throws an
+   * ApiError when the request did not reach the artisan, so the form never claims a booking
+   * that nobody received.
+   */
   async bookService(bookingData: {
     serviceId: string;
     customerName: string;
@@ -1322,18 +1335,15 @@ export const api = {
     location: string;
     preferredTime: string;
     issueDescription: string;
-    paymentMethod: MobileMoneyProvider;
-  }): Promise<ServiceBooking> {
-    // A booking needs the customer's account, so it goes out signed in and a refusal is
-    // reported to the form instead of being shown as a sent request.
+  }): Promise<BookingResult> {
     const res = await authFetch('/api/services/book', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(bookingData),
     });
-    if (!res.ok) return throwApiError(res, 'Failed to book service');
+    if (!res.ok) return throwApiError(res, 'We could not send your request. Please try again.');
     const data = await res.json();
-    return data.data;
+    return data.data as BookingResult;
   },
 
   // 9. Interactive Chatbot Q&A API

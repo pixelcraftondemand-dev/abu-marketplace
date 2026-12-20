@@ -14,7 +14,8 @@ import {
 } from 'lucide-react';
 import { BlueCollarService, TradeCategory } from '../types';
 import { rankServices } from '../lib/search';
-import { formatMoney, listingCurrency } from '../lib/westAfrica';
+import { formatMoney, listingCountry, listingCurrency } from '../lib/westAfrica';
+import { hasRealRating, internationalPhone } from '../lib/serviceForms';
 import { t } from '../lib/i18n';
 
 interface BlueCollarServicesViewProps {
@@ -192,14 +193,20 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
 
               {/* Rating & Completed Jobs */}
               <div className="flex items-center gap-2 text-xs mb-3 flex-wrap">
-                <div className="flex items-center text-[#d97706] font-bold">
-                  <Star className="w-3.5 h-3.5 fill-[#d97706] mr-1" />
-                  <span>{service.rating.toFixed(2)}</span>
-                </div>
-                <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
-                <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">
-                  {service.completedJobs}{' '}{t('verified jobs')}
-                </span>
+                {hasRealRating(service) ? (
+                  <>
+                    <div className="flex items-center text-[#d97706] font-bold">
+                      <Star className="w-3.5 h-3.5 fill-[#d97706] mr-1" aria-hidden="true" />
+                      <span>{service.rating.toFixed(1)}</span>
+                    </div>
+                    <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
+                    <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">
+                      {t('{count} jobs done', { count: service.completedJobs })}
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">{t('New on ABU')}</span>
+                )}
                 <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
                 <span className="text-[11px] text-[#5B6773] dark:text-slate-400 flex items-center gap-0.5">
                   <MapPin className="w-3 h-3 text-[#5B6773] dark:text-slate-400" />
@@ -234,7 +241,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
 
               <div className="grid grid-cols-2 gap-2">
                 <a
-                  href={`tel:${service.phone}`}
+                  href={`tel:${internationalPhone(service.phone, listingCountry(service)) || service.phone}`}
                   className="h-9 bg-[#f4f6f8] dark:bg-[#1E2E3D] hover:bg-slate-200 dark:hover:bg-[#2A3E50] text-[#1A242D] dark:text-slate-200 rounded text-xs font-bold flex items-center justify-center gap-1.5 border border-[#DCE1E5] dark:border-[#2A3E50] transition-colors"
                 >
                   <Phone className="w-3.5 h-3.5 text-[#0B3B60] dark:text-[#38BDF8]" />

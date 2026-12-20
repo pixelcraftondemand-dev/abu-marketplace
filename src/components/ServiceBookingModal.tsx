@@ -1,19 +1,10 @@
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  X,
-  Wrench,
-  ShieldCheck,
-  CheckCircle2,
-  Zap,
-  Phone,
-  MessageCircle,
-  AlertCircle,
-} from 'lucide-react';
+import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
+import { X, Wrench, Banknote, Zap, Phone, AlertCircle, Star, CheckCircle2, MessageCircle } from 'lucide-react';
 import { BlueCollarService, UserProfile } from '../types';
 import { detectCarrier } from '../data/mockData';
-import { api } from '../services/api';
-import { formatMoney, isValidMobileNumber, listingCurrency } from '../lib/westAfrica';
-import { normalizeSierraLeonePhone } from '../lib/checkoutValidation';
+import { api, ApiError } from '../services/api';
+import { HOME_COUNTRY, countryInfo, formatMoney, listingCountry, listingCurrency, nationalPhoneDigits } from '../lib/westAfrica';
+import { hasErrors, hasRealRating, internationalPhone, validateBooking, type BookingErrors } from '../lib/serviceForms';
 import { t } from '../lib/i18n';
 
 interface ServiceBookingModalProps {
@@ -23,6 +14,38 @@ interface ServiceBookingModalProps {
   currentUser?: UserProfile | null;
   /** Opens the sign-in dialog when a signed-out visitor tries to book. */
   onOpenAuth?: () => void;
+}
+
+type SendFailure = { message: string; callArtisan: boolean; signInAgain: boolean };
+
+const FIELD =
+  'w-full h-10 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border rounded text-sm sm:text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]';
+const fieldBorder = (bad?: string) =>
+  bad ? 'border-[#C62828] dark:border-[#F87171]' : 'border-[#DCE1E5] dark:border-[#1E2E3D]';
+
+/** Why a booking did not go through, in words the customer can act on. */
+function failureFrom(err: unknown): SendFailure {
+  const status = err instanceof ApiError ? err.status : 0;
+  if (status === 401) {
+    return { message: t('Your sign-in has run out. Sign in again, then send your request.'), callArtisan: false, signInAgain: true };
+  }
+  if (status === 404) {
+    return { message: t('This artisan is no longer listed. Choose another artisan.'), callArtisan: false, signInAgain: false };
+  }
+  if (status === 503) {
+    return { message: t('We could not pass your request to this artisan just now. Call them directly, or try again later.'), callArtisan: true, signInAgain: false };
+  }
+  if (status === 429) {
+    return { message: t('You have sent several requests in a short time. Wait a few minutes, then try again.'), callArtisan: true, signInAgain: false };
+  }
+  return { message: t('We could not send your request. Check your connection and try again.'), callArtisan: true, signInAgain: false };
+}
+
+/** A phone number written the way people say it: +232 76 123 456. */
+function spokenPhone(raw: string, dialCode: string, country = HOME_COUNTRY): string {
+  const digits = nationalPhoneDigits(raw, country);
+  const grouped = digits.length === 8 ? `${digits.slice(0, 2)} ${digits.slice(2, 5)} ${digits.slice(5)}` : digits;
+  return `+${dialCode} ${grouped}`;
 }
 
 export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
@@ -38,11 +61,13 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   const [location, setLocation] = useState('');
   const [preferredTime, setPreferredTime] = useState('');
   const [issueDescription, setIssueDescription] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [errors, setErrors] = useState<{ name?: string; phone?: string; location?: string }>({});
-  const [submitError, setSubmitError] = useState('');
-  // Once the artisan has the request, the modal shows how to reach them instead of closing.
+  const [errors, setErrors] = useState<BookingErrors>({});
+  const [failure, setFailure] = useState<SendFailure | null>(null);
   const [sent, setSent] = useState(false);
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const ids = useId();
+  const id = (name: string) => `${ids}-${name}`;
 
   // Reset form state when the modal opens and when it closes. The booking is the
   // customer's own declaration, so nothing is prefilled: a cached profile name or phone
@@ -53,10 +78,10 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
     setLocation('');
     setPreferredTime('');
     setIssueDescription('');
-    setIsSubmitting(false);
     setErrors({});
-    setSubmitError('');
+    setFailure(null);
     setSent(false);
+    setIsSubmitting(false);
   }, []);
 
   // Reset only when the service being booked changes (or the modal closes). Depending on
@@ -65,41 +90,67 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
     resetForm();
   }, [service, resetForm]);
 
-  // Escape closes the booking, like every other dialog in the shop.
+  // While a request is on its way the window stays put, so the answer is never lost.
+  const close = useCallback(() => {
+    if (!isSubmitting) onClose();
+  }, [isSubmitting, onClose]);
+
+  const closeRef = useRef(close);
+  closeRef.current = close;
+
+  // Runs once per opened artisan, so sending a request never moves the focus.
   useEffect(() => {
     if (!service) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') closeRef.current();
     };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [service, onClose]);
+    document.addEventListener('keydown', onKey);
+    // Screen readers start at the window, not at the page behind it.
+    dialogRef.current?.focus();
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      // Back to the button that opened it, so keyboard users keep their place.
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [service]);
 
   if (!service) return null;
+
+  const backdrop =
+    'fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200';
 
   // Hiring an artisan means sharing a phone number, a home address and a callout fee, so
   // it needs an account on both sides of the booking.
   if (!currentUser) {
     return (
-      <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-        <div className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-md w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden">
+      <div className={backdrop} onClick={close}>
+        <div
+          ref={dialogRef}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby={id('signin-title')}
+          tabIndex={-1}
+          onClick={(e) => e.stopPropagation()}
+          className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-md w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden"
+        >
           <div className="bg-[#0B3B60] dark:bg-[#002541] text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Wrench className="w-5 h-5 text-[#8df7c1]" />
-              <h2 className="font-bold text-sm sm:text-base">{t('Sign in to book')}</h2>
+              <Wrench className="w-5 h-5 text-[#8df7c1]" aria-hidden="true" />
+              <h2 id={id('signin-title')} className="font-bold text-sm sm:text-base">{t('Sign in to book')}</h2>
             </div>
             <button
               type="button"
               onClick={onClose}
               aria-label={t('Close booking')}
-              className="text-white/80 hover:text-white p-1 cursor-pointer"
+              className="w-9 h-9 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
             >
               <X className="w-4 h-4" />
             </button>
           </div>
           <div className="p-5 sm:p-6 text-center space-y-3">
             <p className="text-xs sm:text-sm text-[#5B6773] dark:text-slate-400 leading-relaxed">
-              {t('Bookings are tied to your account so you and the artisan can see the agreed callout, reschedule, and confirm the job was completed.')}
+              {t('Your booking goes to the artisan with your name and number, so sign in first. It takes a minute.')}
             </p>
             {onOpenAuth && (
               <button
@@ -113,7 +164,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             <button
               type="button"
               onClick={onClose}
-              className="w-full h-9 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] transition-colors"
+              className="w-full h-10 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-xs font-semibold text-[#1A242D] dark:text-slate-200 cursor-pointer hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] transition-colors"
             >
               {t('Keep browsing')}
             </button>
@@ -123,94 +174,108 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
     );
   }
 
-  const detected = detectCarrier(rawPhone);
-
-  const localPhone = normalizeSierraLeonePhone(rawPhone);
-  const artisanPhone = normalizeSierraLeonePhone(service.whatsapp || service.phone || '');
+  const country = listingCountry(service);
+  const dialCode = countryInfo(country).dialCode;
   const fee = formatMoney(service.calloutFeeSLE, listingCurrency(service));
+  // The carrier badge only knows Sierra Leone's networks.
+  const detected = country === HOME_COUNTRY ? detectCarrier(rawPhone) : { carrier: null, name: '', badgeColor: '' };
+  const artisanTel = internationalPhone(service.phone, country) || service.phone;
+  const artisanWhatsApp = internationalPhone(service.whatsapp || service.phone, country).replace('+', '');
+  const whatsappText = encodeURIComponent(
+    t('Hello {name}, I just booked you on ABU Marketplace for: {job}. My location: {place}.', {
+      name: service.providerName,
+      job: issueDescription.trim() || t(service.tradeCategory),
+      place: location.trim(),
+    }),
+  );
+  const finish = () => {
+    onBookingSuccess(t('Request sent to {name}', { name: service.providerName }));
+    onClose();
+  };
+  const rated = hasRealRating(service);
 
-  const validate = () => {
-    const next: typeof errors = {};
-    if (!customerName.trim()) next.name = t('Enter your full name.');
-    if (!localPhone) next.phone = t('Enter your mobile number so the artisan can call you.');
-    else if (!isValidMobileNumber(rawPhone, 'SL')) next.phone = t('Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).');
-    if (!location.trim()) next.location = t('Enter where the job is, with a landmark.');
-    setErrors(next);
-    return Object.keys(next).length === 0;
+  // A field's message clears as soon as the customer fixes it, not on the next submit.
+  const edit = (field: keyof BookingErrors, setter: (v: string) => void) => (value: string) => {
+    setter(value);
+    setFailure(null);
+    if (errors[field]) {
+      const next = { ...errors };
+      delete next[field];
+      setErrors(next);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
-    setSubmitError('');
-    if (!validate()) return;
-    setIsSubmitting(true);
+    const details = { customerName, customerPhone: rawPhone, location };
+    const found = validateBooking(details, country);
+    setErrors(found);
+    setFailure(null);
+    if (hasErrors(found)) {
+      const first = (['customerName', 'customerPhone', 'location'] as const).find((f) => found[f]);
+      if (first) document.getElementById(id(first))?.focus();
+      return;
+    }
 
+    setIsSubmitting(true);
     try {
       await api.bookService({
         serviceId: service.id,
         customerName: customerName.trim(),
-        customerPhone: localPhone,
+        customerPhone: nationalPhoneDigits(rawPhone, country),
         location: location.trim(),
         preferredTime,
         issueDescription: issueDescription.trim(),
-        paymentMethod: 'cash',
       });
-      // The sent screen confirms it in place; the shop's notice follows once it is closed,
-      // so it never covers the call and WhatsApp buttons.
+      setIsSubmitting(false);
+      // The sent screen confirms it in place, with ways to reach the artisan straight away;
+      // the shop's notice follows once it is closed, so it never covers those buttons.
       setSent(true);
     } catch (err) {
-      const message = err instanceof Error && err.message ? err.message : '';
-      setSubmitError(
-        message && !/^Failed to book service$/.test(message)
-          ? t(message)
-          : t('Your request did not go through. Check your connection and try again.'),
-      );
-    } finally {
+      // The form stays open with everything the customer typed, and says what went wrong.
       setIsSubmitting(false);
+      setFailure(failureFrom(err));
     }
   };
 
-  const whatsappText = encodeURIComponent(
-    t('Hello {name}, I just booked you on ABU Marketplace for: {job}. My location: {place}.', {
-      name: service.providerName,
-      job: issueDescription.trim() || service.tradeCategory,
-      place: location.trim(),
-    }),
-  );
-  const fieldClass = (bad?: string) =>
-    `w-full h-11 sm:h-9 px-3 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border rounded text-sm sm:text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8] ${
-      bad ? 'border-[#B42318] dark:border-[#F97066]' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'
-    }`;
-  const errorText = (id: string, msg?: string) =>
-    msg ? (
-      <p id={id} className="mt-1 text-[11px] font-semibold text-[#B42318] dark:text-[#F97066]">
-        {msg}
+  const errorText = (field: keyof BookingErrors) =>
+    errors[field] ? (
+      <p id={id(`${field}-error`)} className="mt-1 flex items-start gap-1 text-[11px] font-semibold text-[#C62828] dark:text-[#F87171]">
+        <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
+        <span>{errors[field]}</span>
       </p>
     ) : null;
+  const invalid = (field: keyof BookingErrors) =>
+    errors[field] ? { 'aria-invalid': true as const, 'aria-describedby': id(`${field}-error`) } : {};
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-      <div 
+    <div className={backdrop} onClick={close}>
+      <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={id('title')}
+        tabIndex={-1}
         className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92svh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="bg-[#0B3B60] dark:bg-[#002541] text-white px-4 py-3 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <Wrench className="w-5 h-5 text-[#8df7c1]" />
-            <div>
-              <h2 className="font-bold text-sm sm:text-base">
+          <div className="flex items-center gap-2 min-w-0">
+            <Wrench className="w-5 h-5 text-[#8df7c1] shrink-0" aria-hidden="true" />
+            <div className="min-w-0">
+              <h2 id={id('title')} className="font-bold text-sm sm:text-base">
                 {t('Book Trade Technician Consultation')}
               </h2>
-              <p className="text-[11px] text-[#cce6fe]">
-                {service.tradeCategory}{' '}{t('· Sierra Leone')}
-              </p>
+              <p className="text-[11px] text-[#cce6fe] truncate">{t(service.tradeCategory)}</p>
             </div>
           </div>
           <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
+            type="button"
+            onClick={close}
+            disabled={isSubmitting}
+            className="w-9 h-9 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
             aria-label={t('Close booking modal')}
           >
             <X className="w-5 h-5" />
@@ -218,17 +283,24 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
         </div>
 
         {/* Technician Summary Card */}
-        <div className="p-3 bg-[#eaf5ff] dark:bg-[#15222E] border-b border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-between gap-3 text-xs shrink-0">
+        <div className="p-3 bg-[#eaf5ff] dark:bg-[#152738] border-b border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-between gap-3 text-xs shrink-0">
           <div className="min-w-0">
-            <div className="font-bold text-[#002541] dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
-              <span className="truncate">{service.providerName}</span>
-              <span className="text-[10px] bg-[#00875A] text-white px-1.5 py-0.5 rounded font-semibold">
-                {t('Verified Artisan')}
-              </span>
+            <div className="font-bold text-[#002541] dark:text-[#F1F5F9] truncate">{service.providerName}</div>
+            <div className="text-[11px] text-[#41474d] dark:text-slate-400 flex items-center gap-1 flex-wrap">
+              <span>{service.locationHub}</span>
+              <span aria-hidden="true">·</span>
+              {rated ? (
+                <span className="inline-flex items-center gap-0.5">
+                  <Star className="w-3 h-3 fill-[#d97706] text-[#d97706]" aria-hidden="true" />
+                  {t('{rating} from {count} jobs', { rating: service.rating.toFixed(1), count: service.completedJobs })}
+                </span>
+              ) : (
+                <span>{t('New on ABU')}</span>
+              )}
             </div>
-            <div className="text-[11px] text-[#41474d] dark:text-slate-400">
-              {service.locationHub} · {service.rating} ★ ({service.completedJobs}{' '}{t('jobs)')}
-            </div>
+            {service.certification && (
+              <div className="text-[11px] text-[#41474d] dark:text-slate-400 truncate">{service.certification}</div>
+            )}
           </div>
 
           <div className="text-right shrink-0">
@@ -238,129 +310,134 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
         </div>
 
         {sent ? (
-          <div className="p-5 sm:p-6 space-y-4 text-center overflow-y-auto" role="status">
+          <div role="status" className="p-5 sm:p-6 space-y-4 text-center overflow-y-auto">
             <CheckCircle2 className="w-12 h-12 mx-auto text-[#00875A]" aria-hidden="true" />
             <div className="space-y-1">
               <h3 className="text-base font-extrabold text-[#0B3B60] dark:text-slate-100">
                 {t('Request sent to {name}', { name: service.providerName })}
               </h3>
               <p className="text-xs leading-relaxed text-[#5B6773] dark:text-slate-400">
-                {t('They will call you on +232 {phone} to agree a time. Pay the {fee} callout fee in cash when they arrive.', { phone: localPhone, fee })}
+                {t('They will call you on {phone} to agree a time. Pay the {fee} callout fee in cash when they arrive.', {
+                  phone: spokenPhone(rawPhone, dialCode, country),
+                  fee,
+                })}
               </p>
             </div>
-            {artisanPhone && (
+            {artisanTel && (
               <div className="grid grid-cols-2 gap-2">
                 <a
-                  href={`tel:+232${artisanPhone}`}
+                  href={`tel:${artisanTel}`}
                   className="h-11 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[#0B3B60] dark:text-slate-100 font-bold text-xs flex items-center justify-center gap-1.5 hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D]"
                 >
                   <Phone className="w-4 h-4" aria-hidden="true" />
                   {t('Call now')}
                 </a>
-                <a
-                  href={`https://wa.me/232${artisanPhone}?text=${whatsappText}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="h-11 rounded bg-[#1F8F4E] hover:bg-[#187540] text-white font-bold text-xs flex items-center justify-center gap-1.5"
-                >
-                  <MessageCircle className="w-4 h-4" aria-hidden="true" />
-                  {t('WhatsApp')}
-                </a>
+                {artisanWhatsApp && (
+                  <a
+                    href={`https://wa.me/${artisanWhatsApp}?text=${whatsappText}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="h-11 rounded bg-[#1F8F4E] hover:bg-[#187540] text-white font-bold text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" aria-hidden="true" />
+                    {t('WhatsApp')}
+                  </a>
+                )}
               </div>
             )}
             <button
               type="button"
-              onClick={() => {
-                onBookingSuccess(t('Consultation request sent to {name}! They will call +232 {phone} shortly to confirm.', { name: service.providerName, phone: localPhone }));
-                onClose();
-              }}
-              className="w-full h-10 rounded bg-[#0B3B60] hover:bg-[#002541] text-white text-xs font-bold cursor-pointer"
+              onClick={finish}
+              className="w-full h-11 rounded bg-[#0B3B60] hover:bg-[#002541] text-white text-xs font-bold cursor-pointer"
             >
               {t('Done')}
             </button>
           </div>
         ) : (
-        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto">
+        /* Form Body: scrolls on short screens so the button is never cut off. */
+        <form onSubmit={handleSubmit} noValidate className="p-4 sm:p-5 space-y-3.5 text-xs overflow-y-auto overscroll-contain min-h-0 flex-1">
           <div>
-            <label htmlFor="booking-name" className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
+            <label htmlFor={id('customerName')} className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               {t('Your Full Name *')}
             </label>
             <input
-              id="booking-name"
+              id={id('customerName')}
               type="text"
+              required
               value={customerName}
-              onChange={(e) => { setCustomerName(e.target.value); if (errors.name) setErrors({ ...errors, name: undefined }); }}
+              onChange={(e) => edit('customerName', setCustomerName)(e.target.value)}
               placeholder={t('Enter your full name')}
               autoComplete="name"
-              aria-invalid={!!errors.name}
-              aria-describedby={errors.name ? 'booking-name-error' : undefined}
-              className={fieldClass(errors.name)}
+              maxLength={120}
+              {...invalid('customerName')}
+              className={`${FIELD} ${fieldBorder(errors.customerName)}`}
             />
-            {errorText('booking-name-error', errors.name)}
+            {errorText('customerName')}
           </div>
 
           <div>
             <div className="flex items-center justify-between mb-1">
-              <label htmlFor="booking-phone" className="font-bold text-[#1A242D] dark:text-slate-100">
-                {t('Contact Mobile Number (+232) *')}
+              <label htmlFor={id('customerPhone')} className="font-bold text-[#1A242D] dark:text-slate-100">
+                {t('Your mobile number *')}
               </label>
               {detected.carrier && (
-                <span
-                  className="text-[10px] font-bold px-1.5 py-0.5 rounded text-white"
-                  style={{ backgroundColor: detected.badgeColor }}
-                >
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded text-white" style={{ backgroundColor: detected.badgeColor }}>
                   {detected.name}
                 </span>
               )}
             </div>
             <div className="flex items-stretch">
-              <span className="h-11 sm:h-9 px-2 bg-[#eaf5ff] dark:bg-[#15222E] border border-r-0 border-[#DCE1E5] dark:border-[#1E2E3D] rounded-l text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] flex items-center">
-                +232
+              <span className={`h-10 px-2 bg-[#eaf5ff] dark:bg-[#15222E] border border-r-0 ${fieldBorder(errors.customerPhone)} rounded-l text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] flex items-center tabular-nums`}>
+                +{dialCode}
               </span>
               <input
-                id="booking-phone"
+                id={id('customerPhone')}
                 type="tel"
                 inputMode="tel"
+                required
                 value={rawPhone}
-                onChange={(e) => { setRawPhone(e.target.value); if (errors.phone) setErrors({ ...errors, phone: undefined }); }}
-                placeholder={t('076 123 456 or 088 123 456')}
+                onChange={(e) => edit('customerPhone', setRawPhone)(e.target.value)}
+                placeholder={countryInfo(country).phoneExample}
                 autoComplete="tel-national"
-                aria-invalid={!!errors.phone}
-                aria-describedby={errors.phone ? 'booking-phone-error' : undefined}
-                className={`${fieldClass(errors.phone)} rounded-l-none`}
+                maxLength={20}
+                {...invalid('customerPhone')}
+                className={`${FIELD} ${fieldBorder(errors.customerPhone)} rounded-l-none`}
               />
             </div>
-            {errorText('booking-phone-error', errors.phone)}
+            {errorText('customerPhone') ?? (
+              <p className="mt-1 text-[10px] text-[#5B6773] dark:text-slate-400">{t('The artisan calls this number to agree a time.')}</p>
+            )}
           </div>
 
           <div>
-            <label htmlFor="booking-location" className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
+            <label htmlFor={id('location')} className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               {t('Job Location / Street & Landmark *')}
             </label>
             <input
-              id="booking-location"
+              id={id('location')}
               type="text"
+              required
               value={location}
-              onChange={(e) => { setLocation(e.target.value); if (errors.location) setErrors({ ...errors, location: undefined }); }}
+              onChange={(e) => edit('location', setLocation)(e.target.value)}
               placeholder={t('e.g. 15 Main Motor Road, Congo Cross near Shell')}
               autoComplete="street-address"
-              aria-invalid={!!errors.location}
-              aria-describedby={errors.location ? 'booking-location-error' : undefined}
-              className={fieldClass(errors.location)}
+              maxLength={160}
+              {...invalid('location')}
+              className={`${FIELD} ${fieldBorder(errors.location)}`}
             />
-            {errorText('booking-location-error', errors.location)}
+            {errorText('location')}
           </div>
 
           <div>
-            <label htmlFor="booking-time" className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
+            <label htmlFor={id('preferredTime')} className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               {t('Preferred Arrival Window')}
             </label>
             <select
-              id="booking-time"
+              id={id('preferredTime')}
               value={preferredTime}
               onChange={(e) => setPreferredTime(e.target.value)}
               autoComplete="off"
-              className={`${fieldClass()} px-2`}
+              className={`${FIELD} ${fieldBorder()} px-2`}
             >
               <option value="">{t('Select a time window')}</option>
               <option value="Today (Within 2–3 hours)">{t('Immediate (2–3 hours)')}</option>
@@ -371,33 +448,52 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
           </div>
 
           <div>
-            <label htmlFor="booking-issue" className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
+            <label htmlFor={id('issue')} className="block font-bold text-[#1A242D] dark:text-slate-100 mb-1">
               {t('Describe Fault or Installation Needed')}
             </label>
             <textarea
-              id="booking-issue"
+              id={id('issue')}
               rows={3}
-              maxLength={1000}
               value={issueDescription}
               onChange={(e) => setIssueDescription(e.target.value)}
               placeholder={t('e.g. AC blowing warm air, need 5kVA inverter wiring, water pump leaking...')}
               autoComplete="off"
-              className="w-full p-2 bg-white dark:bg-[#0E1720] text-[#1A242D] dark:text-slate-100 placeholder-[#71787e] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded text-sm sm:text-xs focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
+              maxLength={1000}
+              className={`${FIELD} ${fieldBorder()} h-auto py-2`}
             />
           </div>
 
-          <div className="p-2.5 bg-[#fafbfc] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[11px] text-[#5B6773] dark:text-slate-400 flex items-center justify-between gap-2">
-            <span className="flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-[#00875A] shrink-0" aria-hidden="true" />
-              <span>{t('Pay the callout fee in cash when the artisan arrives:')}</span>
+          <div className="p-2.5 bg-[#fafbfc] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[11px] text-[#5B6773] dark:text-slate-400 flex items-start gap-2">
+            <Banknote className="w-4 h-4 text-[#00875A] shrink-0" aria-hidden="true" />
+            <span>
+              {t('You pay the {fee} consultation fee to the artisan in cash when they arrive. Nothing is charged now.', { fee })}
             </span>
-            <span className="font-extrabold text-[#0B3B60] dark:text-[#38BDF8] text-xs tabular-nums shrink-0">{fee}</span>
           </div>
 
-          {submitError && (
-            <div role="alert" className="flex items-start gap-2 rounded border border-[#FDA29B] bg-[#FEF3F2] dark:bg-[#3B1513] dark:border-[#7A271A] p-2.5 text-[11px] font-semibold text-[#B42318] dark:text-[#FDA29B]">
-              <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-              <span>{submitError}</span>
+          {failure && (
+            <div role="alert" className="p-3 rounded border border-[#F5C2C0] dark:border-[#7F1D1D] bg-[#FDECEA] dark:bg-[#3B1414] text-[11px] text-[#8A1C1C] dark:text-[#FCA5A5] space-y-2">
+              <p className="flex items-start gap-1.5 font-semibold">
+                <AlertCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span>{failure.message}</span>
+              </p>
+              {failure.callArtisan && artisanTel && (
+                <a
+                  href={`tel:${artisanTel}`}
+                  className="inline-flex items-center gap-1.5 h-9 px-3 rounded bg-white dark:bg-[#111D27] border border-[#F5C2C0] dark:border-[#7F1D1D] font-bold text-[#0B3B60] dark:text-[#38BDF8]"
+                >
+                  <Phone className="w-3.5 h-3.5" aria-hidden="true" />
+                  {t('Call {name}', { name: service.providerName })}
+                </a>
+              )}
+              {failure.signInAgain && onOpenAuth && (
+                <button
+                  type="button"
+                  onClick={onOpenAuth}
+                  className="inline-flex items-center h-9 px-3 rounded bg-[#00875A] hover:bg-[#00704A] text-white font-bold cursor-pointer"
+                >
+                  {t('Sign in again')}
+                </button>
+              )}
             </div>
           )}
 
@@ -405,12 +501,10 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             type="submit"
             disabled={isSubmitting}
             aria-busy={isSubmitting}
-            className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
+            className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-60 disabled:cursor-wait text-white rounded font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow transition-colors cursor-pointer"
           >
             <Zap className="w-4 h-4 text-[#8df7c1]" aria-hidden="true" />
-            <span>
-              {isSubmitting ? t('Sending your request…') : t('Send booking request')}
-            </span>
+            <span>{isSubmitting ? t('Sending your request…') : t('Send booking request')}</span>
           </button>
         </form>
         )}

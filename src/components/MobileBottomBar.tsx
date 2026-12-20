@@ -35,6 +35,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   return (
     <nav
       aria-label={t('Mobile Navigation')}
+      data-bottom-bar=""
       className="md:hidden fixed bottom-0 left-0 right-0 z-40 bg-white/95 dark:bg-[#002541]/95 backdrop-blur-md border-t border-slate-200 dark:border-[#0B3B60] shadow-[0_-4px_16px_rgb(var(--shadow-tint)/0.08)] dark:shadow-[0_-4px_20px_rgb(var(--shadow-tint)/0.3)] transition-colors duration-200"
       style={{ paddingBottom: 'max(0.5rem, env(safe-area-inset-bottom, 0.5rem))' }}
     >

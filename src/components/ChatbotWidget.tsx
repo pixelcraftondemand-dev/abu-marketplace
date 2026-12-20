@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useId } from 'react';
 import { 
   MessageSquare, 
   X, 
@@ -14,6 +14,7 @@ import {
 import { api } from '../services/api';
 import { Category } from '../types';
 import { i18nKey, t } from '../lib/i18n';
+import { arrowStep, clampPosition, parseStoredPosition, settleToSide, type FloatBounds } from '../lib/floatingButton';
 
 interface ChatMessage {
   id: string;
@@ -79,22 +80,48 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
   const justDragged = useRef(false);
   const [launcherPos, setLauncherPos] = useState<{ x: number; y: number } | null>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(LAUNCHER_KEY) || 'null');
-      return saved && Number.isFinite(saved.x) && Number.isFinite(saved.y) ? saved : null;
+      return parseStoredPosition(localStorage.getItem(LAUNCHER_KEY));
     } catch {
       return null;
     }
   });
+  const moveHintId = useId();
   const [dragging, setDragging] = useState(false);
 
-  const clampLauncher = (x: number, y: number) => {
+  /** The screen the launcher may use: clear of the header and of the phone menu bar. */
+  const launcherBounds = (): FloatBounds => {
     const el = launcherRef.current;
-    const w = el?.offsetWidth ?? 56;
-    const h = el?.offsetHeight ?? 56;
+    const bar = document.querySelector<HTMLElement>('[data-bottom-bar]');
+    const barHeight = bar && bar.getClientRects().length > 0 ? bar.getBoundingClientRect().height : 0;
     return {
-      x: Math.min(Math.max(LAUNCHER_MARGIN, x), window.innerWidth - w - LAUNCHER_MARGIN),
-      y: Math.min(Math.max(LAUNCHER_TOP, y), window.innerHeight - h - LAUNCHER_MARGIN),
+      width: window.innerWidth,
+      height: window.innerHeight,
+      w: el?.offsetWidth ?? 56,
+      h: el?.offsetHeight ?? 56,
+      margin: LAUNCHER_MARGIN,
+      top: LAUNCHER_TOP,
+      reservedBottom: barHeight,
     };
+  };
+  const clampLauncher = (x: number, y: number) => clampPosition({ x, y }, launcherBounds());
+
+  const saveLauncher = (next: { x: number; y: number }) => {
+    setLauncherPos(next);
+    try {
+      localStorage.setItem(LAUNCHER_KEY, JSON.stringify(next));
+    } catch {
+      /* private browsing: the place is kept for this visit only */
+    }
+  };
+
+  /** The arrow keys move the launcher for people who do not drag with a mouse or finger. */
+  const onLauncherKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    const step = arrowStep(e.key, e.shiftKey);
+    if (!step) return;
+    e.preventDefault();
+    const box = launcherRef.current?.getBoundingClientRect();
+    if (!box) return;
+    saveLauncher(clampLauncher(box.left + step.x, box.top + step.y));
   };
 
   const onLauncherPointerDown = (e: React.PointerEvent<HTMLButtonElement>) => {
@@ -127,17 +154,8 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
     if (!d?.moved) return;
     justDragged.current = true;
     setDragging(false);
-    const w = launcherRef.current?.offsetWidth ?? 56;
-    // Settle against the side the button itself (the round one, at the outer end) is on.
-    const centre = e.clientX;
-    const x = centre < window.innerWidth / 2 ? LAUNCHER_MARGIN : window.innerWidth - w - LAUNCHER_MARGIN;
-    const next = clampLauncher(x, d.y);
-    setLauncherPos(next);
-    try {
-      localStorage.setItem(LAUNCHER_KEY, JSON.stringify(next));
-    } catch {
-      /* private browsing: the place is kept for this visit only */
-    }
+    // Settle against the side the button was let go on.
+    saveLauncher(settleToSide(e.clientX, d.y, launcherBounds()));
   };
 
   const openFromLauncher = () => {
@@ -250,7 +268,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
         <div
           ref={launcherRef}
           data-testid="assistant-launcher"
-          className={`fixed z-40 flex items-center gap-2 ${launcherPos ? '' : 'bottom-5 right-4 sm:right-6'} ${launcherOnLeft ? 'flex-row-reverse' : ''} ${dragging ? '' : 'transition-[left,top] duration-200 ease-out motion-reduce:transition-none'}`}
+          className={`fixed z-40 flex items-center gap-2 ${launcherPos ? '' : 'bottom-24 md:bottom-5 right-4 sm:right-6'} ${launcherOnLeft ? 'flex-row-reverse' : ''} ${dragging ? '' : 'transition-[left,top] duration-200 ease-out motion-reduce:transition-none'}`}
           style={launcherPos ? { left: launcherPos.x, top: launcherPos.y } : undefined}
         >
           {/* Quick Helper Teaser */}
@@ -269,14 +287,19 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             onPointerMove={onLauncherPointerMove}
             onPointerUp={onLauncherPointerUp}
             onPointerCancel={onLauncherPointerUp}
+            onKeyDown={onLauncherKeyDown}
             style={{ touchAction: 'none' }}
             className={`w-13 h-13 rounded-full bg-[#002541] hover:bg-[#0B3B60] text-white shadow-xl flex items-center justify-center relative transition-transform select-none focus:ring-2 focus:ring-[#8df7c1] focus:ring-offset-2 ${dragging ? 'scale-110 cursor-grabbing shadow-2xl' : 'hover:scale-105 active:scale-95 cursor-pointer'}`}
             title={t('Ask AI Assistant · drag to move')}
             aria-label={t('Open Chatbot')}
+            aria-describedby={moveHintId}
           >
             <MessageSquare className="w-6 h-6 text-[#8df7c1]" />
             <span className="absolute top-0 right-0 w-3.5 h-3.5 bg-[#00875A] border-2 border-white rounded-full"></span>
           </button>
+          <span id={moveHintId} className="sr-only">
+            {t('Drag the button, or use the arrow keys, to move it.')}
+          </span>
         </div>
       )}
 
@@ -293,7 +316,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
               <div>
                 <div className="text-xs sm:text-sm font-bold flex items-center gap-1.5 leading-tight">
                   <span>{t('ABU Assistant')}</span>
-                  <span className="bg-[#8df7c1]/20 text-[#8df7c1] text-[9px] px-1.5 py-0.2 rounded font-semibold uppercase">
+                  <span className="bg-[#8df7c1]/20 text-[#8df7c1] text-[9px] px-1.5 py-0.5 rounded font-semibold uppercase">
                     {t('AI Support')}
                   </span>
                 </div>

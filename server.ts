@@ -8,14 +8,14 @@ import fs from 'fs';
 import { fileURLToPath } from 'url';
 import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
-import type { Product, VendorStore, BlueCollarService, ServiceBooking, LocationNode, Order } from './src/types.js';
+import type { Product, VendorStore, BlueCollarService, LocationNode, Order } from './src/types.js';
 import { afterReply } from './server/background.js';
 import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
 import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
 import { rankProducts } from './src/lib/search.js';
 import {
   currencyOf,
-  isValidMobileNumber,
+  listingCountry,
   sellerDeliveryDestinations,
   toCountryCode,
 } from './src/lib/westAfrica.js';
@@ -149,6 +149,8 @@ import {
 } from './server/mailer.js';
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
+import { bookingReachedArtisan, findBookableService, notifyArtisanOfBooking } from './server/serviceBookings.js';
+import { MAX_EXPERIENCE_YEARS, TRADE_CATEGORIES, validateArtisan, validateBooking } from './src/lib/serviceForms.js';
 import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
 import {
   AiToolsError,
@@ -571,7 +573,6 @@ function paymentErrorResponse(res: Response, error: unknown) {
 let stores: VendorStore[] = [];
 // No seeded artisans either: services are approved listing submissions only.
 let services: BlueCollarService[] = [];
-let bookings: ServiceBooking[] = [];
 
 // ----------------------------------------------------
 // API ENDPOINTS
@@ -3606,31 +3607,48 @@ app.post('/api/services', requireSupabaseForBearer, async (req: Request, res: Re
   ]);
   // (fields are spread from the sanitized pickAllowed set above)
 
-  if (!title || !providerName || !phone || !tradeCategory) {
-    return res.status(400).json({ success: false, error: 'Title, provider name, phone and trade category are required' });
+  if (!TRADE_CATEGORIES.includes(tradeCategory)) {
+    return res.status(400).json({ success: false, error: 'Choose your trade from the list.' });
   }
+  const text = (value: unknown) => (typeof value === 'string' || typeof value === 'number' ? String(value) : '');
+  const errors = validateArtisan({
+    title: text(title),
+    providerName: text(providerName),
+    phone: text(phone),
+    calloutFee: text(calloutFeeSLE),
+    experienceYears: text(experienceYears),
+    description: text(description),
+  });
+  const firstError = Object.values(errors)[0];
+  if (firstError) return res.status(400).json({ success: false, error: firstError, fields: errors });
 
+  const years = Math.min(MAX_EXPERIENCE_YEARS, Math.max(0, Math.round(Number(experienceYears) || 0)));
+  const cleanSkills = Array.isArray(skills)
+    ? skills.map((skill: unknown) => sanitizeText(skill, 80)).filter(Boolean).slice(0, 12)
+    : [];
   const newService: BlueCollarService = {
     id: `srv-${Date.now()}`,
     title: sanitizeText(title, 200),
     tradeCategory,
     providerName: sanitizeText(providerName, 120),
-    phone: phone.trim(),
+    phone: sanitizePhone(phone),
     whatsapp: sanitizePhone(phone),
-    payoutProvider: req.body.payoutProvider || 'orange',
-    experienceYears: Number(experienceYears) || 3,
-    locationHub: locationHub || 'Freetown CBD',
+    payoutProvider: req.body.payoutProvider === 'afrimoney' ? 'afrimoney' : 'orange',
+    experienceYears: years,
+    locationHub: sanitizeText(locationHub, 80) || 'Freetown CBD',
     province: req.body.province || 'Western Area',
-    coverageAreas: req.body.coverageAreas || ['Freetown Central', locationHub || 'Western Area'],
-    calloutFeeSLE: Number(calloutFeeSLE) || 80,
+    coverageAreas: [sanitizeText(locationHub, 80) || 'Freetown CBD'],
+    calloutFeeSLE: Number(calloutFeeSLE),
     pricingModel: 'flat_callout',
-    rating: 5.0,
+    // A new artisan has no jobs and no rating yet; the page says "New on ABU" instead of stars.
+    rating: 0,
     completedJobs: 0,
     isAvailableNow: true,
-    avatar: sanitizeImageAsset(req.body.avatar, '/products/solar_inverter_power_station_1791485447453.jpg'),
-    description: sanitizeLongText(description, 2000) || 'Professional trade technician available across Sierra Leone.',
-    skills: skills || ['On-site inspection & diagnostic', 'Standard trade equipment supplied'],
-    certification: certification || 'Verified Guild Trade Artisan SL',
+    avatar: sanitizeImageAsset(req.body.avatar, '/abu-logo.svg'),
+    description: sanitizeLongText(description, 2000),
+    skills: cleanSkills,
+    // Only what the artisan typed: ABU does not hand out certificates.
+    ...(sanitizeText(certification, 120) ? { certification: sanitizeText(certification, 120) } : {}),
   };
 
   try {
@@ -3648,60 +3666,49 @@ app.post('/api/services', requireSupabaseForBearer, async (req: Request, res: Re
 
 app.post('/api/services/book', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'book', 15, 10 * 60 * 1000)) return;
-  // A booking is a contract with a named customer and callout fee; it needs an account.
+  // A booking shares the customer's number and address with the artisan; it needs an account.
   const actor = await currentActor(req);
   if (!actor) {
     return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to book a service' }));
   }
-  const body = pickAllowed(req.body, [
-    'serviceId', 'customerName', 'customerPhone', 'location',
-    'preferredTime', 'issueDescription', 'paymentMethod',
-  ]);
-  const { serviceId } = body;
-  const customerName = sanitizeText(body.customerName, 120) || 'Sierra Leone Client';
-  const customerPhone = sanitizePhone(body.customerPhone);
-  if (!isValidMobileNumber(customerPhone, 'SL')) {
-    return res.status(400).json({ success: false, error: 'Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).' });
-  }
-  if (!sanitizeText(body.customerName, 120) || !sanitizeText(body.location, 120)) {
-    return res.status(400).json({ success: false, error: 'Your name and the job location are required' });
-  }
-  const location = sanitizeText(body.location, 120) || 'Freetown';
-  const preferredTime = sanitizeText(body.preferredTime, 80) || 'Within 2 hours';
-  const issueDescription = sanitizeLongText(body.issueDescription, 1000) || 'General diagnostic and repair requested';
-  // The callout fee is paid to the artisan in cash on arrival.
-  const paymentMethod = 'cash';
-
-  // Artisans approved through the hub are bookable just like the built-in ones.
-  const approvedServices = await approvedListings<BlueCollarService>('service');
-  const targetService = [...approvedServices, ...services].find((s) => s.id === serviceId);
-  if (!targetService) {
-    return res.status(404).json({ success: false, error: 'Service provider not found' });
-  }
-
-  const booking: ServiceBooking = {
-    id: `bk-${Date.now()}`,
-    serviceId: targetService.id,
-    serviceTitle: targetService.title,
-    providerName: targetService.providerName,
-    providerPhone: targetService.phone,
-    customerName: customerName || 'Sierra Leone Client',
-    customerPhone,
-    location: location || 'Freetown',
-    preferredTime: preferredTime || 'Within 2 hours',
-    issueDescription: issueDescription || 'General diagnostic and repair requested',
-    calloutFeeSLE: targetService.calloutFeeSLE,
-    paymentMethod,
-    status: 'accepted',
-    createdAt: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  const body = pickAllowed(req.body, ['serviceId', 'customerName', 'customerPhone', 'location', 'preferredTime', 'issueDescription']);
+  const request = {
+    customerName: sanitizeText(body.customerName, 120),
+    customerPhone: sanitizePhone(body.customerPhone),
+    location: sanitizeText(body.location, 160),
+    preferredTime: sanitizeText(body.preferredTime, 80),
+    issueDescription: sanitizeLongText(body.issueDescription, 1000),
   };
 
-  bookings.unshift(booking);
-  res.status(201).json({
-    success: true,
-    data: booking,
-    message: `Consultation request dispatched! ${targetService.providerName} will call +232 ${customerPhone} to confirm arrival.`,
-  });
+  try {
+    const found = await findBookableService(String(body.serviceId || ''), services);
+    if (!found) return res.status(404).json({ success: false, error: 'This artisan is no longer listed.' });
+    const errors = validateBooking(request, listingCountry(found.service));
+    const firstError = Object.values(errors)[0];
+    if (firstError) return res.status(400).json({ success: false, error: firstError, fields: errors });
+
+    const delivery = await notifyArtisanOfBooking(found, request);
+    if (!bookingReachedArtisan(delivery)) {
+      console.error('[services] booking reached nobody:', found.service.id, delivery);
+      return res.status(503).json({
+        success: false,
+        error: 'We could not pass your request to this artisan just now. Call them directly, or try again later.',
+        code: 'ARTISAN_UNREACHABLE',
+      });
+    }
+    res.status(201).json({
+      success: true,
+      data: {
+        serviceId: found.service.id,
+        providerName: found.service.providerName,
+        providerPhone: found.service.phone,
+        delivery,
+      },
+    });
+  } catch (err) {
+    console.error('[services] booking failed:', err);
+    res.status(500).json({ success: false, error: 'We could not send your request. Please try again.' });
+  }
 });
 
 // ----------------------------------------------------
