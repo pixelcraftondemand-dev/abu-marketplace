@@ -6,7 +6,7 @@ import { i18nKey, t } from '../lib/i18n';
 import { formatMoney, type CurrencyCode } from '../lib/westAfrica';
 import { useMarket } from '../lib/market';
 import { arrowStep, clampPosition, parseStoredPosition, settleToSide, type FloatBounds } from '../lib/floatingButton';
-import { BagiMascot } from './BagiMascot';
+import { KasiMascot } from './KasiMascot';
 
 type ChatOrder = NonNullable<AssistantReply['orders']>[number];
 
@@ -322,7 +322,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             onClick={() => setIsOpen(true)}
             className="hidden sm:flex items-center gap-2 bg-white dark:bg-[#0E1E2C] text-[#002541] dark:text-[#E6EEF5] px-3.5 py-2 rounded-full shadow-lg border border-[#E7ECF0] dark:border-[#1E3346] text-xs font-semibold hover:shadow-xl transition-all hover:scale-105 cursor-pointer"
           >
-            <span>{t('Ask Bagi, the ABU assistant')}</span>
+            <span>{t('Ask Kasi, the ABU assistant')}</span>
           </button>
 
           <button
@@ -339,7 +339,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             aria-label={t('Open Chatbot')}
             aria-describedby={moveHintId}
           >
-            <BagiMascot size={34} cheeks={false} className="motion-safe:animate-[bagi-bob_3s_ease-in-out_infinite]" />
+            <KasiMascot size={38} parcel={false} className="motion-safe:animate-[kasi-bob_3s_ease-in-out_infinite]" />
           </button>
           <span id={moveHintId} className="sr-only">
             {t('Drag the button, or use the arrow keys, to move it.')}
@@ -351,16 +351,16 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
       {isOpen && (
         <div
           role="dialog"
-          aria-label={t('Bagi, the ABU assistant')}
+          aria-label={t('Kasi, the ABU assistant')}
           className={`fixed inset-0 sm:inset-auto sm:bottom-5 ${launcherOnLeft ? 'sm:left-6' : 'sm:right-6'} z-50 sm:w-[400px] sm:h-[620px] sm:max-h-[86svh] bg-[#F4F6F8] dark:bg-[#08131C] sm:rounded-3xl shadow-2xl sm:border border-[#E1E8EF] dark:border-[#1B3347] flex flex-col overflow-hidden animate-in fade-in slide-in-from-bottom-4 duration-200`}
         >
           {/* Header */}
           <div className="bg-[#002541] text-white px-4 py-3 flex items-center gap-3 shrink-0">
             <div className="w-12 h-12 rounded-full bg-[#0B3B60] flex items-center justify-center shrink-0">
-              <BagiMascot size={32} />
+              <KasiMascot size={36} />
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-[17px] font-extrabold leading-tight">{t('Bagi · ABU assistant')}</p>
+              <p className="text-[17px] font-extrabold leading-tight">{t('Kasi · ABU assistant')}</p>
               <p className="text-xs text-[#8df7c1] mt-0.5">{t('Finds products, orders and artisans')}</p>
             </div>
             <button
@@ -516,8 +516,8 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
 
             {isLoading && (
               <div className="flex items-center gap-2" role="status">
-                <BagiMascot size={26} cheeks={false} className="motion-safe:animate-bounce" />
-                <span className="text-sm text-[#4A5E70] dark:text-[#9FB3C4]">{t('Bagi is looking…')}</span>
+                <KasiMascot size={28} parcel={false} className="motion-safe:animate-bounce" />
+                <span className="text-sm text-[#4A5E70] dark:text-[#9FB3C4]">{t('Kasi is looking…')}</span>
               </div>
             )}
 
@@ -532,7 +532,7 @@ export const ChatbotWidget: React.FC<ChatbotWidgetProps> = ({
             }}
             className="p-3 bg-white dark:bg-[#0B1924] border-t border-[#DCE3EA] dark:border-[#1B3347] flex items-center gap-2 shrink-0"
           >
-            <label htmlFor={`${moveHintId}-ask`} className="sr-only">{t('Ask Bagi')}</label>
+            <label htmlFor={`${moveHintId}-ask`} className="sr-only">{t('Ask Kasi')}</label>
             <div className="relative flex-1 min-w-0">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4.5 h-4.5 text-[#6B7C8C]" aria-hidden="true" />
               <input

@@ -74,7 +74,10 @@ export function anbarrConfigFromEnv(
   if (webhookSecret.length < 32) {
     return { config: null, problem: 'ANBARR_PAY_WEBHOOK_SECRET must be at least 32 characters.' };
   }
-  const site = (env.PUBLIC_SITE_URL || env.APP_URL || 'https://abumarketplace.shop').trim().replace(/\/+$/, '');
+  const named = (env.PUBLIC_SITE_URL || env.APP_URL || '').trim();
+  // Buyers come back here from Anbarr Pay's page; a localhost address would strand them.
+  const localSite = /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(named) && env.NODE_ENV === 'production';
+  const site = (named && !localSite ? named : 'https://www.abumarketplace.shop').replace(/\/+$/, '');
   return {
     config: {
       baseUrl,

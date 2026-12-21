@@ -2715,7 +2715,7 @@ async function openServicesForms(viewport, label) {
  * phone menu bar, which it used to cover; the arrow keys move it too, and the chat opens on
  * the side it sits on.
  */
-/** Bagi shows real products as cards, and + puts one in the cart. */
+/** Kasi shows real products as cards, and + puts one in the cart. */
 async function openAssistantCards(viewport, label) {
   const phone = viewport.width < 768;
   const { context, page } = await open(viewport, phone, () => {
@@ -2738,9 +2738,9 @@ async function openAssistantCards(viewport, label) {
     const button = page.getByRole('button', { name: 'Open Chatbot' });
     await button.waitFor({ state: 'visible', timeout: 30000 });
     await button.click();
-    const dialog = page.getByRole('dialog', { name: 'Bagi, the ABU assistant' });
+    const dialog = page.getByRole('dialog', { name: 'Kasi, the ABU assistant' });
     await dialog.waitFor({ state: 'visible' });
-    check(`${label}: Bagi greets with quick buttons`, await visible(page, dialog.getByRole('button', { name: 'Where is my order?' })));
+    check(`${label}: Kasi greets with quick buttons`, await visible(page, dialog.getByRole('button', { name: 'Where is my order?' })));
     if (phone) {
       const b = await dialog.boundingBox();
       check(`${label}: the chat fills the phone screen`, !!b && b.width >= viewport.width - 1, JSON.stringify(b));

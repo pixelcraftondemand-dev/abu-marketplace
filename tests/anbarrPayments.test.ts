@@ -97,7 +97,10 @@ test('configuration refuses to run half-set or over plain http', () => {
   assert.match(String(anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example', ANBARR_PAY_WEBHOOK_SECRET: 'short' }).problem), /32/);
   const ok = anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example/' });
   assert.equal(ok.config?.baseUrl, 'https://pay.example');
-  assert.equal(ok.config?.returnUrl, 'https://abumarketplace.shop/order');
+  assert.equal(ok.config?.returnUrl, 'https://www.abumarketplace.shop/order');
+  // A localhost APP_URL on the live site would send buyers back to an address that cannot open.
+  const stray = anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example', APP_URL: 'http://localhost:3000', NODE_ENV: 'production' });
+  assert.equal(stray.config?.returnUrl, 'https://www.abumarketplace.shop/order');
   assert.deepEqual(ok.config?.methods, ['anbarr', 'orange', 'afrimoney'], 'everything unless told otherwise');
   const only = (value: string) => anbarrConfigFromEnv({ ...base, ANBARR_PAY_BASE_URL: 'https://pay.example', ANBARR_PAY_METHODS: value }).config?.methods;
   assert.deepEqual(only('anbarr'), ['anbarr']);

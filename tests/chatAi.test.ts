@@ -17,11 +17,11 @@ test('sends the instructions first, then the turns, and returns the reply', asyn
   let sent: any = null;
   const fetchImpl = (async (url: string, init: RequestInit) => {
     sent = { url, body: JSON.parse(String(init.body)), auth: (init.headers as Record<string, string>).Authorization };
-    return new Response(JSON.stringify({ choices: [{ message: { content: ' Hello from Bagi ' } }] }), { status: 200 });
+    return new Response(JSON.stringify({ choices: [{ message: { content: ' Hello from Kasi ' } }] }), { status: 200 });
   }) as unknown as typeof fetch;
   const env = { OPENAI_API_KEY: 'test-key', OPENAI_MODEL: 'small-model' } as NodeJS.ProcessEnv;
-  const reply = await askOpenAiCompatible('Be Bagi', [{ role: 'user', text: 'hi' }], { env, fetchImpl });
-  assert.equal(reply, 'Hello from Bagi');
+  const reply = await askOpenAiCompatible('Be Kasi', [{ role: 'user', text: 'hi' }], { env, fetchImpl });
+  assert.equal(reply, 'Hello from Kasi');
   assert.equal(sent.body.model, 'small-model');
   assert.deepEqual(sent.body.messages.map((m: any) => m.role), ['system', 'user']);
   assert.equal(sent.auth, 'Bearer test-key');

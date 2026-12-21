@@ -111,7 +111,7 @@ import {
   markRiderPickedUp,
   type FulfillmentStatus,
 } from './server/merchant.js';
-import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder } from './server/orders.js';
+import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder, type StoredOrderItemRow, type StoredOrderRow } from './server/orders.js';
 import { honestListing, withProductPreview } from './server/listings.js';
 import { buildSitemap } from './server/sitemap.js';
 import {
@@ -426,6 +426,36 @@ function payerEmail(orderId: string, ...candidates: Array<string | null | undefi
  * the buyer's delivery key (the rider needs it at the door to complete the handover, and
  * that is what releases the money), and tell the buyer. Runs once per order.
  */
+/**
+ * The "order confirmed" email for an order read back from the database. Mobile-money
+ * orders get it only once the money has arrived (or the buyer switched to cash), so nobody
+ * is told an order is confirmed while its payment is still failing.
+ */
+async function sendStoredOrderReceipt(orderId: string): Promise<void> {
+  if (!isSupabaseConfigured()) return;
+  const { data: row, error } = await supabaseAdmin
+    .from('orders')
+    .select('*')
+    .eq('id', orderId)
+    .maybeSingle();
+  if (error || !row) return;
+  const to = String(row.buyer_email || '').trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) || to.length > 254) return;
+  const { data: items } = await supabaseAdmin.from('order_items').select('*').eq('order_id', orderId);
+  const order = toApiOrder(row as StoredOrderRow, (items ?? []) as StoredOrderItemRow[], ORDER_DESTINATIONS) as Order;
+  await sendOrderConfirmation({
+    to,
+    recipientName: order.recipientName,
+    trackingNumber: order.trackingNumber,
+    totalSLE: order.totalSLE,
+    deliveryFeeSLE: order.deliveryFeeSLE,
+    paymentMethod: order.paymentMethod,
+    destinationName: order.destination?.name || 'Sierra Leone',
+    itemCount: order.items.reduce((sum, line) => sum + line.quantity, 0),
+    currency: order.currency,
+  });
+}
+
 async function secureOrderWithDealGuard(record: PaymentRecord) {
   if (!isSupabaseConfigured()) return;
   const key = generateDeliveryKey();
@@ -459,6 +489,10 @@ async function secureOrderWithDealGuard(record: PaymentRecord) {
   });
   await notifySellersOfStoredOrder('paid', record.orderId).catch((err) =>
     console.error('[dealguard] could not tell the seller:', err?.message || err),
+  );
+  // The payment is in: now the buyer gets the "order confirmed" email.
+  await sendStoredOrderReceipt(record.orderId).catch((err) =>
+    console.error('[orders] paid-order receipt failed:', err?.message || err),
   );
   if (!order.buyer_id) return;
   const amount = new Intl.NumberFormat('en-US').format(record.amountMinor / 100);
@@ -1483,7 +1517,10 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     // The receipt is best-effort and deliberately outside the response path: the order is
     // already committed, so a missing Resend key, provider outage or bad address can
     // only lose the email, never the sale or the confirmation screen.
-    if (!result.duplicate) {
+    // A mobile-money order is not confirmed until the money arrives: its email is sent
+    // then (secureOrderWithDealGuard), or when the buyer switches to Pay on Delivery.
+    const awaitingOnlinePayment = Boolean(payment) && !(payment && 'status' in payment && payment.status === 'paid');
+    if (!result.duplicate && !awaitingOnlinePayment) {
       const receiptTo = String(body.email || buyer.email || '').trim().toLowerCase();
       if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(receiptTo) && receiptTo.length <= 254) {
         afterReply(sendOrderConfirmation({
@@ -2527,6 +2564,7 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
     }
     if (method === 'cash') {
       await switchToCash(order.id, { store: paymentStore, gateway: anbarrGateway });
+      afterReply(sendStoredOrderReceipt(order.id), 'order receipt email');
       return res.json({ success: true, data: { paymentMethod: 'cash', payment: null } });
     }
     if (!isOnlineMethod(method)) {
@@ -3780,7 +3818,7 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
   // Try calling Google Gemini API if API key is present
   if (process.env.GEMINI_API_KEY || openAiConfigured()) {
     try {
-      const systemInstruction = `You are Bagi, the friendly shopping-bag assistant of Abu Marketplace, an intelligent, versatile, highly capable, and articulate AI advisor for Abu Marketplace (https://abumarketplace.shop), Sierra Leone's premier e-commerce platform.
+      const systemInstruction = `You are Kasi, the friendly weaver-bird assistant of Abu Marketplace, an intelligent, versatile, highly capable, and articulate AI advisor for Abu Marketplace (https://abumarketplace.shop), Sierra Leone's premier e-commerce platform.
 
 CORE INSTRUCTIONS & BEHAVIOR:
 1. You help shoppers, sellers and people booking artisans use Abu Marketplace: finding products and stores, delivery, orders, returns, opening a store, listing items and booking services. Answer those questions directly and in plain words. For anything unrelated, say briefly what you can help with.

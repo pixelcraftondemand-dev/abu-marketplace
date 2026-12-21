@@ -223,7 +223,10 @@ function layout(
  * do not end up with a double slash.
  */
 function publicAppBase(): string {
-  return (process.env.APP_URL?.trim() || 'https://abumarketplace.shop').replace(/\/+$/, '');
+  const configured = process.env.APP_URL?.trim() || '';
+  // A localhost address can never open on a customer's phone: the live site uses its own.
+  const usable = configured && !(process.env.NODE_ENV === 'production' && /\/\/(localhost|127\.0\.0\.1)(:|\/|$)/.test(configured));
+  return (usable ? configured : 'https://www.abumarketplace.shop').replace(/\/+$/, '');
 }
 
 export interface StoreMailInput {

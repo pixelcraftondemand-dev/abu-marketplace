@@ -1,5 +1,5 @@
 /**
- * What the ABU assistant (Bagi) looks up for a message: real products, artisans and the
+ * What the ABU assistant (Kasi) looks up for a message: real products, artisans and the
  * person's own orders, so the chat shows live cards instead of describing the shop from
  * memory. Pure helpers; the route in server.ts loads the data and asks the AI to write
  * the reply around what was found.
