@@ -153,7 +153,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPho
       {waiting && wallet && (
         <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#f5faff] dark:bg-[#0E1720] p-3 space-y-3">
           <p className="text-xs text-[#33414D] dark:text-slate-300">
-            {t('Sign in to Anbarr Pay and confirm with your PIN. Your order updates here by itself once it is paid.')}
+            {t('Open Anbarr Pay, type your phone number, and approve with your PIN in your Anbarr Pay app. Your order updates here by itself once it is paid.')}
           </p>
           {payment?.checkoutUrl && (
             <a
@@ -197,7 +197,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPho
 
       <div className="flex items-start gap-2 text-[11px] text-[#00875A] dark:text-emerald-400">
         <ShieldCheck className="w-4 h-4 shrink-0" />
-        <span>{t('Paid through Anbarr Pay. The seller only starts preparing your order once the payment is confirmed.')}</span>
+        <span>{t('Protected by DealGuard. The seller is paid only after you receive your order. If it doesn’t come, you get your money back.')}</span>
       </div>
 
       {error && <p className="text-xs text-[#B42318] dark:text-red-300" role="alert">{error}</p>}

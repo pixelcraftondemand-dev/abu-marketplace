@@ -744,7 +744,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                   <div role="radiogroup" aria-label={t('How to pay with Anbarr Pay')} className="grid grid-cols-2 gap-2">
                     {([
                       ['phone', t('Mobile money'), t('Orange Money or Afrimoney')],
-                      ['wallet', t('Anbarr Pay wallet'), t('Sign in and confirm with your PIN')],
+                      ['wallet', t('Anbarr Pay wallet'), t('Approve in your Anbarr Pay app with your PIN')],
                     ] as const).map(([value, title, hint]) => (
                       <button
                         key={value}
@@ -767,7 +767,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
 
                 {payWithAnbarr && way === 'wallet' && (
                   <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
-                    {t('Anbarr Pay opens next. Sign in, confirm the total with your PIN, and you come back here. The seller starts preparing your order once it is paid.')}
+                    {t('Anbarr Pay opens next. Type your phone number and approve the total in your Anbarr Pay app, or sign in there. DealGuard holds the money: the seller is paid only after you receive your order.')}
                   </p>
                 )}
 
