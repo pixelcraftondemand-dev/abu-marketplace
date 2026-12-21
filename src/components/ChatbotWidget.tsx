@@ -63,13 +63,27 @@ const ORDER_STAGE: Record<string, string> = {
 };
 
 /** **Bold** in a reply, as the AI writes it; everything else stays plain text. */
-function Rich({ text }: { text: string }) {
+function Bold({ text }: { text: string }) {
   const parts = text.split(/(\*\*[^*]+\*\*)/g);
   return (
     <>
       {parts.map((part, i) =>
         part.startsWith('**') && part.endsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : <React.Fragment key={i}>{part}</React.Fragment>,
       )}
+    </>
+  );
+}
+
+/** **bold**, and lines starting "* " or "- " (as the AI writes lists) shown as bullets. */
+function Rich({ text }: { text: string }) {
+  const lines = text.split('\n');
+  return (
+    <>
+      {lines.map((line, i) => {
+        const bullet = /^\s*[*-]\s+(.*)$/.exec(line);
+        const body = bullet ? <><span aria-hidden="true">• </span><Bold text={bullet[1]} /></> : <Bold text={line} />;
+        return <React.Fragment key={i}>{i > 0 && '\n'}{body}</React.Fragment>;
+      })}
     </>
   );
 }

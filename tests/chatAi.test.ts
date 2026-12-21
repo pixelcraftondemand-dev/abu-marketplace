@@ -31,3 +31,20 @@ test('an error from the AI service is thrown, so the built-in answers take over'
   const fetchImpl = (async () => new Response('no', { status: 401 })) as unknown as typeof fetch;
   await assert.rejects(askOpenAiCompatible('x', [], { env: { OPENAI_API_KEY: 'k' } as NodeJS.ProcessEnv, fetchImpl }));
 });
+
+test('a busy AI (503) is asked once more; a second refusal falls back', async () => {
+  const env = { OPENAI_API_KEY: 'k' } as NodeJS.ProcessEnv;
+  let calls = 0;
+  const busyThenOk = (async () => {
+    calls += 1;
+    return calls === 1
+      ? new Response('busy', { status: 503 })
+      : new Response(JSON.stringify({ choices: [{ message: { content: 'Kusheh!' } }] }), { status: 200 });
+  }) as unknown as typeof fetch;
+  assert.equal(await askOpenAiCompatible('x', [], { env, fetchImpl: busyThenOk, retryDelayMs: 0 }), 'Kusheh!');
+  assert.equal(calls, 2);
+  calls = 0;
+  const alwaysBusy = (async () => { calls += 1; return new Response('busy', { status: 503 }); }) as unknown as typeof fetch;
+  await assert.rejects(askOpenAiCompatible('x', [], { env, fetchImpl: alwaysBusy, retryDelayMs: 0 }));
+  assert.equal(calls, 2, 'only one retry');
+});

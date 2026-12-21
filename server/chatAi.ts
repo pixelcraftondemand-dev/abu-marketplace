@@ -17,10 +17,28 @@ export function completionsUrl(base: string | undefined): string {
   return root.endsWith('/chat/completions') ? root : `${root}/chat/completions`;
 }
 
+/**
+ * Asks the AI, trying once more after a short pause when it is only busy (429/503), as
+ * Google's models briefly are at peak times. Anything else fails at once.
+ */
 export async function askOpenAiCompatible(
   system: string,
   turns: ChatTurn[],
-  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number } = {},
+  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number; retryDelayMs?: number } = {},
+): Promise<string> {
+  try {
+    return await askOnce(system, turns, options);
+  } catch (error) {
+    if (!(error instanceof Error) || !/answered (429|503)$/.test(error.message)) throw error;
+    await new Promise((resolve) => setTimeout(resolve, options.retryDelayMs ?? 1200));
+    return askOnce(system, turns, options);
+  }
+}
+
+async function askOnce(
+  system: string,
+  turns: ChatTurn[],
+  options: { env?: NodeJS.ProcessEnv; fetchImpl?: typeof fetch; timeoutMs?: number },
 ): Promise<string> {
   const env = options.env ?? process.env;
   const doFetch = options.fetchImpl ?? fetch;

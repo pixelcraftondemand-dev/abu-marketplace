@@ -152,6 +152,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
+  // The sign-in sheet holds nothing typed, so Escape simply closes it.
+  React.useEffect(() => {
+    if (!isOpen || currentUser) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [isOpen, currentUser, onClose]);
+
   if (!isOpen) return null;
 
   // Delivery starts with an account. An order that cannot be tied to a signed-in buyer
@@ -160,11 +170,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   if (!currentUser) {
     return (
       <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/70 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-        <div className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-md w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden">
+        <div className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-md w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden" role="dialog" aria-modal="true" aria-labelledby="checkout-signin-title">
           <div className="bg-[#0B3B60] dark:bg-[#002541] text-white px-4 py-3 flex items-center justify-between">
             <div className="flex items-center gap-2">
               <ShieldCheck className="w-5 h-5 text-[#8df7c1]" />
-              <h2 className="font-bold text-sm sm:text-base">{t('Sign in to check out')}</h2>
+              <h2 id="checkout-signin-title" className="font-bold text-sm sm:text-base">{t('Sign in to check out')}</h2>
             </div>
             <button
               type="button"
