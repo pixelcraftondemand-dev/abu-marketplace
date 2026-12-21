@@ -13,6 +13,7 @@ import { afterReply } from './server/background.js';
 import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
 import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
 import { rankProducts } from './src/lib/search.js';
+import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/chatAi.js';
 import { assistantIntent, paymentSentence, pickArtisans, pickProducts, resultsBrief } from './server/assistant.js';
 import {
   currencyOf,
@@ -3777,9 +3778,8 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
   });
 
   // Try calling Google Gemini API if API key is present
-  if (process.env.GEMINI_API_KEY) {
+  if (process.env.GEMINI_API_KEY || openAiConfigured()) {
     try {
-      const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
       const systemInstruction = `You are Bagi, the friendly shopping-bag assistant of Abu Marketplace, an intelligent, versatile, highly capable, and articulate AI advisor for Abu Marketplace (https://abumarketplace.shop), Sierra Leone's premier e-commerce platform.
 
 CORE INSTRUCTIONS & BEHAVIOR:
@@ -3792,39 +3792,35 @@ CORE INSTRUCTIONS & BEHAVIOR:
 7. Keep replies short: two to four sentences unless they ask for detail. Cards with products, artisans or orders appear under your reply, so never list items that are not in LIVE RESULTS, and never invent products, prices, sellers or order details.
 8. Reply in the language the user writes in (English, Krio, French or Portuguese).${brief ? `\n\nLIVE RESULTS FOR THIS MESSAGE:\n${brief}` : ''}`;
 
-      // Build conversation turns if history exists
-      const contents: any[] = [];
-      if (Array.isArray(history) && history.length > 0) {
-        history.slice(-8).forEach((h: any) => {
-          if (h.text && (h.sender === 'user' || h.sender === 'assistant')) {
-            contents.push({
-              role: h.sender === 'user' ? 'user' : 'model',
-              parts: [{ text: String(h.text) }],
-            });
+      // The last few turns; the message just sent is added once, at the end.
+      const turns: ChatTurn[] = [];
+      if (Array.isArray(history)) {
+        for (const h of history.slice(-9)) {
+          if (h?.text && (h.sender === 'user' || h.sender === 'assistant')) {
+            turns.push({ role: h.sender, text: String(h.text).slice(0, 2000) });
           }
-        });
+        }
       }
-      contents.push({
-        role: 'user',
-        parts: [{ text: message }],
-      });
+      const last = turns[turns.length - 1];
+      if (last && last.role === 'user' && last.text.trim() === message.trim()) turns.pop();
+      turns.push({ role: 'user', text: message });
 
-      // Call Gemini Flash Lite with a 10-second timeout
-      const aiCallPromise = ai.models.generateContent({
-        model: 'gemini-3.1-flash-lite',
-        contents,
-        config: {
-          systemInstruction,
-          temperature: 0.7,
-        },
-      });
-
-      const timeoutPromise = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('AI response timeout')), 20000)
-      );
-
-      const response = await Promise.race([aiCallPromise, timeoutPromise]);
-      const replyText = response.text || '';
+      let replyText = '';
+      if (process.env.GEMINI_API_KEY) {
+        const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY });
+        const aiCallPromise = ai.models.generateContent({
+          model: 'gemini-3.1-flash-lite',
+          contents: turns.map((t) => ({ role: t.role === 'user' ? 'user' : 'model', parts: [{ text: t.text }] })),
+          config: { systemInstruction, temperature: 0.7 },
+        });
+        const timeoutPromise = new Promise<never>((_, reject) =>
+          setTimeout(() => reject(new Error('AI response timeout')), 20000)
+        );
+        const response = await Promise.race([aiCallPromise, timeoutPromise]);
+        replyText = response.text || '';
+      } else {
+        replyText = await askOpenAiCompatible(systemInstruction, turns);
+      }
 
       if (replyText.trim()) {
         let action: { type: string; label: string; payload?: string } | undefined;
