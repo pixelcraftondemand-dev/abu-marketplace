@@ -29,6 +29,8 @@ export type MobileMoneyMethod = 'orange' | 'afrimoney';
 /** Every way to pay online through Anbarr Pay: its own wallet, or a mobile-money phone. */
 export type OnlineMethod = 'anbarr' | MobileMoneyMethod;
 export const ONLINE_METHODS: readonly OnlineMethod[] = ['anbarr', 'orange', 'afrimoney'];
+/** What checkout offers: Anbarr Pay only. Orange and Afrimoney remain known for older orders. */
+export const CHECKOUT_METHODS: readonly OnlineMethod[] = ['anbarr'];
 
 export function isOnlineMethod(method: unknown): method is OnlineMethod {
   return ONLINE_METHODS.includes(method as OnlineMethod);
@@ -48,10 +50,13 @@ export interface AnbarrConfig {
   methods: OnlineMethod[];
 }
 
-/** The methods named in ANBARR_PAY_METHODS, or all of them when it is empty or names none. */
+/**
+ * Checkout offers Anbarr Pay only, whatever ANBARR_PAY_METHODS says: it can switch Anbarr Pay off
+ * (name no method checkout offers) but never turns Orange Money or Afrimoney on.
+ */
 function methodsFromEnv(value: string | undefined): OnlineMethod[] {
   const named = String(value || '').toLowerCase().split(/[\s,]+/).filter(isOnlineMethod);
-  return ONLINE_METHODS.filter((method) => !named.length || named.includes(method));
+  return CHECKOUT_METHODS.filter((method) => !named.length || named.includes(method));
 }
 
 /** Reads the configuration, or explains what is missing. Never throws. */

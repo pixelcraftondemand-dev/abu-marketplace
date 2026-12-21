@@ -14,6 +14,13 @@ export type OnlineMethod = keyof typeof ONLINE_PAYMENTS;
 export const ONLINE_METHODS: readonly OnlineMethod[] = ['anbarr', 'orange', 'afrimoney'];
 
 /**
+ * What checkout offers: Anbarr Pay only (plus Pay on Delivery). Buyers top up their Anbarr Pay
+ * wallet however they like inside Anbarr Pay; ABU never asks for Orange Money or Afrimoney.
+ * Orange and Afrimoney stay above only so older orders paid that way still read correctly.
+ */
+export const CHECKOUT_METHODS: readonly OnlineMethod[] = ['anbarr'];
+
+/**
  * Which mobile-money network a Sierra Leone number is on, from its first two local digits. The same
  * table as Anbarr Pay's (`src/lib/networks.ts` there), so both always agree; Anbarr Pay also checks
  * it again. Null for a number not yet long enough, or on a network Anbarr Pay can't collect from.
