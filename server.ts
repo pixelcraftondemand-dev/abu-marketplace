@@ -12,6 +12,15 @@ import type { Product, VendorStore, BlueCollarService, LocationNode, Order } fro
 import { afterReply } from './server/background.js';
 import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
 import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
+import {
+  WalletError,
+  decideWithdrawal,
+  decisionMessage,
+  defaultWalletStore,
+  requestWithdrawal,
+  walletSummary,
+  type WithdrawalStatus,
+} from './server/sellerWallet.js';
 import { rankProducts } from './src/lib/search.js';
 import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/chatAi.js';
 import { assistantIntent, paymentSentence, pickArtisans, pickProducts, resultsBrief } from './server/assistant.js';
@@ -3758,6 +3767,76 @@ app.post('/api/services/book', async (req: Request, res: Response) => {
   } catch (err) {
     console.error('[services] booking failed:', err);
     res.status(500).json({ success: false, error: 'We could not send your request. Please try again.' });
+  }
+});
+
+// ----------------------------------------------------
+// SELLER WALLET: earnings released by DealGuard, moved out on request (server/sellerWallet.ts)
+// ----------------------------------------------------
+
+function walletErrorResponse(res: Response, err: unknown, fallback: string) {
+  if (err instanceof WalletError) return res.status(err.status).json({ success: false, error: err.message });
+  console.error('[wallet]', err instanceof Error ? err.message : err);
+  return res.status(503).json({ success: false, error: fallback });
+}
+
+/** Seller: wallet balance, money still held by DealGuard, earnings and withdrawals. */
+app.get('/api/merchant/wallet', async (req: Request, res: Response) => {
+  try {
+    const seller = await requireSeller(req, res);
+    if (!seller) return;
+    res.json({ success: true, data: await walletSummary(defaultWalletStore(), seller.actor.id, seller.sellerIds) });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not load your wallet just now. Please try again.');
+  }
+});
+
+/** Seller: ask ABU to move money to their Anbarr Pay wallet, Orange Money or Afrimoney. */
+app.post('/api/merchant/wallet/withdrawals', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'wallet-withdraw', 10, 10 * 60 * 1000)) return;
+  try {
+    const seller = await requireSeller(req, res);
+    if (!seller) return;
+    const store = defaultWalletStore();
+    const withdrawal = await requestWithdrawal(store, seller.actor.id, seller.sellerIds, req.body);
+    res.status(201).json({
+      success: true,
+      message: 'Request sent. We will tell you when the money is on its way.',
+      data: { withdrawal, wallet: await walletSummary(store, seller.actor.id, seller.sellerIds) },
+    });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not send your request just now. Please try again.');
+  }
+});
+
+/** Admin: withdrawal requests to send (pending first by default). */
+app.get('/api/admin/withdrawals', async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!allowAdmin(actor, res)) return;
+  try {
+    const status = String(req.query.status || 'pending');
+    const filter = ['pending', 'paid', 'rejected'].includes(status) ? (status as WithdrawalStatus) : undefined;
+    const data = await defaultWalletStore().listAllWithdrawals(filter);
+    res.json({ success: true, count: data.length, data });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not load withdrawals just now.');
+  }
+});
+
+/** Admin: mark a request sent (with the transfer reference) or turn it down (with a reason). */
+app.patch('/api/admin/withdrawals/:id', async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!allowAdmin(actor, res)) return;
+  try {
+    const withdrawal = await decideWithdrawal(defaultWalletStore(), req.params.id, actor!.id, req.body);
+    const message = decisionMessage(withdrawal);
+    await createNotification(withdrawal.ownerId, 'system', message.title, message.body, {
+      entityType: 'withdrawal',
+      entityId: withdrawal.id,
+    }).catch((err) => console.error('[wallet] could not notify the seller:', err?.message || err));
+    res.json({ success: true, data: withdrawal });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not update the withdrawal just now.');
   }
 });
 

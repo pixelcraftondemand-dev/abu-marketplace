@@ -21,6 +21,7 @@ import {
   Trash2,
   TrendingUp,
   Truck,
+  Wallet,
   X,
 } from 'lucide-react';
 import {
@@ -45,6 +46,7 @@ import {
   whatsappShareUrl,
 } from '../lib/share';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
+import { SellerWalletPanel } from './SellerWalletPanel';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
 import { i18nKey, t } from '../lib/i18n';
 
@@ -111,7 +113,7 @@ const emptyProduct = (category: string): MerchantProductInput => ({
   description: '',
 });
 
-type DashboardTab = 'overview' | 'products' | 'settings';
+type DashboardTab = 'overview' | 'products' | 'wallet' | 'settings';
 
 interface MerchantDashboardProps {
   currentUserEmail?: string;
@@ -396,11 +398,12 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-1.5 rounded bg-[#eaf5ff] p-1.5 dark:bg-[#152738]">
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded bg-[#eaf5ff] p-1.5 dark:bg-[#152738]">
         {(
           [
             ['overview', t('Sales'), <BarChart3 key="a" className="h-4 w-4" />],
             ['products', t('Products ({count})', { count: products.length }), <Package key="b" className="h-4 w-4" />],
+            ['wallet', t('Wallet'), <Wallet key="w" className="h-4 w-4" />],
             ['settings', t('Store settings'), <Store key="c" className="h-4 w-4" />],
           ] as Array<[DashboardTab, string, React.ReactNode]>
         ).map(([value, label, icon]) => (
@@ -716,6 +719,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             await load();
           }}
         />
+      )}
+
+      {tab === 'wallet' && (
+        <SellerWalletPanel payoutProvider={store?.payoutProvider} payoutPhone={store?.payoutPhone} onMessage={flash} />
       )}
 
       {tab === 'settings' && (

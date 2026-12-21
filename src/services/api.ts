@@ -286,6 +286,32 @@ export interface MerchantSalesSummary {
   awaitingDispatchCount: number;
 }
 
+/** Seller wallet (server/sellerWallet.ts). */
+export type WithdrawalDestination = 'anbarr' | 'orange' | 'afrimoney';
+export interface SellerWithdrawal {
+  id: string;
+  ownerId: string;
+  amountSLE: number;
+  destination: WithdrawalDestination;
+  account: string;
+  accountName: string;
+  status: 'pending' | 'paid' | 'rejected';
+  reference: string;
+  note: string;
+  createdAt: string;
+  decidedAt: string | null;
+}
+export interface SellerWallet {
+  availableSLE: number;
+  onHoldSLE: number;
+  earnedSLE: number;
+  pendingSLE: number;
+  withdrawnSLE: number;
+  minWithdrawalSLE: number;
+  credits: Array<{ orderId: string; trackingNumber: string; sellerId: string; amountSLE: number; createdAt: string }>;
+  withdrawals: SellerWithdrawal[];
+}
+
 export interface MerchantOverview {
   /** null until an admin approves the merchant's store application. */
   store: MerchantStoreProfile | null;
@@ -1004,6 +1030,54 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'Could not load your store dashboard');
     const data = await res.json();
     return data.data as MerchantOverview;
+  },
+
+  /** Seller: wallet balance, money DealGuard still holds, earnings and withdrawals. */
+  async getSellerWallet(): Promise<SellerWallet> {
+    const res = await authFetch('/api/merchant/wallet');
+    if (!res.ok) return throwApiError(res, 'Could not load your wallet');
+    const data = await res.json();
+    return data.data as SellerWallet;
+  },
+
+  /** Seller: ask ABU to move money out of the wallet. */
+  async requestSellerWithdrawal(input: {
+    amountSLE: number;
+    destination: WithdrawalDestination;
+    account: string;
+    accountName?: string;
+  }): Promise<{ message: string; withdrawal: SellerWithdrawal; wallet: SellerWallet }> {
+    const res = await authFetch('/api/merchant/wallet/withdrawals', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not send your request');
+    const data = await res.json();
+    return { message: data.message, ...data.data };
+  },
+
+  /** Admin: withdrawal requests, pending by default. */
+  async getAdminWithdrawals(status: 'pending' | 'paid' | 'rejected' = 'pending'): Promise<SellerWithdrawal[]> {
+    const res = await authFetch(`/api/admin/withdrawals?status=${status}`);
+    if (!res.ok) return throwApiError(res, 'Could not load withdrawals');
+    const data = await res.json();
+    return data.data as SellerWithdrawal[];
+  },
+
+  /** Admin: mark a request sent (with its reference) or turn it down (with a reason). */
+  async decideAdminWithdrawal(
+    id: string,
+    decision: { status: 'paid' | 'rejected'; reference?: string; note?: string },
+  ): Promise<SellerWithdrawal> {
+    const res = await authFetch(`/api/admin/withdrawals/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(decision),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not update the withdrawal');
+    const data = await res.json();
+    return data.data as SellerWithdrawal;
   },
 
   /** Merchant: save the editable parts of the store profile. */
