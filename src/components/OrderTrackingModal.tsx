@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { 
   X, 
   Search, 
@@ -16,7 +16,8 @@ import {
 import { Order, UserProfile } from '../types';
 import { api, type RiderLocationSnapshot } from '../services/api';
 import { SITE_CONTACT } from '../lib/contact';
-import { LiveTrackingMap } from './LiveTrackingMap';
+// The map library is large; it loads only when a rider is actually on the way.
+const LiveTrackingMap = lazy(() => import('./LiveTrackingMap'));
 import {
   courierEta,
   formatAge,
@@ -654,12 +655,14 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
                 {currentUser ? (
                   riderTrack?.latest ? (
                     <div>
-                      <LiveTrackingMap
-                        positions={
-                          riderTrack.history.length > 0 ? riderTrack.history : [riderTrack.latest]
-                        }
-                        riderName={riderTrack.riderName || displayOrder.riderName}
-                      />
+                      <Suspense fallback={<div className="h-56 w-full animate-pulse rounded-xl bg-[#EEF2F5] dark:bg-[#132536]" aria-hidden="true" />}>
+                        <LiveTrackingMap
+                          positions={
+                            riderTrack.history.length > 0 ? riderTrack.history : [riderTrack.latest]
+                          }
+                          riderName={riderTrack.riderName || displayOrder.riderName}
+                        />
+                      </Suspense>
                       {(() => {
                         const latest = riderTrack.latest;
                         const stale = isStaleFix(latest.timestamp, now);

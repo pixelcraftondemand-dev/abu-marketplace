@@ -4,7 +4,10 @@ import { AbuLogo } from './AbuLogo';
 import {
   Building2,
   Heart,
+  Coins,
   Languages,
+  LocateFixed,
+  Loader2,
   Menu,
   Monitor,
   Moon,
@@ -14,10 +17,13 @@ import {
   Sun,
   X,
 } from 'lucide-react';
-import { LANGUAGES, t } from '../lib/i18n';
+import { LANGUAGES, MACHINE_TRANSLATED, automaticLanguage, countryLabel, currencyLabel, t } from '../lib/i18n';
+import { CURRENCIES, countryInfo, type CurrencyCode, type LanguageCode } from '../lib/westAfrica';
 import { useMarket } from '../lib/market';
 import type { ThemePreference } from '../lib/theme';
 import { InstallAppButton } from './InstallAppButton';
+import { IntentSwitcher } from './IntentChooser';
+import type { VisitorIntent } from '../types';
 
 interface HeaderMenuProps {
   onOpenStores: () => void;
@@ -28,6 +34,9 @@ interface HeaderMenuProps {
   isShopApproved?: boolean;
   onOpenAdmin?: () => void;
   themePreference?: ThemePreference;
+  /** Buying, Services or Selling: on phones the switch lives here. */
+  intent?: VisitorIntent | null;
+  onSelectIntent?: (intent: VisitorIntent) => void;
   onChangeTheme?: (next: ThemePreference) => void;
 }
 
@@ -52,13 +61,34 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
   onOpenAdmin,
   themePreference = 'system',
   onChangeTheme,
+  intent,
+  onSelectIntent,
 }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const panelId = useId();
-  const { language, setLanguage } = useMarket();
+  const { language, setLanguage, languageChoice, currency, currencyChoice, setCurrency, locatedCountry, locateMe } = useMarket();
+  const [locating, setLocating] = useState(false);
+  const [locateNote, setLocateNote] = useState('');
+  const useMyLocation = async () => {
+    if (!locateMe || locating) return;
+    setLocating(true);
+    setLocateNote('');
+    const country = await locateMe().catch(() => null);
+    setLocating(false);
+    setLocateNote(
+      country
+        ? t('Set for {country}: {language} and {currency}.', {
+            country: countryLabel(country),
+            language: languageName(automaticLanguage(countryInfo(country).language)),
+            currency: countryInfo(country).currency,
+          })
+        : t('Location is off or outside West Africa. Choose below instead.'),
+    );
+  };
+  const languageName = (code: LanguageCode) => LANGUAGES.find((entry) => entry.code === code)?.name ?? code;
 
   useEffect(() => {
     if (!open) return;
@@ -123,7 +153,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
           role="dialog"
           aria-modal="true"
           aria-label={t('Menu')}
-          className="fixed inset-y-0 left-0 z-[61] flex w-[min(20rem,86vw)] flex-col overflow-y-auto bg-white text-[#12202C] shadow-[12px_0_40px_-12px_rgba(0,21,38,0.5)] dark:bg-[#0E1C29] dark:text-slate-100 animate-in slide-in-from-left duration-200 motion-reduce:animate-none"
+          className="fixed inset-y-0 start-0 z-[61] flex w-[min(20rem,86vw)] flex-col overflow-y-auto bg-white text-[#12202C] shadow-[12px_0_40px_-12px_rgba(0,21,38,0.5)] dark:bg-[#0E1C29] dark:text-slate-100 animate-in slide-in-from-left rtl:slide-in-from-right duration-200 motion-reduce:animate-none"
           style={{ paddingTop: 'var(--app-top, 0px)', paddingBottom: 'var(--app-bottom, 0px)' }}
         >
           <div className="flex items-center justify-between bg-[#002541] px-4 py-3 text-white">
@@ -181,21 +211,59 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
             )}
           </nav>
 
+          {intent && onSelectIntent && (
+            <div className="sm:hidden">
+              <p className="px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-[#5B6874] dark:text-slate-400">
+                {t('I am here to')}
+              </p>
+              <div className="-mx-1">
+                <IntentSwitcher
+                  intent={intent}
+                  onSelect={(next) => {
+                    setOpen(false);
+                    onSelectIntent(next);
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           <div className="my-2 border-t border-[#E5E9ED] dark:border-[#1E2E3D]" />
 
           <p className="px-3 pb-1.5 pt-1 text-[11px] font-bold uppercase tracking-wider text-[#5B6874] dark:text-slate-400">
             {t('Settings')}
           </p>
 
+          {locateMe && (
+            <div className="px-3 pb-1">
+              <button
+                type="button"
+                onClick={useMyLocation}
+                disabled={locating}
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#00875A] px-3 py-2.5 text-sm font-bold text-white transition-colors hover:bg-[#007049] disabled:opacity-70 cursor-pointer"
+              >
+                {locating ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <LocateFixed className="h-4 w-4" aria-hidden="true" />}
+                {locatedCountry ? t('Update from my location') : t('Use my location')}
+              </button>
+              <p className="mt-1.5 text-[11px] leading-snug text-[#5B6874] dark:text-slate-400" role="status">
+                {locateNote ||
+                  (locatedCountry
+                    ? t('Language and currency follow {country}.', { country: countryLabel(locatedCountry) })
+                    : t('Sets your language and currency for you.'))}
+              </p>
+            </div>
+          )}
+
           {setLanguage && (
             <label className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold">
               <Languages className={icon} aria-hidden="true" />
               <span className="flex-1">{t('Language')}</span>
               <select
-                value={language}
-                onChange={(event) => setLanguage(event.target.value as typeof language)}
-                className="h-9 rounded-lg border border-[#DCE1E5] bg-[#F7F9FA] px-2 text-sm font-semibold text-[#12202C] dark:border-[#2A3E50] dark:bg-[#132536] dark:text-slate-100 cursor-pointer"
+                value={languageChoice ?? ''}
+                onChange={(event) => setLanguage((event.target.value || null) as LanguageCode | null)}
+                className="h-9 max-w-[9.5rem] rounded-lg border border-[#DCE1E5] bg-[#F7F9FA] px-2 text-sm font-semibold text-[#12202C] dark:border-[#2A3E50] dark:bg-[#132536] dark:text-slate-100 cursor-pointer"
               >
+                <option value="">{t('Automatic')} · {languageName(language)}</option>
                 {LANGUAGES.map((option) => (
                   <option key={option.code} value={option.code}>
                     {option.name}
@@ -203,6 +271,35 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
                 ))}
               </select>
             </label>
+          )}
+          {MACHINE_TRANSLATED.has(language) && (
+            <p className="px-3 pb-1 text-[11px] leading-snug text-[#5B6874] dark:text-slate-400">
+              {t('This language is new. Some words may read oddly; English shows where a word is missing.')}
+            </p>
+          )}
+
+          {setCurrency && (
+            <label className="flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-semibold">
+              <Coins className={icon} aria-hidden="true" />
+              <span className="flex-1">{t('Currency')}</span>
+              <select
+                value={currencyChoice ?? ''}
+                onChange={(event) => setCurrency((event.target.value || null) as CurrencyCode | null)}
+                className="h-9 max-w-[9.5rem] rounded-lg border border-[#DCE1E5] bg-[#F7F9FA] px-2 text-sm font-semibold text-[#12202C] dark:border-[#2A3E50] dark:bg-[#132536] dark:text-slate-100 cursor-pointer"
+              >
+                <option value="">{t('Automatic')} · {currency}</option>
+                {(Object.keys(CURRENCIES) as CurrencyCode[]).map((code) => (
+                  <option key={code} value={code}>
+                    {code} · {currencyLabel(code)}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          {setCurrency && (
+            <p className="px-3 pb-1 text-[11px] leading-snug text-[#5B6874] dark:text-slate-400">
+              {t('Prices show in the seller’s currency, with an estimate in yours.')}
+            </p>
           )}
 
           {onChangeTheme && (
@@ -244,7 +341,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
             </div>
           )}
 
-          <InstallAppButton className="mx-3 mb-1 mt-2 w-[calc(100%-1.5rem)] max-sm:hidden" />
+          <InstallAppButton className="mx-3 mb-1 mt-2 w-[calc(100%-1.5rem)]" />
           </div>
         </aside>
         </>,

@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { Suspense, lazy, useState } from 'react';
 import { Download, Share } from 'lucide-react';
 import { askToInstall, useInstallState } from '../lib/installApp';
-import { InstallAppSheet } from './InstallAppSheet';
+// The install steps load only when someone taps the button.
+const InstallAppSheet = lazy(() => import('./InstallAppSheet').then((m) => ({ default: m.InstallAppSheet })));
 import { t } from '../lib/i18n';
 
 /**
@@ -27,10 +28,14 @@ export const InstallAppButton: React.FC<{ className?: string }> = ({ className =
           className={`flex min-h-[36px] min-w-[36px] shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#8df7c1]/45 bg-[#00875A] px-2.5 text-xs font-bold text-white transition-colors hover:bg-[#00704A] sm:px-3 ${className}`}
         >
           <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
-          <span className="hidden sm:inline">{t('Install app')}</span>
+          <span>{t('Install app')}</span>
         </button>
       )}
-      {sheetOpen && <InstallAppSheet onClose={() => setSheetOpen(false)} />}
+      {sheetOpen && (
+        <Suspense fallback={null}>
+          <InstallAppSheet onClose={() => setSheetOpen(false)} />
+        </Suspense>
+      )}
     </>
   );
 };

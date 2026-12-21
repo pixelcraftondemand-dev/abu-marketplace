@@ -7,7 +7,7 @@ import {
   X,
   Loader2,
 } from 'lucide-react';
-import { LocationNode, Category, UserProfile, ViewMode } from '../types';
+import { LocationNode, Category, UserProfile, ViewMode, VisitorIntent } from '../types';
 import { AbuLogo } from './AbuLogo';
 import { HeaderMenu } from './HeaderMenu';
 import { NotificationBell } from './NotificationBell';
@@ -35,6 +35,8 @@ interface HeaderProps {
   currentUser?: UserProfile | null;
   isShopApproved?: boolean;
   themePreference?: ThemePreference;
+  intent?: VisitorIntent | null;
+  onSelectIntent?: (intent: VisitorIntent) => void;
   onChangeTheme?: (next: ThemePreference) => void;
   onOpenCMS?: () => void;
   isAdmin?: boolean;
@@ -71,6 +73,8 @@ export const Header: React.FC<HeaderProps> = ({
   isShopApproved = false,
   themePreference = 'system',
   onChangeTheme,
+  intent,
+  onSelectIntent,
   onOpenCMS,
   isAdmin,
   isAuthLoading = false,
@@ -119,6 +123,8 @@ export const Header: React.FC<HeaderProps> = ({
               isShopApproved={isShopApproved}
               onOpenAdmin={isAdmin ? onOpenCMS : undefined}
               themePreference={themePreference}
+              intent={intent}
+              onSelectIntent={onSelectIntent}
               onChangeTheme={onChangeTheme}
             />
             <button 

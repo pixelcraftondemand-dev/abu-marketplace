@@ -1,5 +1,6 @@
 import type { NotificationCategory } from '../services/api';
 import { activeLanguage, i18nKey, t } from './i18n';
+import { DATE_LOCALE } from './westAfrica';
 
 /** Short, human-friendly age for an inbox row: "Just now", "5m ago", "5 Dec". */
 export function formatNotificationTime(value: string): string {
@@ -18,7 +19,7 @@ export function formatNotificationTime(value: string): string {
 
   const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' };
   if (date.getFullYear() !== new Date().getFullYear()) options.year = 'numeric';
-  return date.toLocaleDateString({ en: 'en-GB', fr: 'fr-FR', pt: 'pt-PT' }[activeLanguage()], options);
+  return date.toLocaleDateString(DATE_LOCALE[activeLanguage()], options);
 }
 
 /** The inbox tabs, in the order they are shown. */

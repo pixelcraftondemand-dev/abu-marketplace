@@ -1,24 +1,44 @@
 /**
- * The shop's languages: English, French and Portuguese, the official languages of the 16
- * West African countries ABU serves.
+ * The shop's languages: the official languages of the 16 West African countries ABU serves
+ * (English, French, Portuguese, Arabic) and the most widely spoken local ones.
  *
  * Text is written in English in the components and passed through `t()`. English needs no
- * dictionary; the French and Portuguese one is a separate chunk loaded only when a shopper
- * switches, so an English visitor on a data bundle downloads nothing extra. A string the
- * dictionary does not have yet shows in English rather than breaking.
+ * dictionary; every other language is its own chunk, loaded only when a shopper switches, so
+ * an English visitor on a data bundle downloads nothing extra. A string a dictionary does
+ * not have yet shows in English rather than breaking.
  *
  * `t()` reads the active language set by the app on every render, so it works in event
  * handlers and helpers as well as in JSX, with no hook to thread through.
  */
-import { CURRENCIES, countryName, type CountryCode, type CurrencyCode, type LanguageCode } from './westAfrica.js';
+import { CURRENCIES, countryName, localName, type CountryCode, type CurrencyCode, type LanguageCode } from './westAfrica.js';
 
 export type { LanguageCode };
 
-export const LANGUAGES: ReadonlyArray<{ code: LanguageCode; name: string; short: string }> = [
+/** Each language under its own name. Official languages first, then local ones A–Z. */
+export const LANGUAGES: ReadonlyArray<{ code: LanguageCode; name: string; short: string; rtl?: boolean }> = [
   { code: 'en', name: 'English', short: 'EN' },
   { code: 'fr', name: 'Français', short: 'FR' },
   { code: 'pt', name: 'Português', short: 'PT' },
+  { code: 'ar', name: 'العربية', short: 'AR', rtl: true },
+  { code: 'bm', name: 'Bamanankan', short: 'BM' },
+  { code: 'ha', name: 'Hausa', short: 'HA' },
+  { code: 'ig', name: 'Igbo', short: 'IG' },
+  { code: 'kri', name: 'Krio', short: 'KRI' },
+  { code: 'ff', name: 'Pulaar', short: 'FF' },
+  { code: 'tw', name: 'Twi', short: 'TW' },
+  { code: 'wo', name: 'Wolof', short: 'WO' },
+  { code: 'yo', name: 'Yorùbá', short: 'YO' },
 ];
+
+/** Languages machine-translated so far: the menu says so until a native speaker checks them. */
+export const MACHINE_TRANSLATED: ReadonlySet<LanguageCode> = new Set(['ar', 'bm', 'ha', 'ig', 'kri', 'ff', 'tw', 'wo', 'yo']);
+
+const LANGUAGE_CODES = new Set<string>(LANGUAGES.map((language) => language.code));
+
+/** Whether a language is written right to left (Arabic). */
+export function isRightToLeft(language: LanguageCode): boolean {
+  return Boolean(LANGUAGES.find((entry) => entry.code === language)?.rtl);
+}
 
 export const LANGUAGE_STORAGE_KEY = 'abu_language';
 
@@ -26,7 +46,7 @@ let active: LanguageCode = 'en';
 const dictionaries: Partial<Record<LanguageCode, ReadonlyMap<string, string>>> = {};
 
 export function isLanguageCode(value: unknown): value is LanguageCode {
-  return value === 'en' || value === 'fr' || value === 'pt';
+  return typeof value === 'string' && LANGUAGE_CODES.has(value);
 }
 
 /** Set by the app at the top of each render, before any component reads it. */
@@ -57,9 +77,28 @@ export function languageIsLoaded(language: LanguageCode): boolean {
   return language === 'en' || Boolean(dictionaries[language]);
 }
 
-/** Loads the French and Portuguese dictionary once. English needs nothing. */
+/** Each local language's dictionary, as its own chunk. */
+const LOCAL_DICTIONARIES: Partial<Record<LanguageCode, () => Promise<{ DICTIONARY: Record<string, string> }>>> = {
+  ar: () => import('./locales/ar.js'),
+  bm: () => import('./locales/bm.js'),
+  ha: () => import('./locales/ha.js'),
+  ig: () => import('./locales/ig.js'),
+  kri: () => import('./locales/kri.js'),
+  ff: () => import('./locales/ff.js'),
+  tw: () => import('./locales/tw.js'),
+  wo: () => import('./locales/wo.js'),
+  yo: () => import('./locales/yo.js'),
+};
+
+/** Loads a language's dictionary once. English needs nothing. */
 export async function loadLanguage(language: LanguageCode): Promise<void> {
   if (languageIsLoaded(language)) return;
+  const local = LOCAL_DICTIONARIES[language];
+  if (local) {
+    const { DICTIONARY } = await local();
+    dictionaries[language] = new Map(Object.entries(DICTIONARY));
+    return;
+  }
   const { TRANSLATIONS } = await import('./translations.js');
   installTranslations(TRANSLATIONS);
 }
@@ -80,23 +119,59 @@ export function savedLanguage(): LanguageCode | null {
   }
 }
 
-export function saveLanguage(language: LanguageCode): void {
+/** Saves the shopper's language; null goes back to automatic (from where they are). */
+export function saveLanguage(language: LanguageCode | null): void {
   try {
-    localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    if (language) localStorage.setItem(LANGUAGE_STORAGE_KEY, language);
+    else localStorage.removeItem(LANGUAGE_STORAGE_KEY);
   } catch {
     // Private mode or a full quota: the choice lasts for this visit only.
   }
 }
 
-/** French or Portuguese when the browser asks for it first; otherwise null. */
+/** Browser tags that name a shop language differently ("ak" is Akan, which Twi is part of). */
+const TAG_ALIASES: Record<string, LanguageCode> = { ak: 'tw', ful: 'ff', bam: 'bm', hau: 'ha', yor: 'yo', ibo: 'ig', wol: 'wo' };
+
+/** The first shop language the browser asks for; otherwise null. */
 export function browserLanguage(): LanguageCode | null {
   if (typeof navigator === 'undefined') return null;
   for (const tag of navigator.languages?.length ? navigator.languages : [navigator.language]) {
-    const base = String(tag || '').slice(0, 2).toLowerCase();
-    if (base === 'fr' || base === 'pt') return base;
-    if (base === 'en') return 'en';
+    const base = String(tag || '').split('-')[0].toLowerCase();
+    const code = TAG_ALIASES[base] ?? base;
+    if (isLanguageCode(code)) return code;
   }
   return null;
+}
+
+/**
+ * The language for a shopper in a country, when they have not chosen one: a local language
+ * their phone is set to wins, else the country's official language.
+ */
+export function automaticLanguage(officialLanguage: LanguageCode): LanguageCode {
+  const fromBrowser = browserLanguage();
+  if (fromBrowser && fromBrowser !== 'en' && fromBrowser !== 'fr' && fromBrowser !== 'pt') return fromBrowser;
+  return officialLanguage;
+}
+
+export const CURRENCY_STORAGE_KEY = 'abu_currency';
+
+/** The currency the shopper chose for estimates, if any; otherwise it follows their country. */
+export function savedCurrency(): CurrencyCode | null {
+  try {
+    const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(CURRENCY_STORAGE_KEY);
+    return value && value in CURRENCIES ? (value as CurrencyCode) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveCurrency(currency: CurrencyCode | null): void {
+  try {
+    if (currency) localStorage.setItem(CURRENCY_STORAGE_KEY, currency);
+    else localStorage.removeItem(CURRENCY_STORAGE_KEY);
+  } catch {
+    // The choice lasts for this visit only.
+  }
 }
 
 /**
@@ -114,7 +189,7 @@ export function countryLabel(code: CountryCode): string {
 
 /** A currency's name in the shop language: "Nigerian naira", "naira nigérian". */
 export function currencyLabel(code: CurrencyCode): string {
-  return (CURRENCIES[code] ?? CURRENCIES.SLE).name[active];
+  return localName((CURRENCIES[code] ?? CURRENCIES.SLE).name, active);
 }
 
 /**

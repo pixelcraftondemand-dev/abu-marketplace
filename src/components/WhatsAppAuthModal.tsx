@@ -1,7 +1,9 @@
 import React, { useState } from 'react';
 import { ClerkFailed, ClerkLoaded, ClerkLoading, SignIn, SignUp } from '@clerk/react';
-import { LogOut, ShieldCheck, Trash2, X } from 'lucide-react';
-import type { UserProfile } from '../types';
+import { ChevronRight, Heart, LogOut, PackageSearch, ShieldCheck, Trash2, X } from 'lucide-react';
+import type { UserProfile, VisitorIntent } from '../types';
+import { IntentSwitcher } from './IntentChooser';
+import { InstallAppButton } from './InstallAppButton';
 import { AbuLogo } from './AbuLogo';
 import { DeleteAccountFlow } from './DeleteAccountFlow';
 import { EcommerceDoodles } from './EcommerceDoodles';
@@ -52,6 +54,12 @@ export interface WhatsAppAuthModalProps {
   onOpenTerms?: () => void;
   onOpenPrivacy?: () => void;
   onOpenAdmin?: () => void;
+  /** Account shortcuts, shown once signed in. */
+  onOpenOrderTracking?: () => void;
+  onOpenWishlist?: () => void;
+  wishlistCount?: number;
+  intent?: VisitorIntent | null;
+  onSelectIntent?: (intent: VisitorIntent) => void;
   initialTab?: string;
   initialEmailMode?: string;
   /** Open straight on "Delete account" once signed in (from the /delete-account page). */
@@ -65,6 +73,11 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
   onClose,
   currentUser,
   onLogout,
+  onOpenOrderTracking,
+  onOpenWishlist,
+  wishlistCount = 0,
+  intent,
+  onSelectIntent,
   onOpenTerms,
   onOpenPrivacy,
   onOpenAdmin,
@@ -179,7 +192,54 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                   <ShieldCheck className="h-3.5 w-3.5" />
                   <span>{t('Signed in')}</span>
                 </div>
-                <div className="mt-6 flex flex-col gap-2 border-t border-slate-200 pt-5 dark:border-white/10">
+                <div className="mt-5 space-y-1 border-t border-slate-200 pt-4 text-left dark:border-white/10">
+                  {onOpenOrderTracking && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenOrderTracking();
+                      }}
+                      className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/5"
+                    >
+                      <PackageSearch className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
+                      <span className="flex-1">{t('My orders')}</span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                    </button>
+                  )}
+                  {onOpenWishlist && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenWishlist();
+                      }}
+                      className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/5"
+                    >
+                      <Heart className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
+                      <span className="flex-1">{t('Saved items')}</span>
+                      {wishlistCount > 0 && (
+                        <span className="min-w-6 rounded-full bg-[#D84315] px-1.5 py-0.5 text-center text-xs font-extrabold text-white">{wishlistCount}</span>
+                      )}
+                    </button>
+                  )}
+                  {intent && onSelectIntent && (
+                    <div className="pt-2">
+                      <p className="px-3 pb-1 text-xs font-bold text-slate-500 dark:text-slate-400">{t('I am here to')}</p>
+                      <IntentSwitcher
+                        intent={intent}
+                        onSelect={(next) => {
+                          onClose();
+                          onSelectIntent(next);
+                        }}
+                      />
+                    </div>
+                  )}
+                  <div className="flex justify-center pt-2">
+                    <InstallAppButton />
+                  </div>
+                </div>
+                <div className="mt-4 flex flex-col gap-2 border-t border-slate-200 pt-4 dark:border-white/10">
                   {onOpenAdmin && (
                     <button
                       type="button"

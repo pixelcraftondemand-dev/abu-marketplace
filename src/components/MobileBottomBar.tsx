@@ -6,16 +6,12 @@ import {
   Wrench,
   Building2,
   ShoppingCart,
-  User,
-  Heart,
   PackageSearch,
   X,
   ChevronRight,
 } from 'lucide-react';
-import { Category, UserProfile, ViewMode, VisitorIntent } from '../types';
+import { Category, ViewMode } from '../types';
 import { t } from '../lib/i18n';
-import { InstallAppButton } from './InstallAppButton';
-import { IntentSwitcher } from './IntentChooser';
 
 interface MobileBottomBarProps {
   activeView: ViewMode;
@@ -24,21 +20,14 @@ interface MobileBottomBarProps {
   onSelectCategory: (cat: Category) => void;
   cartCount: number;
   onOpenCart: () => void;
-  currentUser?: UserProfile | null;
-  onOpenWhatsAppAuth?: (mode?: 'signin' | 'signup') => void;
-  onOpenWishlist?: () => void;
   onOpenOrderTracking?: () => void;
-  wishlistCount?: number;
-  intent?: VisitorIntent | null;
-  onSelectIntent?: (intent: VisitorIntent) => void;
 }
 
-type Panel = 'browse' | 'account' | null;
+type Panel = 'browse' | null;
 
 /**
- * Five tabs on phones: Shop, Categories, Services, Cart and Account. Property and Stores sit
- * in the Categories panel; saved items, the app and the experience switch (language and light or dark are in the header menu)
- * sit in the Account panel, so the header can stay small.
+ * Five tabs on phones: Shop, Categories, Services, Cart and Track. Property and Stores sit
+ * in the Categories panel. The account lives in one place, top right in the header.
  */
 export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   activeView,
@@ -47,13 +36,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   onSelectCategory,
   cartCount,
   onOpenCart,
-  currentUser,
-  onOpenWhatsAppAuth,
-  onOpenWishlist,
   onOpenOrderTracking,
-  wishlistCount = 0,
-  intent,
-  onSelectIntent,
 }) => {
   const [panel, setPanel] = useState<Panel>(null);
 
@@ -101,13 +84,13 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
           <div
             role="dialog"
             aria-modal="true"
-            aria-label={panel === 'browse' ? t('Browse') : t('Account')}
+            aria-label={t('Browse')}
             className="absolute inset-x-0 bottom-0 max-h-[80svh] overflow-y-auto rounded-t-3xl bg-white px-3 pt-3 dark:bg-[#071C2E] shadow-2xl animate-in slide-in-from-bottom-4 duration-200 motion-reduce:animate-none"
             style={{ paddingBottom: 'calc(84px + env(safe-area-inset-bottom, 0px))' }}
           >
             <div className="flex items-center justify-between px-2 pb-2">
               <h2 className="text-base font-extrabold text-slate-900 dark:text-white">
-                {panel === 'browse' ? t('Browse') : currentUser ? t('Hi, {name}', { name: currentUser.name.split(' ')[0] }) : t('Account')}
+                {t('Browse')}
               </h2>
               <button
                 type="button"
@@ -119,7 +102,6 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
               </button>
             </div>
 
-            {panel === 'browse' ? (
               <div className="space-y-1">
                 <button
                   type="button"
@@ -147,77 +129,6 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
                   <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                 </button>
               </div>
-            ) : (
-              <div className="space-y-1">
-                <button
-                  type="button"
-                  className={row}
-                  onClick={() => {
-                    setPanel(null);
-                    onOpenWhatsAppAuth?.(currentUser ? undefined : 'signin');
-                  }}
-                >
-                  {currentUser ? (
-                    <img src={currentUser.avatar} alt="" className="h-6 w-6 rounded-full object-cover border border-[#00875A]" />
-                  ) : (
-                    <User className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
-                  )}
-                  <span className="flex-1">{currentUser ? t('Your account') : t('Sign in or create an account')}</span>
-                  <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                </button>
-                {onOpenOrderTracking && (
-                  <button
-                    type="button"
-                    className={row}
-                    onClick={() => {
-                      setPanel(null);
-                      onOpenOrderTracking();
-                    }}
-                  >
-                    <PackageSearch className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
-                    <span className="flex-1">{t('Track an order')}</span>
-                    <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
-                  </button>
-                )}
-                {onOpenWishlist && (
-                  <button
-                    type="button"
-                    className={row}
-                    onClick={() => {
-                      setPanel(null);
-                      onOpenWishlist();
-                    }}
-                  >
-                    <Heart className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
-                    <span className="flex-1">{t('Saved items')}</span>
-                    {wishlistCount > 0 && (
-                      <span className="min-w-6 h-6 px-1.5 rounded-full bg-[#D84315] text-white text-xs font-extrabold flex items-center justify-center">
-                        {wishlistCount}
-                      </span>
-                    )}
-                  </button>
-                )}
-
-                {intent && onSelectIntent && (
-                  <div className="pt-2">
-                    <p className="px-3 pb-1 text-xs font-bold text-slate-500 dark:text-slate-400">{t('I am here to')}</p>
-                    <div className="-mx-3">
-                      <IntentSwitcher
-                        intent={intent}
-                        onSelect={(next) => {
-                          setPanel(null);
-                          onSelectIntent(next);
-                        }}
-                      />
-                    </div>
-                  </div>
-                )}
-
-                <div className="flex flex-wrap items-center gap-2 px-3 pt-4">
-                  <InstallAppButton />
-                </div>
-              </div>
-            )}
           </div>
         </div>
       )}
@@ -289,20 +200,15 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
 
           <button
             type="button"
-            onClick={() => setPanel(panel === 'account' ? null : 'account')}
-            className={tab(panel === 'account')}
-            aria-expanded={panel === 'account'}
-            aria-label={currentUser ? t('User Profile') : t('Account')}
+            onClick={() => {
+              setPanel(null);
+              onOpenOrderTracking?.();
+            }}
+            className={tab(false)}
+            aria-label={t('Track an order')}
           >
-            {currentUser ? (
-              <span className="relative">
-                <img src={currentUser.avatar} alt="" className="w-[22px] h-[22px] rounded-full object-cover border border-[#00875A]" />
-                <span className="w-2 h-2 rounded-full bg-[#16A34A] absolute -bottom-0.5 -right-0.5 ring-1 ring-white dark:ring-[#0A1E2E]" />
-              </span>
-            ) : (
-              <User className="w-[22px] h-[22px]" strokeWidth={panel === 'account' ? 2.5 : 2} aria-hidden="true" />
-            )}
-            <span className={label}>{t('Account')}</span>
+            <PackageSearch className="w-[22px] h-[22px]" strokeWidth={2} aria-hidden="true" />
+            <span className={label}>{t('Track')}</span>
           </button>
         </div>
       </nav>

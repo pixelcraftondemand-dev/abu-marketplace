@@ -7,6 +7,7 @@
  * destination node is used. No third-party geocoding service and no API key.
  */
 import type { LocationNode } from '../types';
+import type { CountryCode } from './westAfrica';
 
 /** Where each delivery hub sits, keyed by the location id used by the catalogue. */
 export const DELIVERY_HUB_COORDINATES: Record<string, { lat: number; lon: number }> = {
@@ -117,5 +118,64 @@ export function saveLocationId(id: string): void {
     localStorage.setItem(SAVED_LOCATION_STORAGE_KEY, id);
   } catch {
     // Private mode or a full quota: detection just runs again next visit.
+  }
+}
+
+/**
+ * Towns across West Africa, a few per country, to tell which country a position is in
+ * without sending it anywhere: the nearest town's country wins. Border towns can be off by
+ * one country; the shopper can always change it.
+ */
+const COUNTRY_TOWNS: ReadonlyArray<[CountryCode, number, number]> = [
+  ['SL', 8.48, -13.23], ['SL', 7.96, -11.74], ['SL', 7.88, -11.19], ['SL', 8.88, -12.04], ['SL', 8.64, -10.97], ['SL', 9.59, -11.55],
+  ['GN', 9.64, -13.58], ['GN', 10.06, -12.87], ['GN', 11.32, -12.28], ['GN', 10.38, -9.31], ['GN', 7.75, -8.82], ['GN', 10.94, -14.29], ['GN', 10.04, -10.74],
+  ['LR', 6.3, -10.8], ['LR', 7.0, -9.47], ['LR', 5.88, -10.05], ['LR', 6.07, -8.13], ['LR', 4.38, -7.72], ['LR', 8.42, -9.75],
+  ['CI', 5.36, -4.01], ['CI', 7.69, -5.03], ['CI', 6.83, -5.29], ['CI', 9.46, -5.63], ['CI', 7.41, -7.55], ['CI', 4.75, -6.64], ['CI', 9.51, -7.56], ['CI', 8.04, -2.8],
+  ['GH', 5.6, -0.19], ['GH', 6.69, -1.62], ['GH', 9.4, -0.84], ['GH', 4.9, -1.76], ['GH', 6.6, 0.47], ['GH', 10.79, -0.85], ['GH', 10.06, -2.5], ['GH', 7.34, -2.33],
+  ['TG', 6.13, 1.22], ['TG', 8.98, 1.13], ['TG', 9.55, 1.19], ['TG', 7.53, 1.13], ['TG', 10.86, 0.21],
+  ['BJ', 6.37, 2.43], ['BJ', 6.5, 2.6], ['BJ', 9.34, 2.63], ['BJ', 7.18, 1.99], ['BJ', 10.3, 1.38], ['BJ', 11.13, 2.94],
+  ['NG', 6.52, 3.38], ['NG', 9.08, 7.4], ['NG', 12.0, 8.52], ['NG', 7.38, 3.95], ['NG', 4.82, 7.03], ['NG', 6.45, 7.5], ['NG', 10.52, 7.44],
+  ['NG', 11.83, 13.15], ['NG', 13.06, 5.24], ['NG', 9.9, 8.86], ['NG', 6.34, 5.63], ['NG', 4.95, 8.32], ['NG', 8.5, 4.55], ['NG', 9.2, 12.48],
+  ['NE', 13.51, 2.11], ['NE', 13.81, 8.99], ['NE', 13.5, 7.1], ['NE', 16.97, 7.99], ['NE', 14.89, 5.27], ['NE', 13.05, 3.19], ['NE', 13.32, 12.61],
+  ['BF', 12.37, -1.52], ['BF', 11.18, -4.3], ['BF', 12.25, -2.36], ['BF', 13.58, -2.42], ['BF', 12.06, 0.36], ['BF', 14.03, -0.03], ['BF', 10.63, -4.76],
+  ['ML', 12.64, -8.0], ['ML', 11.32, -5.67], ['ML', 13.43, -6.27], ['ML', 14.49, -4.19], ['ML', 14.45, -11.44], ['ML', 16.27, -0.04], ['ML', 16.77, -3.01], ['ML', 18.44, 1.41],
+  ['SN', 14.72, -17.47], ['SN', 14.79, -16.93], ['SN', 16.03, -16.49], ['SN', 14.15, -16.07], ['SN', 12.58, -16.27], ['SN', 13.77, -13.67], ['SN', 14.86, -15.88],
+  ['GM', 13.45, -16.58], ['GM', 13.44, -16.68], ['GM', 13.27, -16.65], ['GM', 13.57, -15.6], ['GM', 13.31, -14.21], ['GM', 13.54, -14.77],
+  ['GW', 11.86, -15.6], ['GW', 12.17, -14.66], ['GW', 12.28, -14.22], ['GW', 12.27, -16.17], ['GW', 11.59, -15.0],
+  ['CV', 14.93, -23.51], ['CV', 16.89, -24.98], ['CV', 16.76, -22.95],
+  ['MR', 18.08, -15.98], ['MR', 20.94, -17.04], ['MR', 16.62, -11.4], ['MR', 20.52, -13.05], ['MR', 16.62, -7.26], ['MR', 16.51, -15.81], ['MR', 22.73, -12.47],
+];
+
+/** The West African country a position is in, or null when it is far from all of them. */
+export function countryAt(position: { lat: number; lon: number }, maxKm = 500): CountryCode | null {
+  let best: CountryCode | null = null;
+  let bestKm = Infinity;
+  for (const [country, lat, lon] of COUNTRY_TOWNS) {
+    const km = distanceKm(position, { lat, lon });
+    if (km < bestKm) {
+      bestKm = km;
+      best = country;
+    }
+  }
+  return bestKm <= maxKm ? best : null;
+}
+
+export const LOCATED_COUNTRY_STORAGE_KEY = 'abu_located_country';
+
+/** The country the shopper's own location put them in, once they allowed it. */
+export function readLocatedCountry(): CountryCode | null {
+  try {
+    const value = typeof localStorage === 'undefined' ? null : localStorage.getItem(LOCATED_COUNTRY_STORAGE_KEY);
+    return value && COUNTRY_TOWNS.some(([code]) => code === value) ? (value as CountryCode) : null;
+  } catch {
+    return null;
+  }
+}
+
+export function saveLocatedCountry(country: CountryCode): void {
+  try {
+    localStorage.setItem(LOCATED_COUNTRY_STORAGE_KEY, country);
+  } catch {
+    // Located again next visit.
   }
 }

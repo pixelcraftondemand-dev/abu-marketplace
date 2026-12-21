@@ -17,9 +17,6 @@ import { StoreSpotlight } from './components/StoreSpotlight';
 import { StorefrontCatalogSkeleton, StorefrontEmptyState } from './components/StorefrontEmptyState';
 import { MarketplaceCatalogSkeleton, MarketplaceEmptyState } from './components/MarketplaceEmptyState';
 import { 
-  ChatbotWidget 
-} from './components/ChatbotWidget';
-import { 
   Footer 
 } from './components/Footer';
 import { MobileBottomBar } from './components/MobileBottomBar';
@@ -27,7 +24,9 @@ import { AuthHealthBanner } from './components/AuthHealthBanner';
 import { OrderMilestoneToast } from './components/OrderMilestoneToast';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { ComingSoonPage } from './components/ComingSoonPage';
-import { lazyNamed, MountWhenOpened, DeferredView } from './components/Deferred';
+import { lazyNamed, MountWhenOpened, DeferredView, WhenIdle } from './components/Deferred';
+// The assistant loads once the shop has painted and the phone is idle.
+const ChatbotWidget = lazyNamed(() => import('./components/ChatbotWidget'), 'ChatbotWidget');
 import {
   applyTheme,
   getThemePreference,
@@ -48,9 +47,14 @@ import { useNotifications } from './hooks/useNotifications';
 import { usePageMeta } from './hooks/usePageMeta';
 import { useBuyerOrders } from './hooks/useBuyerOrders';
 import { categorizeProduct } from './lib/autoCategory';
+import { readCatalogCache, writeCatalogCache } from './lib/catalogCache';
 import {
-  detectDeliveryLocation,
+  countryAt,
+  detectCoordinates,
+  nearestDeliveryLocation,
+  readLocatedCountry,
   readSavedLocationId,
+  saveLocatedCountry,
   saveLocationId,
 } from './lib/deliveryLocation';
 import {
@@ -74,7 +78,11 @@ import {
   type MarketContextValue,
 } from './lib/market';
 import {
+  automaticLanguage,
   browserLanguage,
+  isRightToLeft,
+  saveCurrency,
+  savedCurrency,
   isLanguageCode,
   languageIsLoaded,
   loadLanguage,
@@ -85,6 +93,7 @@ import {
 } from './lib/i18n';
 import {
   countryInfo,
+  countryDestinationId,
   formatMoney,
   isLaunched,
   LAUNCHED_COUNTRIES,
@@ -92,6 +101,7 @@ import {
   listingCurrency,
   toLaunchedCountries,
   type CountryCode,
+  type CurrencyCode,
 } from './lib/westAfrica';
 import { mergeInboxMessages } from './lib/inbox';
 
@@ -760,22 +770,31 @@ export default function App() {
   // 2. Core Datasets — the catalog comes from the API; nothing is seeded client-side.
   // The old local CMS cache is ignored so previously seeded demo products cannot
   // reappear for returning visitors.
-  const [products, setProducts] = useState<Product[]>([]);
+  // A repeat visit shows the last catalog at once; fresh data replaces it as it arrives.
+  const [cachedCatalog] = useState(() => readCatalogCache());
+  const [products, setProducts] = useState<Product[]>(() => cachedCatalog?.products ?? []);
   // The directory holds approved merchants only; nothing is seeded client-side. Loading is
   // tracked separately so the first paint shows "loading" rather than an empty directory.
-  const [stores, setStores] = useState<VendorStore[]>([]);
-  const [isStoresLoading, setIsStoresLoading] = useState(true);
+  const [stores, setStores] = useState<VendorStore[]>(() => cachedCatalog?.stores ?? []);
+  const [isStoresLoading, setIsStoresLoading] = useState(() => !cachedCatalog?.stores);
   // The artisan directory is approved-listing-only too; nothing is seeded client-side.
-  const [isProductsLoading, setIsProductsLoading] = useState(true);
-  const [services, setServices] = useState<BlueCollarService[]>([]);
+  const [isProductsLoading, setIsProductsLoading] = useState(() => !cachedCatalog?.products?.length);
+  const [services, setServices] = useState<BlueCollarService[]>(() => cachedCatalog?.services ?? []);
   const [currentLocation, setCurrentLocation] = useState<LocationNode>(SIERRA_LEONE_LOCATIONS[0]);
   // Today's exchange rates and the visitor's country from their connection.
   const [locale, setLocale] = useState<Awaited<ReturnType<typeof api.getLocale>>>(null);
-  // The shop language: the shopper's own choice, else their browser's, else the language
-  // of the country they shop in, else English.
+  // The country the shopper's own location put them in, once they allowed it.
+  const [locatedCountry, setLocatedCountry] = useState<CountryCode | null>(() => readLocatedCountry());
+  // The currency for estimates: the shopper's choice, else their location's or market's.
+  const [currencyChoice, setCurrencyChoice] = useState<CurrencyCode | null>(() => savedCurrency());
+  const [languageChoice, setLanguageChoice] = useState<LanguageCode | null>(() => savedLanguage());
+  // The shop language: the shopper's own choice, else their location's, else their
+  // browser's, else the language of the country they shop in, else English.
   const [language, setLanguageState] = useState<LanguageCode>(() => {
     const chosen = savedLanguage();
     if (chosen) return chosen;
+    const located = readLocatedCountry();
+    if (located) return automaticLanguage(countryInfo(located).language);
     const fromBrowser = browserLanguage();
     if (fromBrowser) return fromBrowser;
     const destination = savedDestination(readSavedLocationId());
@@ -784,16 +803,32 @@ export default function App() {
   const [textVersion, setTextVersion] = useState(0);
   // Every t() call in this render reads it, so it is set before any child renders.
   setActiveLanguage(language);
-  const chooseLanguage = useCallback((next: LanguageCode) => {
-    if (!isLanguageCode(next)) return;
+  /** A language the shopper picked, or null for automatic (from where they are). */
+  const chooseLanguage = useCallback((next: LanguageCode | null) => {
+    if (next !== null && !isLanguageCode(next)) return;
     saveLanguage(next);
-    setLanguageState(next);
+    setLanguageChoice(next);
+    if (next) {
+      setLanguageState(next);
+      return;
+    }
+    const located = readLocatedCountry();
+    setLanguageState(
+      located ? automaticLanguage(countryInfo(located).language) : browserLanguage() ?? 'en',
+    );
+  }, []);
+  const chooseCurrency = useCallback((next: CurrencyCode | null) => {
+    saveCurrency(next);
+    setCurrencyChoice(next);
   }, []);
   /** Shopping in a new country switches to its language, unless the shopper chose one. */
   const followCountryLanguage = useCallback((country: Parameters<typeof countryInfo>[0]) => {
-    if (savedLanguage()) return;
-    setLanguageState(countryInfo(country).language);
+    if (savedLanguage() || readLocatedCountry()) return;
+    setLanguageState(automaticLanguage(countryInfo(country).language));
   }, []);
+  useEffect(() => {
+    if (typeof document !== 'undefined') document.documentElement.dir = isRightToLeft(language) ? 'rtl' : 'ltr';
+  }, [language]);
   useEffect(() => {
     if (typeof document !== 'undefined') document.documentElement.lang = language;
     if (languageIsLoaded(language)) return;
@@ -817,6 +852,40 @@ export default function App() {
   );
   // A visitor from a country ABU has not launched in sees the coming-soon page first.
   const [comingSoonCountry, setComingSoonCountry] = useState<CountryCode | null>(null);
+  /**
+   * The shopper allowed their location: their language and currency follow the country it
+   * is in (a language or currency they picked before goes back to automatic).
+   */
+  const adoptLocatedCountry = useCallback((country: CountryCode) => {
+    saveLocatedCountry(country);
+    setLocatedCountry(country);
+    saveLanguage(null);
+    setLanguageChoice(null);
+    saveCurrency(null);
+    setCurrencyChoice(null);
+    setLanguageState(automaticLanguage(countryInfo(country).language));
+  }, []);
+  /** "Use my location": asks once, then sets language, currency and where to deliver. */
+  const locateMe = useCallback(async (): Promise<CountryCode | null> => {
+    const position = await detectCoordinates();
+    const country = position ? countryAt(position) : null;
+    if (!position || !country) return null;
+    adoptLocatedCountry(country);
+    if (country === 'SL') {
+      const area = nearestDeliveryLocation(SIERRA_LEONE_LOCATIONS, position);
+      if (area) {
+        setCurrentLocation(area);
+        saveLocationId(area.id);
+      }
+    } else if (isLaunched(country, launched)) {
+      const destination = savedDestination(countryDestinationId(country));
+      if (destination) {
+        setCurrentLocation(destination);
+        saveLocationId(destination.id);
+      }
+    }
+    return country;
+  }, [adoptLocatedCountry, launched]);
   // Where the shopper delivers to decides their market: its country and currency.
   const market = useMemo<MarketContextValue>(
     () =>
@@ -827,9 +896,14 @@ export default function App() {
         ratesSource: locale?.ratesSource ?? null,
         launched,
         setLanguage: chooseLanguage,
+        languageChoice,
+        currencyChoice,
+        setCurrency: chooseCurrency,
+        locatedCountry,
+        locateMe,
         textVersion,
       }),
-    [currentLocation, locale, launched, language, chooseLanguage, textVersion],
+    [currentLocation, locale, launched, language, chooseLanguage, languageChoice, currencyChoice, chooseCurrency, locatedCountry, locateMe, textVersion],
   );
   // Each launched country is its own market: the shop, its search and the store and
   // technician directories show only that country's sellers. Seller and admin tools
@@ -973,46 +1047,60 @@ export default function App() {
   // Toast Notification state
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
-  // Sync with backend API on mount
+  // Sync with backend API on mount. Each part shows as soon as it arrives, so one slow
+  // reply never holds back the rest, and each is saved for the next visit.
   useEffect(() => {
-    async function loadBackendData() {
-      try {
-        const [remoteProducts, remoteLocations, remoteStores, remoteServices] = await Promise.all([
-          api.getProducts(),
-          api.getLocations(),
-          api.getStores(),
-          api.getServices(),
-        ]);
+    const categorized = (list: Product[]) =>
+      list.map((product) => ({
+        ...product,
+        category: categorizeProduct({
+          category: product.category,
+          title: product.title,
+          description: product.description,
+        }),
+      }));
+    void api
+      .getProducts()
+      .then((remoteProducts) => {
         if (remoteProducts && remoteProducts.length > 0) {
-          setProducts(remoteProducts.map((product) => ({
-            ...product,
-            category: categorizeProduct({
-              category: product.category,
-              title: product.title,
-              description: product.description,
-            }),
-          })));
+          const list = categorized(remoteProducts);
+          setProducts(list);
+          writeCatalogCache({ products: list });
         }
+      })
+      .catch((e) => console.warn('Backend hydration notice:', e))
+      .finally(() => setIsProductsLoading(false));
+    void api
+      .getLocations()
+      .then((remoteLocations) => {
         if (remoteLocations && remoteLocations.length > 0) {
           // Server-rate versions of whichever destination is current, so a detected or
           // restored location is not reverted to the default while this fetch is in flight.
           setCurrentLocation((current) => remoteLocations.find((l) => l.id === current.id) ?? current);
         }
-        if (Array.isArray(remoteStores)) {
+      })
+      .catch((e) => console.warn('Backend hydration notice:', e));
+    void api
+      .getStores()
+      .then((remoteStores) => {
+        // An empty answer is also what a dropped connection gives, so it does not wipe a
+        // saved directory; the idle refresh accepts it once the network is back.
+        if (Array.isArray(remoteStores) && (remoteStores.length > 0 || !cachedCatalog?.stores?.length)) {
           setStores(remoteStores);
+          writeCatalogCache({ stores: remoteStores });
         }
+      })
+      .catch((e) => console.warn('Backend hydration notice:', e))
+      .finally(() => setIsStoresLoading(false));
+    void api
+      .getServices()
+      .then((remoteServices) => {
         if (remoteServices && remoteServices.length > 0) {
           setServices(remoteServices);
+          writeCatalogCache({ services: remoteServices });
         }
-
-      } catch (e) {
-        console.warn('Backend hydration notice:', e);
-      } finally {
-        setIsStoresLoading(false);
-        setIsProductsLoading(false);
-      }
-    }
-    loadBackendData();
+      })
+      .catch((e) => console.warn('Backend hydration notice:', e));
   }, []);
 
   useEffect(() => {
@@ -1121,7 +1209,11 @@ export default function App() {
         return;
       }
       if (!arrival.detectArea) return;
-      void detectDeliveryLocation(SIERRA_LEONE_LOCATIONS).then((detected) => {
+      void detectCoordinates().then((position) => {
+        if (!position) return;
+        const country = countryAt(position);
+        if (country) adoptLocatedCountry(country);
+        const detected = nearestDeliveryLocation(SIERRA_LEONE_LOCATIONS, position);
         if (!detected) return;
         setCurrentLocation(detected);
         saveLocationId(detected.id);
@@ -1609,6 +1701,8 @@ export default function App() {
         currentUser={activeUser}
         isShopApproved={isShopApproved}
         themePreference={themePreference}
+        intent={intent}
+        onSelectIntent={handleChooseIntent}
         onChangeTheme={handleChangeTheme}
         onOpenCMS={isAdmin ? handleOpenCMS : undefined}
         isAdmin={isAdmin}
@@ -1639,7 +1733,7 @@ export default function App() {
       {/* Everything below the header is the page's main landmark. */}
       <main id="main-content" tabIndex={-1} className="flex-1 scroll-mt-20">
       {/* Chosen experience bar: visible on every view so shoppers can switch easily. */}
-      {/* On phones the switch lives in the account panel of the bottom bar instead. */}
+      {/* On phones the switch lives in the header menu instead. */}
       {intent && (
         <div className="max-sm:hidden">
           <IntentSwitcher intent={intent} onSelect={handleChooseIntent} />
@@ -2771,13 +2865,7 @@ export default function App() {
         onSelectCategory={setSelectedCategory}
         cartCount={totalCartCount}
         onOpenCart={() => setIsCartOpen(true)}
-        currentUser={activeUser}
-        onOpenWhatsAppAuth={handleOpenAuthModal}
-        onOpenWishlist={() => setIsWishlistOpen(true)}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
-        wishlistCount={wishlist.length}
-        intent={intent}
-        onSelectIntent={handleChooseIntent}
       />
 
       {/* Modals & Slide-Overs */}
@@ -2911,6 +2999,11 @@ export default function App() {
         onOpenTerms={() => setIsLegalModalOpen(true)}
         onOpenPrivacy={() => setIsLegalModalOpen(true)}
         onOpenAdmin={isAdmin ? handleOpenCMS : undefined}
+        onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
+        onOpenWishlist={() => setIsWishlistOpen(true)}
+        wishlistCount={wishlist.length}
+        intent={intent}
+        onSelectIntent={handleChooseIntent}
         initialTab={authInitialTab}
         initialEmailMode={authInitialEmailMode}
         startWithDelete={authStartsWithDelete}
@@ -3026,6 +3119,7 @@ export default function App() {
       </MountWhenOpened>
 
       {/* Functional & Responsive Q&A Chatbot */}
+      <WhenIdle>
       <ChatbotWidget
         onOpenMerchantHub={intent === 'seller' ? handleOpenMerchantHub : handleSellerOnlyHint}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
@@ -3040,6 +3134,7 @@ export default function App() {
         onBookService={(srv) => setSelectedServiceToBook(srv)}
         userName={activeUser?.name?.trim().split(/\s+/)[0] || undefined}
       />
+      </WhenIdle>
 
       {/* Administrative Content Management System (CMS) */}
       <MountWhenOpened open={isCMSOpen && isAdmin}>

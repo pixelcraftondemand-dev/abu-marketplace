@@ -704,20 +704,18 @@ async function chooseIntent(page, title) {
 }
 
 async function switchExperience(page, label) {
-  // On phones the switch sits in the Account panel of the bottom bar.
+  // On phones the switch sits in the header menu.
   const direct = page.getByRole('button', { name: label, exact: true });
-  if (!(await direct.first().isVisible().catch(() => false))) {
-    await page.locator('[data-bottom-bar]').getByRole('button').last().click(); // Account, in any language
-  }
-  await page.getByRole('button', { name: label, exact: true }).first().click();
+  if (!(await direct.first().isVisible().catch(() => false))) await openHeaderMenu(page);
+  await page.getByRole('button', { name: label, exact: true }).filter({ visible: true }).first().click();
   await page.waitForTimeout(350);
 }
 
-/** On phones, language and the experience switch sit in the Account panel; open it when they are hidden. */
+/** On phones the experience switch sits in the header menu; open it when it is hidden. */
 async function openPhoneAccountIfHidden(page, locator) {
   const shown = locator.filter({ visible: true }).first();
   if (await shown.isVisible().catch(() => false)) return false;
-  await page.locator('[data-bottom-bar]').getByRole('button').last().click(); // Account, in any language
+  await openHeaderMenu(page);
   await shown.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   return true;
 }
@@ -914,7 +912,7 @@ async function openMobile() {
     const buyingOpened = await openPhoneAccountIfHidden(page, page.getByRole('button', { name: 'Buying', exact: true }));
     check(
       'mobile buyer: Buying is active',
-      (await page.getByRole('button', { name: 'Buying', exact: true }).getAttribute('aria-pressed')) === 'true',
+      (await page.getByRole('button', { name: 'Buying', exact: true }).filter({ visible: true }).first().getAttribute('aria-pressed')) === 'true',
     );
     if (buyingOpened) await page.keyboard.press('Escape');
     check('mobile buyer: Start selling strip is hidden', !(await visible(page, page.getByText('Selling on ABU:', { exact: false }))));
@@ -2534,7 +2532,7 @@ async function openAnbarrPayCheckout(viewport, label) {
     await carryOn.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
     check(`${label}: coming back unpaid offers to carry on`, (await carryOn.getAttribute('href').catch(() => '')) === payPage);
     check(`${label}: or to pay on delivery`, await visible(page, page.getByRole('button', { name: 'Pay on Delivery instead' })));
-    check(`${label}: the ordered basket is empty`, !(await page.evaluate(() => JSON.stringify(localStorage))).includes('prod-browser-marble'));
+    check(`${label}: the ordered basket is empty`, !(await page.evaluate(() => localStorage.getItem('abu_cart') || '')).includes('prod-browser-marble'));
     await page.screenshot({ path: `${OUT}/${label}-unpaid.png` });
 
     // The payment lands while the order is open: the screen says so by itself.

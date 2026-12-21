@@ -37,8 +37,17 @@ export interface MarketContextValue {
   ratesSource: 'exchangerate-api' | 'reference' | null;
   /** The countries ABU has launched in: the only ones the location picker offers. */
   launched: readonly CountryCode[];
-  /** Switches the shop language and remembers the choice. */
-  setLanguage?: (language: LanguageCode) => void;
+  /** Switches the shop language and remembers the choice; null is automatic. */
+  setLanguage?: (language: LanguageCode | null) => void;
+  /** The language the shopper picked, or null when it follows where they are. */
+  languageChoice?: LanguageCode | null;
+  /** The currency the shopper picked for estimates, or null when it follows where they are. */
+  currencyChoice?: CurrencyCode | null;
+  setCurrency?: (currency: CurrencyCode | null) => void;
+  /** The country the shopper's location put them in, once they allowed it. */
+  locatedCountry?: CountryCode | null;
+  /** Asks for the shopper's location and sets language and currency from it. */
+  locateMe?: () => Promise<CountryCode | null>;
   /** Changes when a dictionary finishes loading, so memoised screens redraw their text. */
   textVersion?: number;
 }
@@ -69,7 +78,8 @@ export const ALL_DESTINATIONS: LocationNode[] = [...SIERRA_LEONE_LOCATIONS, ...s
 /** The market a delivery destination puts the shopper in. */
 export function marketForLocation(location: LocationNode, base: Omit<MarketContextValue, 'country' | 'currency'>): MarketContextValue {
   const country = location.country ?? destinationCountry(location.id);
-  return { ...base, country, currency: currencyOf(country) };
+  const currency = base.currencyChoice ?? currencyOf(base.locatedCountry ?? country);
+  return { ...base, country, currency };
 }
 
 /** "🇳🇬 Nigeria" for a country destination, "Freetown" for a Sierra Leone delivery area. */

@@ -1,4 +1,4 @@
-import React, { lazy, Suspense, useState } from 'react';
+import React, { lazy, Suspense, useEffect, useState } from 'react';
 
 /**
  * Wraps a named export in React.lazy, so a panel only a few visitors open (the merchant
@@ -47,4 +47,23 @@ export function MountWhenOpened({ open, children }: { open: boolean; children: R
 /** Suspense boundary for a lazily loaded page view. */
 export function DeferredView({ children }: { children: React.ReactNode }) {
   return <Suspense fallback={<PanelLoading inline />}>{children}</Suspense>;
+}
+
+/**
+ * Mounts its children once the browser is idle after the first paint (at most `maxWaitMs`
+ * later), so helpers like the assistant never compete with the shop for the first load.
+ */
+export function WhenIdle({ children, maxWaitMs = 2000 }: { children: React.ReactNode; maxWaitMs?: number }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const idle = (window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (idle) {
+      const id = idle(() => setReady(true), { timeout: maxWaitMs });
+      return () => (window as Window & { cancelIdleCallback?: (id: number) => void }).cancelIdleCallback?.(id);
+    }
+    const timer = window.setTimeout(() => setReady(true), Math.min(800, maxWaitMs));
+    return () => window.clearTimeout(timer);
+  }, [maxWaitMs]);
+  return ready ? <Suspense fallback={null}>{children}</Suspense> : null;
 }

@@ -1,5 +1,6 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
+  ChevronDown,
   ShieldCheck,
   Truck,
   Phone,
@@ -53,6 +54,9 @@ export const Footer: React.FC<FooterProps> = ({
   onOpenStoreApprovals,
 }) => {
   const market = useMarket();
+  // On phones the link lists start folded, so the page ends sooner.
+  const [linksOpen, setLinksOpen] = useState(false);
+  const [deskOpen, setDeskOpen] = useState(false);
   return (
     <footer className="abu-surface-navy relative bg-[#002541] text-white pt-8 pb-8 mt-12 w-full max-w-full overflow-hidden">
       <div
@@ -146,10 +150,8 @@ export const Footer: React.FC<FooterProps> = ({
 
           {/* Column 2: Merchant & Buyer Services (3 cols) */}
           <div className="md:col-span-3 space-y-3">
-            <h4 className="font-bold text-white uppercase text-[11px] tracking-wider">
-              {t('Services & Portals')}
-            </h4>
-            <ul className="space-y-2.5 pt-0.5">
+            <FoldingHeading title={t('Services & Portals')} open={linksOpen} onToggle={() => setLinksOpen((v) => !v)} />
+            <ul className={`space-y-2.5 pt-0.5 md:block ${linksOpen ? '' : 'hidden'}`}>
               {isAuthenticated && canSellIntent && (
                 <li>
                   <button
@@ -228,11 +230,14 @@ export const Footer: React.FC<FooterProps> = ({
           {/* Column 3: Freetown studio & support desk (4 cols) */}
           <div className="md:col-span-4">
             <div className="relative overflow-hidden rounded-2xl border border-[#144b77] bg-gradient-to-br from-[#082d49] via-[#06263e] to-[#002541] p-4 shadow-[inset_0_1px_0_rgba(255,255,255,0.06)]">
-              <h4 className="mb-3 text-[11px] font-bold uppercase tracking-wider text-white">
-                {t('Freetown Studio & Support Desk')}
-              </h4>
+              <FoldingHeading
+                title={t('Freetown Studio & Support Desk')}
+                open={deskOpen}
+                onToggle={() => setDeskOpen((v) => !v)}
+                className="md:mb-3"
+              />
 
-              <div className="space-y-3 text-[#7ba7cf]">
+              <div className={`space-y-3 text-[#7ba7cf] md:block ${deskOpen ? 'mt-2' : 'hidden'}`}>
                 <a
                   href={`tel:${SITE_CONTACT.phoneE164}`}
                   className="group flex items-start gap-3 rounded-lg transition-colors hover:text-white"
@@ -360,3 +365,34 @@ export const Footer: React.FC<FooterProps> = ({
     </footer>
   );
 };
+
+/**
+ * A footer heading that folds its links away on phones, so the end of the page stays short;
+ * on wider screens the links always show.
+ */
+function FoldingHeading({
+  title,
+  open,
+  onToggle,
+  className = '',
+}: {
+  title: string;
+  open: boolean;
+  onToggle: () => void;
+  className?: string;
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        className={`flex min-h-[44px] w-full items-center justify-between text-left text-[11px] font-bold uppercase tracking-wider text-white md:hidden cursor-pointer ${className}`}
+      >
+        {title}
+        <ChevronDown className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`} aria-hidden="true" />
+      </button>
+      <h4 className={`hidden text-[11px] font-bold uppercase tracking-wider text-white md:block ${className}`}>{title}</h4>
+    </>
+  );
+}

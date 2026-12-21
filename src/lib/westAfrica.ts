@@ -17,10 +17,32 @@ export type CountryCode =
   | 'SL' | 'NG' | 'GH' | 'LR' | 'GM' | 'GN' | 'GW' | 'SN'
   | 'CI' | 'ML' | 'BF' | 'NE' | 'TG' | 'BJ' | 'CV' | 'MR';
 
-export type CurrencyCode = 'SLE' | 'NGN' | 'GHS' | 'LRD' | 'GMD' | 'GNF' | 'XOF' | 'CVE' | 'MRU';
+export type CurrencyCode = 'SLE' | 'NGN' | 'GHS' | 'LRD' | 'GMD' | 'GNF' | 'XOF' | 'CVE' | 'MRU' | 'USD';
 
-/** Languages the shop is written in. */
-export type LanguageCode = 'en' | 'fr' | 'pt';
+/**
+ * Languages the shop is written in: the official languages of West Africa (English, French,
+ * Portuguese, Arabic) and the most widely spoken local ones.
+ */
+export type LanguageCode = 'en' | 'fr' | 'pt' | 'ar' | 'ha' | 'yo' | 'ig' | 'kri' | 'wo' | 'tw' | 'ff' | 'bm';
+
+/** The three languages every name below is written in; the others fall back to one of them. */
+export type BaseLanguage = 'en' | 'fr' | 'pt';
+export type LocalNames = Record<BaseLanguage, string> & Partial<Record<LanguageCode, string>>;
+
+/** Where a language without its own country or currency names borrows them from. */
+const NAME_FALLBACK: Record<LanguageCode, BaseLanguage> = {
+  en: 'en', fr: 'fr', pt: 'pt', ar: 'fr', ha: 'en', yo: 'en', ig: 'en', kri: 'en', tw: 'en', wo: 'fr', ff: 'fr', bm: 'fr',
+};
+
+/** The locale dates are written in for each shop language; browsers without one use the next. */
+export const DATE_LOCALE: Record<LanguageCode, string> = {
+  en: 'en-GB', fr: 'fr-FR', pt: 'pt-PT', ar: 'ar', ha: 'ha', yo: 'yo', ig: 'ig', kri: 'en-SL', wo: 'wo', tw: 'ak', ff: 'ff', bm: 'bm',
+};
+
+/** A name in the shop language, or in the language it falls back to. */
+export function localName(names: LocalNames, language: LanguageCode): string {
+  return names[language] ?? names[NAME_FALLBACK[language] ?? 'en'];
+}
 
 export interface Country {
   code: CountryCode;
@@ -31,8 +53,8 @@ export interface Country {
    * server refuses orders to it. Sierra Leone, the home market, always stays on.
    */
   launched: boolean;
-  /** Name in English, French and Portuguese. */
-  name: Record<LanguageCode, string>;
+  /** Name in English, French, Portuguese and, where written, other shop languages. */
+  name: LocalNames;
   currency: CurrencyCode;
   /** The shop language a visitor from here sees first. */
   language: LanguageCode;
@@ -53,24 +75,23 @@ export const HOME_COUNTRY: CountryCode = 'SL';
 
 /** Sierra Leone first (ABU's home), then the rest alphabetically by English name. */
 export const COUNTRIES: Country[] = [
-  { code: 'SL', launched: true, name: { en: 'Sierra Leone', fr: 'Sierra Leone', pt: 'Serra Leoa' }, currency: 'SLE', language: 'en', dialCode: '232', mainCity: 'Freetown', flag: '🇸🇱', phoneDigits: [8, 8], trunkZero: true, phoneExample: '76 123 456' },
-  { code: 'BJ', launched: false, name: { en: 'Benin', fr: 'Bénin', pt: 'Benim' }, currency: 'XOF', language: 'fr', dialCode: '229', mainCity: 'Cotonou', flag: '🇧🇯', phoneDigits: [8, 10], trunkZero: false, phoneExample: '01 97 12 34 56' },
-  { code: 'BF', launched: false, name: { en: 'Burkina Faso', fr: 'Burkina Faso', pt: 'Burkina Faso' }, currency: 'XOF', language: 'fr', dialCode: '226', mainCity: 'Ouagadougou', flag: '🇧🇫', phoneDigits: [8, 8], trunkZero: false, phoneExample: '70 12 34 56' },
-  { code: 'CV', launched: false, name: { en: 'Cabo Verde', fr: 'Cap-Vert', pt: 'Cabo Verde' }, currency: 'CVE', language: 'pt', dialCode: '238', mainCity: 'Praia', flag: '🇨🇻', phoneDigits: [7, 7], trunkZero: false, phoneExample: '991 12 34' },
-  { code: 'CI', launched: false, name: { en: "Côte d'Ivoire", fr: "Côte d'Ivoire", pt: 'Costa do Marfim' }, currency: 'XOF', language: 'fr', dialCode: '225', mainCity: 'Abidjan', flag: '🇨🇮', phoneDigits: [10, 10], trunkZero: false, phoneExample: '07 07 12 34 56' },
-  { code: 'GM', launched: false, name: { en: 'The Gambia', fr: 'Gambie', pt: 'Gâmbia' }, currency: 'GMD', language: 'en', dialCode: '220', mainCity: 'Banjul', flag: '🇬🇲', phoneDigits: [7, 7], trunkZero: false, phoneExample: '770 1234' },
-  { code: 'GH', launched: false, name: { en: 'Ghana', fr: 'Ghana', pt: 'Gana' }, currency: 'GHS', language: 'en', dialCode: '233', mainCity: 'Accra', flag: '🇬🇭', phoneDigits: [9, 9], trunkZero: true, phoneExample: '24 123 4567' },
-  { code: 'GN', launched: false, name: { en: 'Guinea', fr: 'Guinée', pt: 'Guiné' }, currency: 'GNF', language: 'fr', dialCode: '224', mainCity: 'Conakry', flag: '🇬🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '620 12 34 56' },
-  { code: 'GW', launched: false, name: { en: 'Guinea-Bissau', fr: 'Guinée-Bissau', pt: 'Guiné-Bissau' }, currency: 'XOF', language: 'pt', dialCode: '245', mainCity: 'Bissau', flag: '🇬🇼', phoneDigits: [9, 9], trunkZero: false, phoneExample: '955 12 34 56' },
-  { code: 'LR', launched: false, name: { en: 'Liberia', fr: 'Libéria', pt: 'Libéria' }, currency: 'LRD', language: 'en', dialCode: '231', mainCity: 'Monrovia', flag: '🇱🇷', phoneDigits: [7, 9], trunkZero: true, phoneExample: '77 012 3456' },
-  { code: 'ML', launched: false, name: { en: 'Mali', fr: 'Mali', pt: 'Mali' }, currency: 'XOF', language: 'fr', dialCode: '223', mainCity: 'Bamako', flag: '🇲🇱', phoneDigits: [8, 8], trunkZero: false, phoneExample: '76 12 34 56' },
-  // Arabic is Mauritania's official language; until the shop is written in Arabic,
-  // visitors get French, which is widely used in business there.
-  { code: 'MR', launched: false, name: { en: 'Mauritania', fr: 'Mauritanie', pt: 'Mauritânia' }, currency: 'MRU', language: 'fr', dialCode: '222', mainCity: 'Nouakchott', flag: '🇲🇷', phoneDigits: [8, 8], trunkZero: false, phoneExample: '22 12 34 56' },
-  { code: 'NE', launched: false, name: { en: 'Niger', fr: 'Niger', pt: 'Níger' }, currency: 'XOF', language: 'fr', dialCode: '227', mainCity: 'Niamey', flag: '🇳🇪', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
-  { code: 'NG', launched: false, name: { en: 'Nigeria', fr: 'Nigéria', pt: 'Nigéria' }, currency: 'NGN', language: 'en', dialCode: '234', mainCity: 'Lagos', flag: '🇳🇬', phoneDigits: [10, 10], trunkZero: true, phoneExample: '803 123 4567' },
-  { code: 'SN', launched: false, name: { en: 'Senegal', fr: 'Sénégal', pt: 'Senegal' }, currency: 'XOF', language: 'fr', dialCode: '221', mainCity: 'Dakar', flag: '🇸🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '77 123 45 67' },
-  { code: 'TG', launched: false, name: { en: 'Togo', fr: 'Togo', pt: 'Togo' }, currency: 'XOF', language: 'fr', dialCode: '228', mainCity: 'Lomé', flag: '🇹🇬', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
+  { code: 'SL', launched: true, name: { en: 'Sierra Leone', fr: 'Sierra Leone', pt: 'Serra Leoa', ar: 'سيراليون' }, currency: 'SLE', language: 'en', dialCode: '232', mainCity: 'Freetown', flag: '🇸🇱', phoneDigits: [8, 8], trunkZero: true, phoneExample: '76 123 456' },
+  { code: 'BJ', launched: false, name: { en: 'Benin', fr: 'Bénin', pt: 'Benim', ar: 'بنين' }, currency: 'XOF', language: 'fr', dialCode: '229', mainCity: 'Cotonou', flag: '🇧🇯', phoneDigits: [8, 10], trunkZero: false, phoneExample: '01 97 12 34 56' },
+  { code: 'BF', launched: false, name: { en: 'Burkina Faso', fr: 'Burkina Faso', pt: 'Burkina Faso', ar: 'بوركينا فاسو' }, currency: 'XOF', language: 'fr', dialCode: '226', mainCity: 'Ouagadougou', flag: '🇧🇫', phoneDigits: [8, 8], trunkZero: false, phoneExample: '70 12 34 56' },
+  { code: 'CV', launched: false, name: { en: 'Cabo Verde', fr: 'Cap-Vert', pt: 'Cabo Verde', ar: 'الرأس الأخضر' }, currency: 'CVE', language: 'pt', dialCode: '238', mainCity: 'Praia', flag: '🇨🇻', phoneDigits: [7, 7], trunkZero: false, phoneExample: '991 12 34' },
+  { code: 'CI', launched: false, name: { en: "Côte d'Ivoire", fr: "Côte d'Ivoire", pt: 'Costa do Marfim', ar: 'ساحل العاج' }, currency: 'XOF', language: 'fr', dialCode: '225', mainCity: 'Abidjan', flag: '🇨🇮', phoneDigits: [10, 10], trunkZero: false, phoneExample: '07 07 12 34 56' },
+  { code: 'GM', launched: false, name: { en: 'The Gambia', fr: 'Gambie', pt: 'Gâmbia', ar: 'غامبيا' }, currency: 'GMD', language: 'en', dialCode: '220', mainCity: 'Banjul', flag: '🇬🇲', phoneDigits: [7, 7], trunkZero: false, phoneExample: '770 1234' },
+  { code: 'GH', launched: false, name: { en: 'Ghana', fr: 'Ghana', pt: 'Gana', ar: 'غانا' }, currency: 'GHS', language: 'en', dialCode: '233', mainCity: 'Accra', flag: '🇬🇭', phoneDigits: [9, 9], trunkZero: true, phoneExample: '24 123 4567' },
+  { code: 'GN', launched: false, name: { en: 'Guinea', fr: 'Guinée', pt: 'Guiné', ar: 'غينيا' }, currency: 'GNF', language: 'fr', dialCode: '224', mainCity: 'Conakry', flag: '🇬🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '620 12 34 56' },
+  { code: 'GW', launched: false, name: { en: 'Guinea-Bissau', fr: 'Guinée-Bissau', pt: 'Guiné-Bissau', ar: 'غينيا بيساو' }, currency: 'XOF', language: 'pt', dialCode: '245', mainCity: 'Bissau', flag: '🇬🇼', phoneDigits: [9, 9], trunkZero: false, phoneExample: '955 12 34 56' },
+  { code: 'LR', launched: false, name: { en: 'Liberia', fr: 'Libéria', pt: 'Libéria', ar: 'ليبيريا' }, currency: 'LRD', language: 'en', dialCode: '231', mainCity: 'Monrovia', flag: '🇱🇷', phoneDigits: [7, 9], trunkZero: true, phoneExample: '77 012 3456' },
+  { code: 'ML', launched: false, name: { en: 'Mali', fr: 'Mali', pt: 'Mali', ar: 'مالي' }, currency: 'XOF', language: 'fr', dialCode: '223', mainCity: 'Bamako', flag: '🇲🇱', phoneDigits: [8, 8], trunkZero: false, phoneExample: '76 12 34 56' },
+  // Arabic is Mauritania's official language.
+  { code: 'MR', launched: false, name: { en: 'Mauritania', fr: 'Mauritanie', pt: 'Mauritânia', ar: 'موريتانيا' }, currency: 'MRU', language: 'ar', dialCode: '222', mainCity: 'Nouakchott', flag: '🇲🇷', phoneDigits: [8, 8], trunkZero: false, phoneExample: '22 12 34 56' },
+  { code: 'NE', launched: false, name: { en: 'Niger', fr: 'Niger', pt: 'Níger', ar: 'النيجر' }, currency: 'XOF', language: 'fr', dialCode: '227', mainCity: 'Niamey', flag: '🇳🇪', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
+  { code: 'NG', launched: false, name: { en: 'Nigeria', fr: 'Nigéria', pt: 'Nigéria', ar: 'نيجيريا' }, currency: 'NGN', language: 'en', dialCode: '234', mainCity: 'Lagos', flag: '🇳🇬', phoneDigits: [10, 10], trunkZero: true, phoneExample: '803 123 4567' },
+  { code: 'SN', launched: false, name: { en: 'Senegal', fr: 'Sénégal', pt: 'Senegal', ar: 'السنغال' }, currency: 'XOF', language: 'fr', dialCode: '221', mainCity: 'Dakar', flag: '🇸🇳', phoneDigits: [9, 9], trunkZero: false, phoneExample: '77 123 45 67' },
+  { code: 'TG', launched: false, name: { en: 'Togo', fr: 'Togo', pt: 'Togo', ar: 'توغو' }, currency: 'XOF', language: 'fr', dialCode: '228', mainCity: 'Lomé', flag: '🇹🇬', phoneDigits: [8, 8], trunkZero: false, phoneExample: '90 12 34 56' },
 ];
 
 const COUNTRY_BY_CODE = new Map(COUNTRIES.map((country) => [country.code, country]));
@@ -100,7 +121,7 @@ export function toLaunchedCountries(value: unknown): CountryCode[] {
 
 export interface Currency {
   code: CurrencyCode;
-  name: Record<LanguageCode, string>;
+  name: LocalNames;
   /** What is written next to the amount. */
   mark: string;
   /** Whether the mark comes after the amount ("25 000 F CFA") or before it ("₦25,000"). */
@@ -111,19 +132,24 @@ export interface Currency {
 
 export const CURRENCIES: Record<CurrencyCode, Currency> = {
   // "SLE 15,000" is how the shop has always written leones; it stays that way.
-  SLE: { code: 'SLE', name: { en: 'Sierra Leonean leone', fr: 'leone sierra-léonais', pt: 'leone serra-leonês' }, mark: 'SLE', markAfter: false, spaced: true },
-  NGN: { code: 'NGN', name: { en: 'Nigerian naira', fr: 'naira nigérian', pt: 'naira nigeriana' }, mark: '₦', markAfter: false, spaced: false },
-  GHS: { code: 'GHS', name: { en: 'Ghanaian cedi', fr: 'cedi ghanéen', pt: 'cedi ganês' }, mark: 'GH₵', markAfter: false, spaced: false },
-  LRD: { code: 'LRD', name: { en: 'Liberian dollar', fr: 'dollar libérien', pt: 'dólar liberiano' }, mark: 'L$', markAfter: false, spaced: false },
-  GMD: { code: 'GMD', name: { en: 'Gambian dalasi', fr: 'dalasi gambien', pt: 'dalasi gambiano' }, mark: 'D', markAfter: false, spaced: true },
-  GNF: { code: 'GNF', name: { en: 'Guinean franc', fr: 'franc guinéen', pt: 'franco guineense' }, mark: 'GNF', markAfter: true, spaced: true },
-  XOF: { code: 'XOF', name: { en: 'West African CFA franc', fr: 'franc CFA', pt: 'franco CFA' }, mark: 'F CFA', markAfter: true, spaced: true },
-  CVE: { code: 'CVE', name: { en: 'Cape Verdean escudo', fr: 'escudo cap-verdien', pt: 'escudo cabo-verdiano' }, mark: 'CVE', markAfter: true, spaced: true },
-  MRU: { code: 'MRU', name: { en: 'Mauritanian ouguiya', fr: 'ouguiya mauritanien', pt: 'uguia mauritana' }, mark: 'MRU', markAfter: true, spaced: true },
+  SLE: { code: 'SLE', name: { en: 'Sierra Leonean leone', fr: 'leone sierra-léonais', pt: 'leone serra-leonês', ar: 'ليون سيراليوني' }, mark: 'SLE', markAfter: false, spaced: true },
+  NGN: { code: 'NGN', name: { en: 'Nigerian naira', fr: 'naira nigérian', pt: 'naira nigeriana', ar: 'نايرا نيجيرية' }, mark: '₦', markAfter: false, spaced: false },
+  GHS: { code: 'GHS', name: { en: 'Ghanaian cedi', fr: 'cedi ghanéen', pt: 'cedi ganês', ar: 'سيدي غاني' }, mark: 'GH₵', markAfter: false, spaced: false },
+  LRD: { code: 'LRD', name: { en: 'Liberian dollar', fr: 'dollar libérien', pt: 'dólar liberiano', ar: 'دولار ليبيري' }, mark: 'L$', markAfter: false, spaced: false },
+  GMD: { code: 'GMD', name: { en: 'Gambian dalasi', fr: 'dalasi gambien', pt: 'dalasi gambiano', ar: 'دالاسي غامبي' }, mark: 'D', markAfter: false, spaced: true },
+  GNF: { code: 'GNF', name: { en: 'Guinean franc', fr: 'franc guinéen', pt: 'franco guineense', ar: 'فرنك غيني' }, mark: 'GNF', markAfter: true, spaced: true },
+  XOF: { code: 'XOF', name: { en: 'West African CFA franc', fr: 'franc CFA', pt: 'franco CFA', ar: 'فرنك غرب أفريقي' }, mark: 'F CFA', markAfter: true, spaced: true },
+  CVE: { code: 'CVE', name: { en: 'Cape Verdean escudo', fr: 'escudo cap-verdien', pt: 'escudo cabo-verdiano', ar: 'إسكودو الرأس الأخضر' }, mark: 'CVE', markAfter: true, spaced: true },
+  // Not a country's own currency: for shoppers who think in dollars (common in Liberia).
+  USD: { code: 'USD', name: { en: 'US dollar', fr: 'dollar américain', pt: 'dólar americano', ar: 'دولار أمريكي' }, mark: '$', markAfter: false, spaced: false },
+  MRU: { code: 'MRU', name: { en: 'Mauritanian ouguiya', fr: 'ouguiya mauritanien', pt: 'uguia mauritana', ar: 'أوقية موريتانية' }, mark: 'MRU', markAfter: true, spaced: true },
 };
 
 /** Number grouping per shop language: 15,000 · 15 000 · 15.000. */
-const NUMBER_LOCALE: Record<LanguageCode, string> = { en: 'en-US', fr: 'fr-FR', pt: 'pt-PT' };
+const NUMBER_LOCALE: Record<LanguageCode, string> = {
+  en: 'en-US', fr: 'fr-FR', pt: 'pt-PT', ar: 'fr-FR', ha: 'en-US', yo: 'en-US', ig: 'en-US', kri: 'en-US', tw: 'en-US',
+  wo: 'fr-FR', ff: 'fr-FR', bm: 'fr-FR',
+};
 
 export function isCountryCode(value: unknown): value is CountryCode {
   return typeof value === 'string' && COUNTRY_BY_CODE.has(value as CountryCode);
@@ -148,7 +174,7 @@ export function currencyOf(country: CountryCode): CurrencyCode {
 }
 
 export function countryName(code: CountryCode, language: LanguageCode = 'en'): string {
-  return countryInfo(code).name[language];
+  return localName(countryInfo(code).name, language);
 }
 
 /** Writes an amount the way it is written in that currency: "SLE 15,000", "25 000 F CFA". */
@@ -263,12 +289,12 @@ export function westAfricanCountry(value: unknown): CountryCode | null {
  */
 export function sellerDeliveryDestination(country: CountryCode, language: LanguageCode = 'en') {
   const info = countryInfo(country);
-  const label: Record<LanguageCode, { name: string; transit: string; hub: string }> = {
+  const label: Record<BaseLanguage, { name: string; transit: string; hub: string }> = {
     en: { name: `${info.name.en}: delivered by the seller`, transit: 'Agreed with the seller', hub: 'Seller delivery' },
     fr: { name: `${info.name.fr} : livré par le vendeur`, transit: 'Convenu avec le vendeur', hub: 'Livraison par le vendeur' },
     pt: { name: `${info.name.pt}: entregue pelo vendedor`, transit: 'Combinado com o vendedor', hub: 'Entrega pelo vendedor' },
   };
-  const text = label[language];
+  const text = label[language === 'fr' || language === 'pt' ? language : NAME_FALLBACK[language] ?? 'en'];
   return {
     id: countryDestinationId(country),
     name: text.name,

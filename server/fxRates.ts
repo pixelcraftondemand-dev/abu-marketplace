@@ -24,6 +24,7 @@ export const REFERENCE_RATES: Required<ExchangeRates> = {
   XOF: 607.587008,
   CVE: 102.134106,
   MRU: 41.124935,
+  USD: 1,
 };
 export const REFERENCE_RATES_DATE = '2026-12-13T00:02:32.000Z';
 
@@ -41,7 +42,8 @@ let cache: { at: number; snapshot: RatesSnapshot } | null = null;
 /** Keeps only our currencies, and only sensible positive numbers. */
 export function pickRates(raw: unknown): ExchangeRates | null {
   if (!raw || typeof raw !== 'object') return null;
-  const rates: ExchangeRates = {};
+  // The feed is in dollars, so a dollar is always 1.
+  const rates: ExchangeRates = { USD: 1 };
   for (const code of Object.keys(CURRENCIES) as CurrencyCode[]) {
     const value = Number((raw as Record<string, unknown>)[code]);
     if (Number.isFinite(value) && value > 0) rates[code] = value;
