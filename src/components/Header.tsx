@@ -1,25 +1,17 @@
 import React, { useEffect, useState } from 'react';
 import { 
-  Search, 
-  ShoppingCart, 
-  Heart, 
-  MapPin, 
-  ChevronDown, 
+  Search,
+  ShoppingCart,
+  MapPin,
+  ChevronDown,
   X,
-  User,
-  Sliders,
-  ShieldCheck,
   Loader2,
-  Inbox,
-  Building2
 } from 'lucide-react';
 import { LocationNode, Category, UserProfile, ViewMode } from '../types';
 import { AbuLogo } from './AbuLogo';
-import { ThemeToggle } from './ThemeToggle';
-import { LanguagePicker } from './LanguagePicker';
-import { InstallAppButton } from './InstallAppButton';
+import { HeaderMenu } from './HeaderMenu';
 import { NotificationBell } from './NotificationBell';
-import { ThemeMode } from '../lib/theme';
+import type { ThemePreference } from '../lib/theme';
 import type { AppNotification } from '../services/api';
 import { deliveryLabel } from '../lib/market';
 import { t } from '../lib/i18n';
@@ -42,15 +34,12 @@ interface HeaderProps {
   onSelectView: (view: ViewMode) => void;
   currentUser?: UserProfile | null;
   isShopApproved?: boolean;
-  theme?: ThemeMode;
-  onToggleTheme?: () => void;
+  themePreference?: ThemePreference;
+  onChangeTheme?: (next: ThemePreference) => void;
   onOpenCMS?: () => void;
   isAdmin?: boolean;
   /** True while Clerk is still initialising, so the sign-up control can show its loading state. */
   isAuthLoading?: boolean;
-  /** Unread application and order messages, shown on the inbox button. */
-  inboxUnreadCount?: number;
-  onOpenInbox?: () => void;
   /** Notification center state; the bell only appears when this is supplied. */
   notifications?: {
     unreadCount: number;
@@ -71,6 +60,7 @@ export const Header: React.FC<HeaderProps> = ({
   wishlistCount,
   onOpenCart,
   onOpenWishlist,
+  onOpenOrderTracking,
   onOpenMerchantHub,
   searchQuery,
   onSearchChange,
@@ -79,13 +69,11 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectView,
   currentUser,
   isShopApproved = false,
-  theme = 'light',
-  onToggleTheme,
+  themePreference = 'system',
+  onChangeTheme,
   onOpenCMS,
   isAdmin,
   isAuthLoading = false,
-  inboxUnreadCount = 0,
-  onOpenInbox,
   notifications,
 }) => {
 
@@ -141,21 +129,6 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             </button>
 
-            {/* Desktop shortcut to the merchant directory; mobile has it in the bottom bar. */}
-            <button
-              type="button"
-              onClick={() => onSelectView('stores')}
-              aria-current={activeView === 'stores' ? 'page' : undefined}
-              className={`ml-0.5 hidden md:flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-bold transition-all cursor-pointer shrink-0 ${
-                activeView === 'stores'
-                  ? 'border-[#8df7c1]/60 bg-[#8df7c1]/15 text-white shadow-inner'
-                  : 'border-white/10 text-[#cce6fe] hover:border-white/25 hover:bg-white/10 hover:text-white'
-              }`}
-              title={t('Browse verified merchant storefronts')}
-            >
-              <Building2 className="w-3.5 h-3.5 text-[#8df7c1]" aria-hidden="true" />
-              <span className="hidden lg:inline">{t('Stores')}</span>
-            </button>
 
           </div>
 
@@ -191,7 +164,7 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
           </div>
 
-          {/* Right Action Controls: Location, Wishlist, Cart, Theme, Sign In */}
+          {/* Right: delivery area, cart, notifications, account and the menu. */}
           <div className="flex items-center gap-1 sm:gap-2 shrink-0">
             {/* 1. Contextual Delivery Location Selector (Desktop/Tablet) */}
             <button
@@ -207,25 +180,7 @@ export const Header: React.FC<HeaderProps> = ({
               <ChevronDown className="w-3 h-3 text-[#7ba7cf] shrink-0" />
             </button>
 
-            {/* Install ABU as an app, where the browser can do it in one step */}
-            <InstallAppButton className="max-sm:hidden" />
-
-            {/* 2. Wishlist (Saved Items) */}
-            <button
-              onClick={onOpenWishlist}
-              className="max-sm:hidden relative p-2 text-[#cce6fe] hover:text-white hover:bg-white/10 rounded-full transition-colors cursor-pointer flex items-center justify-center shrink-0 min-w-[36px] min-h-[36px]"
-              title={t('Saved Items / Wishlist')}
-              aria-label={t('Wishlist')}
-            >
-              <Heart className="w-4 h-4" />
-              {wishlistCount > 0 && (
-                <span className="absolute 0 top-0.5 right-0.5 bg-[#D84315] text-white text-[9px] font-extrabold h-4 w-4 rounded-full flex items-center justify-center ring-2 ring-[#002541]">
-                  {wishlistCount}
-                </span>
-              )}
-            </button>
-
-            {/* 3. Shopping Cart */}
+            {/* Shopping cart */}
             <button
               onClick={onOpenCart}
               className="relative flex items-center justify-center gap-1 sm:gap-1.5 max-sm:h-11 max-sm:w-11 max-sm:rounded-xl px-2.5 py-1.5 sm:px-3 rounded-full bg-[#0b3b60] hover:bg-[#144b77] text-white text-xs font-semibold transition-all shadow-2xs hover:shadow-md cursor-pointer shrink-0 border border-[#7ba7cf]/30 min-h-[36px]"
@@ -243,52 +198,8 @@ export const Header: React.FC<HeaderProps> = ({
               <span className="hidden sm:inline font-bold">{t('Cart')}</span>
             </button>
 
-            {/* English, French or Portuguese */}
-            <LanguagePicker className="shrink-0 max-sm:hidden" />
-
-            {/* Light / Dark Mode Toggle */}
-            {onToggleTheme && (
-              <ThemeToggle theme={theme} onToggle={onToggleTheme} className="shrink-0 max-sm:hidden" />
-            )}
-
-            {/* Administrative entry - only visible to admins */}
-            {isAdmin && (
-              <button
-                type="button"
-                onClick={onOpenCMS}
-                className="flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#8df7c1]/45 bg-[#0b3b60] px-2.5 text-[#8df7c1] transition-colors hover:bg-[#144b77] hover:text-white cursor-pointer"
-                title={t('Open Admin Dashboard')}
-                aria-label={t('Open admin dashboard')}
-              >
-                <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span className="hidden text-xs font-bold leading-none sm:inline">{t('Admin')}</span>
-              </button>
-            )}
-
             {/* Notification center: badge and latest updates. */}
             {currentUser && notifications && <NotificationBell {...notifications} />}
-
-            {/* Application inbox: decisions and receipts for this merchant's submissions. */}
-            {currentUser && onOpenInbox && (
-              <button
-                type="button"
-                onClick={onOpenInbox}
-                className="relative flex min-h-[36px] min-w-[36px] shrink-0 items-center justify-center rounded-full p-2 text-[#cce6fe] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
-                title={t('Inbox')}
-                aria-label={
-                  inboxUnreadCount > 0
-                    ? t('Inbox, {inboxUnreadCount} unread', { inboxUnreadCount })
-                    : t('Inbox')
-                }
-              >
-                <Inbox className="h-4 w-4" />
-                {inboxUnreadCount > 0 && (
-                  <span className="absolute right-0 top-0 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#D84315] px-1 text-[9px] font-extrabold leading-none text-white ring-2 ring-[#002541]">
-                    {inboxUnreadCount > 9 ? '9+' : inboxUnreadCount}
-                  </span>
-                )}
-              </button>
-            )}
 
             {/* 4. Sign In / User Account */}
             {currentUser ? (
@@ -347,6 +258,19 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
               </>
             )}
+
+            {/* Everything else: stores, saved items, selling, language, light or dark. */}
+            <HeaderMenu
+              onOpenStores={() => onSelectView('stores')}
+              onOpenWishlist={onOpenWishlist}
+              wishlistCount={wishlistCount}
+              onOpenOrderTracking={onOpenOrderTracking}
+              onOpenMerchantHub={() => onOpenMerchantHub()}
+              isShopApproved={isShopApproved}
+              onOpenAdmin={isAdmin ? onOpenCMS : undefined}
+              themePreference={themePreference}
+              onChangeTheme={onChangeTheme}
+            />
           </div>
         </div>
 

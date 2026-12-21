@@ -12,10 +12,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { Category, UserProfile, ViewMode, VisitorIntent } from '../types';
-import { ThemeMode } from '../lib/theme';
 import { t } from '../lib/i18n';
-import { LanguagePicker } from './LanguagePicker';
-import { ThemeToggle } from './ThemeToggle';
 import { InstallAppButton } from './InstallAppButton';
 import { IntentSwitcher } from './IntentChooser';
 
@@ -30,8 +27,6 @@ interface MobileBottomBarProps {
   onOpenWhatsAppAuth?: (mode?: 'signin' | 'signup') => void;
   onOpenWishlist?: () => void;
   wishlistCount?: number;
-  theme?: ThemeMode;
-  onToggleTheme?: () => void;
   intent?: VisitorIntent | null;
   onSelectIntent?: (intent: VisitorIntent) => void;
 }
@@ -40,7 +35,7 @@ type Panel = 'browse' | 'account' | null;
 
 /**
  * Five tabs on phones: Shop, Categories, Services, Cart and Account. Property and Stores sit
- * in the Categories panel; language, theme, saved items, the app and the experience switch
+ * in the Categories panel; saved items, the app and the experience switch (language and light or dark are in the header menu)
  * sit in the Account panel, so the header can stay small.
  */
 export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
@@ -54,8 +49,6 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   onOpenWhatsAppAuth,
   onOpenWishlist,
   wishlistCount = 0,
-  theme = 'light',
-  onToggleTheme,
   intent,
   onSelectIntent,
 }) => {
@@ -204,8 +197,6 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
                 )}
 
                 <div className="flex flex-wrap items-center gap-2 px-3 pt-4">
-                  <LanguagePicker className="shrink-0" />
-                  {onToggleTheme && <ThemeToggle theme={theme} onToggle={onToggleTheme} className="shrink-0" />}
                   <InstallAppButton />
                 </div>
               </div>

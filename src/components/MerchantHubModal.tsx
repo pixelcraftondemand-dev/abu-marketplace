@@ -33,7 +33,8 @@ import {
   AlertCircle,
   Clock,
   ClipboardList,
-  ImagePlus
+  ImagePlus,
+  Inbox,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -287,6 +288,9 @@ interface MerchantHubModalProps {
   startAddingProduct?: boolean;
   /** How many products the owner's store has on sale, read fresh by the dashboard. */
   onStoreProductCount?: (count: number) => void;
+  /** The store inbox: application decisions and sale messages. It lives here, with the store. */
+  onOpenInbox?: () => void;
+  inboxUnreadCount?: number;
 }
 
 export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
@@ -303,6 +307,8 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   onViewStorefront,
   startAddingProduct = false,
   onStoreProductCount,
+  onOpenInbox,
+  inboxUnreadCount = 0,
 }) => {
   const [activeTab, setActiveTab] = useState<
     'store' | 'single_product' | 'service' | 'applications' | 'analytics' | 'dashboard' | undefined
@@ -993,6 +999,26 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               >
                 <Sliders className="w-3.5 h-3.5 text-amber-400" />
                 <span className="hidden sm:inline">{t('Store CMS')}</span>
+              </button>
+            )}
+            {onOpenInbox && currentUser && (
+              <button
+                type="button"
+                onClick={onOpenInbox}
+                className="relative flex h-8 items-center gap-1.5 rounded-full border border-white/15 px-2.5 text-[11px] font-bold text-white/90 hover:bg-white/10 hover:text-white cursor-pointer"
+                aria-label={
+                  inboxUnreadCount > 0
+                    ? t('Store inbox, {inboxUnreadCount} unread', { inboxUnreadCount })
+                    : t('Store inbox')
+                }
+              >
+                <Inbox className="h-4 w-4" aria-hidden="true" />
+                <span className="hidden sm:inline">{t('Store inbox')}</span>
+                {inboxUnreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#D84315] px-1 text-[9px] font-extrabold leading-none text-white ring-2 ring-[#0B3B60]">
+                    {inboxUnreadCount > 9 ? '9+' : inboxUnreadCount}
+                  </span>
+                )}
               </button>
             )}
             <button

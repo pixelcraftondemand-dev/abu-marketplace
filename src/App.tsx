@@ -28,7 +28,15 @@ import { OrderMilestoneToast } from './components/OrderMilestoneToast';
 import { IntentChooser, IntentSwitcher } from './components/IntentChooser';
 import { ComingSoonPage } from './components/ComingSoonPage';
 import { lazyNamed, MountWhenOpened, DeferredView } from './components/Deferred';
-import { getInitialTheme, applyTheme, ThemeMode } from './lib/theme';
+import {
+  applyTheme,
+  getThemePreference,
+  resolveTheme,
+  saveThemePreference,
+  systemPrefersDark,
+  watchSystemTheme,
+  type ThemePreference,
+} from './lib/theme';
 import { getProductOptions } from './lib/productOptions';
 import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
 import { useCart } from './hooks/useCart';
@@ -263,19 +271,19 @@ export default function App() {
     return () => setClerkTokenProvider(null);
   }, [getToken, isSignedIn]);
 
-  // Theme state (persisted in localStorage and synced with HTML document)
-  const [theme, setTheme] = useState<ThemeMode>(() => getInitialTheme());
+  // Light, dark, or (by default) whatever the phone or computer is set to.
+  const [themePreference, setThemePreference] = useState<ThemePreference>(() => getThemePreference());
+  const [systemDark, setSystemDark] = useState(() => systemPrefersDark());
+  useEffect(() => watchSystemTheme(setSystemDark), []);
+  const theme = resolveTheme(themePreference, systemDark);
 
   useEffect(() => {
     applyTheme(theme);
   }, [theme]);
 
-  const handleToggleTheme = () => {
-    setTheme((prev) => {
-      const next = prev === 'dark' ? 'light' : 'dark';
-      applyTheme(next);
-      return next;
-    });
+  const handleChangeTheme = (next: ThemePreference) => {
+    saveThemePreference(next);
+    setThemePreference(next);
   };
 
   const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
@@ -1600,12 +1608,11 @@ export default function App() {
         onSelectView={setActiveView}
         currentUser={activeUser}
         isShopApproved={isShopApproved}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
+        themePreference={themePreference}
+        onChangeTheme={handleChangeTheme}
         onOpenCMS={isAdmin ? handleOpenCMS : undefined}
         isAdmin={isAdmin}
         isAuthLoading={!clerkLoaded}
-        inboxUnreadCount={inboxUnreadCount}
         notifications={
           activeUser
             ? {
@@ -1620,7 +1627,6 @@ export default function App() {
               }
             : undefined
         }
-        onOpenInbox={activeUser ? openInbox : undefined}
       />
 
       {/* Admins need to know when the API cannot verify sessions; the banner also uses
@@ -2769,8 +2775,6 @@ export default function App() {
         onOpenWhatsAppAuth={handleOpenAuthModal}
         onOpenWishlist={() => setIsWishlistOpen(true)}
         wishlistCount={wishlist.length}
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         intent={intent}
         onSelectIntent={handleChooseIntent}
       />
@@ -2976,6 +2980,11 @@ export default function App() {
           stores={stores}
           onOpenAuth={() => handleOpenAuth('login')}
           initialTab={merchantHubTab}
+          inboxUnreadCount={inboxUnreadCount}
+          onOpenInbox={() => {
+            setIsMerchantHubOpen(false);
+            openInbox();
+          }}
           startAddingProduct={startAddingProduct}
           onStoreProductCount={setOwnStoreOnSale}
           onApplicationsUpdated={handleApplicationsUpdated}

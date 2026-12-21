@@ -722,6 +722,26 @@ async function openPhoneAccountIfHidden(page, locator) {
   return true;
 }
 
+/** The header's menu button holds stores, saved items, selling, language and light or dark. */
+async function openHeaderMenu(page) {
+  const button = page.locator('header').getByRole('button', { name: 'Menu', exact: true });
+  if (await button.isVisible().catch(() => false)) await button.click();
+}
+
+/** Opens the header menu when the control is not already showing. */
+async function openMenuIfHidden(page, locator) {
+  const shown = locator.filter({ visible: true }).first();
+  if (await shown.isVisible().catch(() => false)) return false;
+  await openHeaderMenu(page);
+  await shown.waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  return true;
+}
+
+async function openStores(page) {
+  await openHeaderMenu(page);
+  await page.locator('header nav').getByRole('button', { name: 'Stores', exact: true }).click();
+}
+
 async function openPhoneBrowse(page) {
   await page.locator('[data-bottom-bar]').getByRole('button', { name: 'Browse Categories' }).click();
 }
@@ -747,7 +767,7 @@ async function openDesktop() {
     await page.screenshot({ path: `${OUT}/seller-home-desktop.png` });
 
     // Seller sees the store-creation CTA in the directory
-    await page.getByRole('button', { name: 'Stores', exact: true }).click();
+    await openStores(page);
     await page.getByRole('button', { name: /Browse Store Products/i }).first().waitFor({ timeout: 20000 }).catch(() => {});
     check('desktop seller: Open a Verified Store is visible', await visible(page, page.getByRole('button', { name: /Open a Verified Store/i })));
     const directoryCards = await page.getByRole('button', { name: /Browse Store Products/i }).count();
@@ -759,7 +779,7 @@ async function openDesktop() {
     // Buyer hides seller tools
     await switchExperience(page, 'Buying');
     check('desktop buyer: Start selling strip is gone', !(await visible(page, page.getByText('Selling on ABU:', { exact: false }))));
-    await page.getByRole('button', { name: 'Stores', exact: true }).click();
+    await openStores(page);
     await page.getByRole('button', { name: /Browse Store Products/i }).first().waitFor({ timeout: 20000 }).catch(() => {});
     check('desktop buyer: Open a Verified Store is hidden', !(await visible(page, page.getByRole('button', { name: /Open a Verified Store/i }))));
 
@@ -1043,7 +1063,7 @@ async function openDark() {
     );
     await page.screenshot({ path: `${OUT}/home-dark-desktop.png` });
 
-    await page.getByRole('button', { name: 'Stores', exact: true }).click();
+    await openStores(page);
     await page.getByRole('button', { name: /Browse Store Products/i }).first().waitFor({ timeout: 20000 }).catch(() => {});
     check(
       'dark: approved store directory renders',
@@ -1174,18 +1194,22 @@ async function openMerchant() {
     await page.goto(BASE, { waitUntil: 'domcontentloaded' });
     await chooseIntent(page, 'Sell on ABU');
 
-    const inbox = page.getByRole('button', { name: /^Inbox/ }).first();
+    // The store inbox lives with the store: menu, then the store hub's top bar.
+    check('merchant: no inbox button in the header', !(await visible(page, page.locator('header button[aria-label^="Inbox"]'))));
+    await openHeaderMenu(page);
+    await page.locator('header nav').getByRole('button', { name: /My store|Sell on ABU/ }).click();
+    const inbox = page.getByRole('button', { name: /^Store inbox/ }).first();
     await inbox.waitFor({ state: 'visible' });
     await page.waitForFunction(
       () =>
         document
-          .querySelector('button[aria-label^="Inbox"]')
+          .querySelector('button[aria-label^="Store inbox"]')
           ?.getAttribute('aria-label')
           ?.includes('unread'),
       null,
       { timeout: 20000 },
     );
-    check('merchant: unread order notification is visible', true);
+    check('merchant: unread order notification is visible in the store hub', true);
 
     await inbox.click();
     await page.getByRole('heading', { name: 'Inbox' }).waitFor({ state: 'visible' });
@@ -1604,8 +1628,8 @@ async function openSingleListingSeller(viewport, label) {
     await strip.waitFor({ state: 'visible' });
     check(`${label}: the home page tells a one-product seller about the sale`, true);
     check(
-      `${label}: the header inbox shows it unread`,
-      await visible(page, page.locator('button[aria-label^="Inbox,"]')),
+      `${label}: the store inbox is not in the header`,
+      !(await visible(page, page.locator('header button[aria-label^="Inbox"]'))),
     );
     await page.screenshot({ path: `${OUT}/${label}-home-sale.png` });
 
@@ -2025,7 +2049,7 @@ async function openShopInFrench(viewport, label) {
     await shelf('Latest on ABU').getByText('Marble Tiles').first().waitFor({ state: 'visible', timeout: 30000 });
     check(`${label}: the shop starts in English`, (await page.locator('html').getAttribute('lang')) === 'en');
 
-    { const opened = await openPhoneAccountIfHidden(page, page.locator('select').filter({ has: page.locator('option[value="pt"]') })); await languageSelect.selectOption('fr'); if (opened) await page.keyboard.press('Escape'); }
+    { const opened = await openMenuIfHidden(page, page.locator('select').filter({ has: page.locator('option[value="pt"]') })); await languageSelect.selectOption('fr'); if (opened) await page.keyboard.press('Escape'); }
     const french = shelf('Nouveautés sur ABU');
     await french.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     check(`${label}: choosing Français translates the shelves`, await visible(page, french));
@@ -2047,7 +2071,7 @@ async function openShopInFrench(viewport, label) {
     check(`${label}: country names are in French`, /Sénégal/.test(await senegal.innerText().catch(() => '')));
     await page.getByRole('button', { name: 'Fermer le choix du lieu' }).click();
 
-    { const opened = await openPhoneAccountIfHidden(page, page.locator('select').filter({ has: page.locator('option[value="pt"]') })); await languageSelect.selectOption('pt'); if (opened) await page.keyboard.press('Escape'); }
+    { const opened = await openMenuIfHidden(page, page.locator('select').filter({ has: page.locator('option[value="pt"]') })); await languageSelect.selectOption('pt'); if (opened) await page.keyboard.press('Escape'); }
     const portuguese = shelf('Novidades no ABU');
     await portuguese.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     check(`${label}: choosing Português translates the shelves`, await visible(page, portuguese));
@@ -2390,42 +2414,18 @@ async function openMobileMoneyCheckout(viewport, label) {
     await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
     await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
 
-    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*No Anbarr Pay account needed/ });
+    // Checkout is Anbarr Pay or Pay on Delivery only: no phone to charge from ABU itself.
+    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*Approve in your Anbarr Pay app/ });
     await anbarr.waitFor({ state: 'visible' });
-    check(`${label}: Anbarr Pay offers mobile money with no account`, true);
+    check(`${label}: Anbarr Pay is offered`, true);
+    check(`${label}: Pay on Delivery is offered`, await visible(page, page.getByText('Pay on Delivery / Pickup')));
     check(`${label}: Orange Money and Afrimoney are not separate choices`,
-      !(await visible(page, page.getByRole('button', { name: /^(OM|AM)\b/ }))));
+      !(await visible(page, page.getByRole('button', { name: /Orange Money|Afrimoney|^(OM|AM)\b/ }))));
     await anbarr.click();
-    const phoneWay = page.getByRole('radio', { name: /Mobile money/ });
-    check(`${label}: mobile money is chosen first`, (await phoneWay.getAttribute('aria-checked')) === 'true');
-    check(`${label}: the wallet is the other choice`, await visible(page, page.getByRole('radio', { name: /Anbarr Pay wallet/ })));
-    const number = page.locator('#payer-phone');
-    check(`${label}: the delivery phone is filled in`, (await number.inputValue()) === '076123456', await number.inputValue());
-    check(`${label}: its network is named`, await visible(page, page.getByText(/^Orange Money number\./)));
-    await number.fill('031234567');
-    const pay = page.getByRole('button', { name: /^Pay SLE .* with / });
-    check(`${label}: a QMoney number cannot pay`, await pay.isDisabled());
-    await number.fill('088123456');
-    check(`${label}: an Afrimoney number is recognised`, await visible(page, page.getByText(/^Afrimoney number\./)));
-    await number.fill('076123456');
+    check(`${label}: ABU asks for no phone to charge`, !(await visible(page, page.locator('#payer-phone'))));
     const fits = await overflow(page);
     check(`${label}: the payment step fits the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
     await page.screenshot({ path: `${OUT}/${label}-choose.png` });
-
-    await page.getByRole('button', { name: /^Pay SLE .* with Orange Money$/ }).click();
-    const prompt = page.getByText(/Dial \*715\*1\*0123456#/);
-    await prompt.waitFor({ state: 'visible', timeout: 15000 });
-    check(`${label}: the order is sent as Orange Money with the paying number`,
-      state.body?.paymentMethod === 'orange' && state.body?.paymentPhone === '076123456', JSON.stringify({ m: state.body?.paymentMethod, p: state.body?.paymentPhone }));
-    check(`${label}: the buyer sees how to approve on the phone`, true);
-    check(`${label}: no Anbarr Pay sign-in page opened`, !state.signInPage && new URL(page.url()).host === new URL(BASE).host, page.url());
-    await page.screenshot({ path: `${OUT}/${label}-approve.png` });
-
-    state.paid = true;
-    const received = page.getByRole('heading', { name: 'Order Confirmed!' });
-    await received.waitFor({ state: 'visible', timeout: 20000 }).catch(() => {});
-    check(`${label}: the order turns paid by itself`, await visible(page, received));
-    await page.screenshot({ path: `${OUT}/${label}-paid.png` });
   } catch (err) {
     check(`${label} flow completed without throwing`, false, err.message);
     await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
@@ -2508,7 +2508,7 @@ async function openAnbarrPayCheckout(viewport, label) {
     await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
     await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
 
-    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*wallet/ });
+    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*Approve in your Anbarr Pay app/ });
     await anbarr.waitFor({ state: 'visible' });
     check(`${label}: the checkout offers Anbarr Pay`, await anbarr.isEnabled());
     check(
