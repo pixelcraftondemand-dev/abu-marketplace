@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "تحديث بيانات المتجر",
  "Share store": "مشاركة المتجر",
  "View storefront": "عرض المتجر",
- "Sales": "المبيعات",
  "Products ({count})": "المنتجات ({count})",
  "Store settings": "إعدادات المتجر",
  "Your store has nothing for sale yet": "لا يوجد شيء للبيع في متجرك حتى الآن",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "المرجع: {ref}",
  "Money in": "الأموال الواردة",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "لا شيء بعد. تظهر هنا أموال الطلبات المُسلَّمة المدفوعة عبر Anbarr Pay.",
- "Order {number}": "الطلب {number}"
+ "Order {number}": "الطلب {number}",
+ "Home": "الرئيسية",
+ "Products": "المنتجات",
+ "Store sections": "أقسام المتجر",
+ "Orders to send": "طلبات للإرسال",
+ "Running low": "مخزون منخفض",
+ "Add a logo": "أضف شعارًا",
+ "Describe your store": "صِف متجرك",
+ "Put 3 products on sale": "اعرض 3 منتجات للبيع",
+ "Add a payout number": "أضف رقم الدفع",
+ "Make your first sale": "حقّق أول عملية بيع",
+ "Finish setting up: {done} of {total}": "أكمل الإعداد: {done} من {total}"
 };

@@ -120,8 +120,8 @@ export const SellerWalletPanel: React.FC<{
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg bg-[#0B3B60] p-4 text-white dark:bg-[#0E2A40]">
-        <p className="flex items-center gap-2 text-xs font-bold uppercase tracking-wide text-white/70">
+      <div className="rounded-lg bg-[#00875A] p-4 text-white">
+        <p className="flex items-center gap-2 text-xs font-bold text-white/80">
           <Wallet className="h-4 w-4" /> {t('Wallet balance')}
         </p>
         <p className="mt-1 text-3xl font-extrabold tabular-nums">{money(wallet.availableSLE)}</p>
@@ -158,7 +158,7 @@ export const SellerWalletPanel: React.FC<{
               role="radio"
               aria-checked={destination === option.value}
               onClick={() => setDestination(option.value)}
-              className={`h-10 rounded border text-sm font-bold transition-colors ${
+              className={`min-h-10 rounded border px-1 py-1.5 text-xs font-bold leading-tight transition-colors sm:text-sm ${
                 destination === option.value
                   ? 'border-[#0B3B60] bg-[#0B3B60] text-white dark:border-[#00875A] dark:bg-[#00875A]'
                   : 'border-slate-300 bg-white text-[#1A242D] hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-200'

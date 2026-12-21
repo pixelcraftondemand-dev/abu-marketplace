@@ -33,6 +33,7 @@ import {
   type MerchantProduct,
   type MerchantProductInput,
   type MerchantStoreProfile,
+  type SellerWallet,
   type TrackingTimeline,
 } from '../services/api';
 import { prepareStoreLogo, STORE_LOGO_MAX_BYTES } from '../lib/logoImage';
@@ -47,6 +48,7 @@ import {
 } from '../lib/share';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
 import { SellerWalletPanel } from './SellerWalletPanel';
+import { JobsStrip, SetupChecklist, WalletCard, setupSteps } from './StoreHomeCards';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
 import { i18nKey, t } from '../lib/i18n';
 
@@ -143,6 +145,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
     setAddRequested(true);
   }, [startAdding]);
   const [overview, setOverview] = useState<MerchantOverview | null>(null);
+  // The wallet card on the home tab; a failed read just leaves it blank.
+  const [wallet, setWallet] = useState<SellerWallet | null>(null);
+  const ordersRef = useRef<HTMLDivElement | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -167,6 +172,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
     try {
       setOverview(await api.getMerchantOverview());
       setState('ready');
+      api.getSellerWallet().then(setWallet).catch(() => setWallet(null));
     } catch (err) {
       setError(describeFailure(err, i18nKey('load your store')));
       setState('error');
@@ -263,6 +269,16 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   }, [onSaleCount, onProductCount]);
 
   const awaitingCount = sales?.awaitingDispatchCount ?? 0;
+  const dashboardTabs: Array<[DashboardTab, string, React.ReactNode, string]> = [
+    ['overview', t('Home'), <BarChart3 key="a" className="h-4 w-4" />, t('Home')],
+    ['products', t('Products ({count})', { count: products.length }), <Package key="b" className="h-4 w-4" />, t('Products')],
+    ['wallet', t('Wallet'), <Wallet key="w" className="h-4 w-4" />, t('Wallet')],
+    ['settings', t('Store settings'), <Store key="c" className="h-4 w-4" />, t('Settings')],
+  ];
+  const openAwaiting = () => {
+    setOrderFilter('awaiting');
+    window.setTimeout(() => ordersRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 0);
+  };
   const shownOrders =
     orderFilter === 'awaiting' ? sales?.awaitingDispatch ?? [] : sales?.recentOrders ?? [];
 
@@ -398,15 +414,8 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
         </div>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded bg-[#eaf5ff] p-1.5 dark:bg-[#152738]">
-        {(
-          [
-            ['overview', t('Sales'), <BarChart3 key="a" className="h-4 w-4" />],
-            ['products', t('Products ({count})', { count: products.length }), <Package key="b" className="h-4 w-4" />],
-            ['wallet', t('Wallet'), <Wallet key="w" className="h-4 w-4" />],
-            ['settings', t('Store settings'), <Store key="c" className="h-4 w-4" />],
-          ] as Array<[DashboardTab, string, React.ReactNode]>
-        ).map(([value, label, icon]) => (
+      <div className="hidden sm:grid grid-cols-4 gap-1.5 rounded bg-[#eaf5ff] p-1.5 dark:bg-[#152738]">
+        {dashboardTabs.map(([value, label, icon]) => (
           <button
             key={value}
             type="button"
@@ -445,6 +454,22 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
 
       {tab === 'overview' && sales && (
         <div className="space-y-3">
+          <JobsStrip
+            toSend={awaitingCount}
+            lowStock={lowStock.length}
+            onOpenOrders={openAwaiting}
+            onOpenProducts={() => setTab('products')}
+          />
+          <WalletCard wallet={wallet} onOpen={() => setTab('wallet')} />
+          <SetupChecklist
+            steps={setupSteps(store, onSaleCount ?? 0, (sales.revenueSLE ?? 0) > 0, {
+              settings: () => setTab('settings'),
+              addProduct: () => {
+                setTab('products');
+                setAddRequested(true);
+              },
+            })}
+          />
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
             <Metric label={t('Revenue (30 days)')} value={money(sales.revenueLast30SLE)} icon={<TrendingUp className="h-3.5 w-3.5" />} />
             <Metric label={t('Orders (30 days)')} value={String(sales.ordersLast30)} icon={<ShoppingBag className="h-3.5 w-3.5" />} />
@@ -476,7 +501,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           )}
 
           {/* One click narrows the list to parcels that still need handing over. */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div ref={ordersRef} className="flex scroll-mt-4 flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => setOrderFilter('recent')}
@@ -735,6 +760,27 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
           onDeleted={() => setStoreDeleted(true)}
         />
       )}
+
+      {/* Phones: the sections sit in a bar along the bottom, within thumb reach. */}
+      <nav
+        aria-label={t('Store sections')}
+        className="sticky -bottom-4 z-10 -mx-4 grid grid-cols-4 border-t border-[#DCE1E5] bg-white/95 pb-[env(safe-area-inset-bottom)] backdrop-blur sm:hidden dark:border-[#1E2E3D] dark:bg-[#0E1720]/95"
+      >
+        {dashboardTabs.map(([value, , icon, short]) => (
+          <button
+            key={value}
+            type="button"
+            onClick={() => setTab(value)}
+            aria-current={tab === value ? 'page' : undefined}
+            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+              tab === value ? 'text-[#0B3B60] dark:text-[#38BDF8]' : 'text-slate-500 dark:text-slate-400'
+            }`}
+          >
+            {icon}
+            {short}
+          </button>
+        ))}
+      </nav>
     </div>
   );
 };

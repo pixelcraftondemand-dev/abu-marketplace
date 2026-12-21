@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Hesɗitin keɓal njamu",
  "Share store": "Feŋ njamu",
  "View storefront": "Ƴeewto njamu",
- "Sales": "Soodgol",
  "Products ({count})": "Geɗe ({count})",
  "Store settings": "Teeltugol njamu",
  "Your store has nothing for sale yet": "Njamu ma alaa ko yeeyete haa jooni",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Tonngoode: {ref}",
  "Money in": "Kaalis naatngo",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Alaa hay huunde tawo. Kaalis komaanɗe lollinaaɗe yoɓaaɗe e Anbarr Pay feeñoto ɗoo.",
- "Order {number}": "Komaanda {number}"
+ "Order {number}": "Komaanda {number}",
+ "Home": "Galle",
+ "Products": "Marsandiisaaji",
+ "Store sections": "Geɗe bitik",
+ "Orders to send": "Komaanɗe nelditeeɗe",
+ "Running low": "Ina gasa",
+ "Add a logo": "Ɓeydu logo",
+ "Describe your store": "Siforu bitik maa",
+ "Put 3 products on sale": "Waɗ marsandiisaaji 3 e coggu",
+ "Add a payout number": "Ɓeydu limoore njoɓdi",
+ "Make your first sale": "Waɗ njeeygu maa arannde",
+ "Finish setting up: {done} of {total}": "Timmin teeltugol: {done} e {total}"
 };

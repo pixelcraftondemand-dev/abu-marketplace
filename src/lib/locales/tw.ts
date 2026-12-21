@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "San hwɛ gua so nneɛma",
  "Share store": "Kã gua no ho nsɛm",
  "View storefront": "Hwɛ gua so adwumayɛbea",
- "Sales": "Nneɛma a wɔtɔn",
  "Products ({count})": "Nneɛma ({count})",
  "Store settings": "Gua so nhyehyɛeɛ",
  "Your store has nothing for sale yet": "Biribiara nni wo gua so a wɔreko",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Nsɛnkyerɛnne: {ref}",
  "Money in": "Sika a aba",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Biribiara nni hɔ da. Sika a efi nneɛma a wɔde adu a wɔtua wɔ Anbarr Pay so bɛda adi ha.",
- "Order {number}": "Order {number}"
+ "Order {number}": "Order {number}",
+ "Home": "Fie",
+ "Products": "Nneɛma",
+ "Store sections": "Sotɔɔ no afa",
+ "Orders to send": "Order a ɛsɛ sɛ wɔde kɔ",
+ "Running low": "Ɛresa",
+ "Add a logo": "Fa logo ka ho",
+ "Describe your store": "Kyerɛkyerɛ wo sotɔɔ mu",
+ "Put 3 products on sale": "Fa nneɛma 3 to dwa so",
+ "Add a payout number": "Fa sika-gye nɔma ka ho",
+ "Make your first sale": "Tɔn wo nneɛma a edi kan",
+ "Finish setting up: {done} of {total}": "Wie nhyehyɛe: {done} wɔ {total} mu"
 };

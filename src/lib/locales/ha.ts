@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Sabunta bayanan shago",
  "Share store": "Raba shago",
  "View storefront": "Duba shago",
- "Sales": "Tallace-tallace",
  "Products ({count})": "Kayayyaki ({count})",
  "Store settings": "Saitunan shago",
  "Your store has nothing for sale yet": "Shagon ku ba shi komai don siyarwa tukuna",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Lambar shaida: {ref}",
  "Money in": "Kuɗin da suka shigo",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Babu komai tukuna. Kuɗin odar da aka kawo da aka biya da Anbarr Pay zai bayyana a nan.",
- "Order {number}": "Oda {number}"
+ "Order {number}": "Oda {number}",
+ "Home": "Gida",
+ "Products": "Kayayyaki",
+ "Store sections": "Sassan shago",
+ "Orders to send": "Odar da za a aika",
+ "Running low": "Kaya sun kusa ƙarewa",
+ "Add a logo": "Saka tambari",
+ "Describe your store": "Bayyana shagonka",
+ "Put 3 products on sale": "Saka kaya 3 don sayarwa",
+ "Add a payout number": "Saka lambar karɓar kuɗi",
+ "Make your first sale": "Yi sayarwarka ta farko",
+ "Finish setting up: {done} of {total}": "Kammala shiryawa: {done} cikin {total}"
 };

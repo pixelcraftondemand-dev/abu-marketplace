@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Rifresh stonfrod deta",
  "Share store": "Sher stonfrod",
  "View storefront": "Luk stonfrod",
- "Sales": "Sel dem",
  "Products ({count})": "Produkt ({count})",
  "Store settings": "Stonfrod setin dem",
  "Your store has nothing for sale yet": "Yu stonfrod no gет notin fosem yet",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Rifrɛns: {ref}",
  "Money in": "Mɔni we kam",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Natin yet. Mɔni frɔm ɔda we dɛn dɔn kɛr go ɛn pe wit Anbarr Pay go sho ya.",
- "Order {number}": "Ɔda {number}"
+ "Order {number}": "Ɔda {number}",
+ "Home": "Os",
+ "Products": "Tin dɛn fɔ sɛl",
+ "Store sections": "Pat dɛn na di shɔp",
+ "Orders to send": "Ɔda fɔ sɛn",
+ "Running low": "I de dɔn",
+ "Add a logo": "Put lɔgo",
+ "Describe your store": "Tɔk bɔt yu shɔp",
+ "Put 3 products on sale": "Put 3 tin fɔ sɛl",
+ "Add a payout number": "Put nɔmba fɔ get mɔni",
+ "Make your first sale": "Mek yu fɔs sɛl",
+ "Finish setting up: {done} of {total}": "Dɔn sɛtɔp: {done} pan {total}"
 };

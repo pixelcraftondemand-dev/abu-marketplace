@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Dɔnkili kɔnɔko ɲɛsumu",
  "Share store": "Dɔnkili bɛni",
  "View storefront": "Dɔnkili yɛlɛ",
- "Sales": "Fɛɛrɛw",
  "Products ({count})": "Fɛn ({count})",
  "Store settings": "Dɔnkili labɛnniw",
  "Your store has nothing for sale yet": "Fɛn si tɛ i ka dɔnkili kan fɔlɔ",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Taamasiyɛn: {ref}",
  "Money in": "Wari donnen",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Foyi tɛ yen fɔlɔ. Komandi dilalenw wari min sarala ni Anbarr Pay ye, o bɛ yira yan.",
- "Order {number}": "Komandi {number}"
+ "Order {number}": "Komandi {number}",
+ "Home": "So",
+ "Products": "Feerelanw",
+ "Store sections": "Butiki yɔrɔw",
+ "Orders to send": "Komandi minnu ka kan ka ci",
+ "Running low": "A bɛ ban",
+ "Add a logo": "Logo fara a kan",
+ "Describe your store": "I ka butiki ɲɛfɔ",
+ "Put 3 products on sale": "Fɛn 3 bila feere la",
+ "Add a payout number": "Wari sɔrɔ nimɔrɔ fara a kan",
+ "Make your first sale": "I ka feere fɔlɔ kɛ",
+ "Finish setting up: {done} of {total}": "Labɛnni dafa: {done} {total} la"
 };

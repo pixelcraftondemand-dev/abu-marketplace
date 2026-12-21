@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Mee data ụlọ ahịa ọhụrụ",
  "Share store": "Kekọrịta ụlọ ahịa",
  "View storefront": "Lelee ụlọ ahịa",
- "Sales": "Ahịa",
  "Products ({count})": "Ngwongwo ({count})",
  "Store settings": "Ntọala ụlọ ahịa",
  "Your store has nothing for sale yet": "Ụlọ ahịa gị enweghị ihe ọ bụla maka ire ere ugbu a",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Ntụaka: {ref}",
  "Money in": "Ego batara",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Ọ dịbeghị ihe ọ bụla. Ego site na ihe e bugara nke a kwụrụ site na Anbarr Pay ga-apụta ebe a.",
- "Order {number}": "Ọda {number}"
+ "Order {number}": "Ọda {number}",
+ "Home": "Ụlọ",
+ "Products": "Ngwaahịa",
+ "Store sections": "Akụkụ ụlọ ahịa",
+ "Orders to send": "Ọda a ga-eziga",
+ "Running low": "Ọ na-agwụ",
+ "Add a logo": "Tinye akara",
+ "Describe your store": "Kọwaa ụlọ ahịa gị",
+ "Put 3 products on sale": "Tinye ngwaahịa 3 ka a zụta",
+ "Add a payout number": "Tinye nọmba ịnata ego",
+ "Make your first sale": "Ree ihe mbụ gị",
+ "Finish setting up: {done} of {total}": "Mechaa ịhazi: {done} n'ime {total}"
 };

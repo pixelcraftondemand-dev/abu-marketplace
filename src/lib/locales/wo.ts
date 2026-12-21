@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Rafréchil njaayum boutique bi",
  "Share store": "Partaje boutique bi",
  "View storefront": "Gis boutique bi",
- "Sales": "Jaay yi",
  "Products ({count})": "Produkt yi ({count})",
  "Store settings": "Parametru boutique",
  "Your store has nothing for sale yet": "Sa boutique amul dara luy jaay ba léegi",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Référence: {ref}",
  "Money in": "Xaalis bu dugg",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Dara amul ba leegi. Xaalisu komand yu ñu indi te ñu fay ak Anbarr Pay dina fi feeñ.",
- "Order {number}": "Komand {number}"
+ "Order {number}": "Komand {number}",
+ "Home": "Kër",
+ "Products": "Njaay yi",
+ "Store sections": "Pàcc yi ci bitig bi",
+ "Orders to send": "Komand yu nuy yónne",
+ "Running low": "Dafay jeex",
+ "Add a logo": "Yokk logo",
+ "Describe your store": "Wax ci sa bitig",
+ "Put 3 products on sale": "Teg 3 njaay ci jaay",
+ "Add a payout number": "Yokk nimero fay",
+ "Make your first sale": "Def sa jaay bu jëkk",
+ "Finish setting up: {done} of {total}": "Mottaliku: {done} ci {total}"
 };

@@ -462,7 +462,6 @@ export const DICTIONARY: Record<string, string> = {
  "Refresh store data": "Sọ dátà ilé ìtajà di tuntun",
  "Share store": "Pín ilé ìtajà",
  "View storefront": "Wo ilé ìtajà",
- "Sales": "Títà",
  "Products ({count})": "Àwọn ọjà ({count})",
  "Store settings": "Àwọn ètò ilé ìtajà",
  "Your store has nothing for sale yet": "Ilé ìtajà rẹ kò ní nǹkan kankan láti ta síbẹ̀síbẹ̀",
@@ -1329,5 +1328,16 @@ export const DICTIONARY: Record<string, string> = {
  "Reference: {ref}": "Nọ́mbà ìtọ́kasí: {ref}",
  "Money in": "Owó tó wọlé",
  "Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.": "Kò sí nǹkan síbẹ̀. Owó àwọn ọjà tí a fi jíṣẹ́ tí wọ́n sanwó pẹ̀lú Anbarr Pay máa hàn níbí.",
- "Order {number}": "Ọjà {number}"
+ "Order {number}": "Ọjà {number}",
+ "Home": "Ilé",
+ "Products": "Àwọn ọjà",
+ "Store sections": "Àwọn apá ṣọ́ọ̀bù",
+ "Orders to send": "Ọjà tí a ó fi ránṣẹ́",
+ "Running low": "Ó ń tán lọ",
+ "Add a logo": "Fi àmì ìdánimọ̀ kún un",
+ "Describe your store": "Ṣàpèjúwe ṣọ́ọ̀bù rẹ",
+ "Put 3 products on sale": "Fi ọjà 3 sí orí àtà",
+ "Add a payout number": "Fi nọ́mbà ìsanwó kún un",
+ "Make your first sale": "Ṣe títà àkọ́kọ́ rẹ",
+ "Finish setting up: {done} of {total}": "Parí ìṣètò: {done} nínú {total}"
 };
