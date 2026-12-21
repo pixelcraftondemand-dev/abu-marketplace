@@ -1,4 +1,6 @@
 import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AbuLogo } from './AbuLogo';
 import {
   Building2,
   Heart,
@@ -54,14 +56,20 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
   const panelId = useId();
   const { language, setLanguage } = useMarket();
 
   useEffect(() => {
     if (!open) return;
     const onPointer = (event: PointerEvent) => {
-      if (!wrapRef.current?.contains(event.target as Node)) setOpen(false);
+      const target = event.target as Node;
+      if (!wrapRef.current?.contains(target) && !panelRef.current?.contains(target)) setOpen(false);
     };
+    // The page behind stays put while the menu is open, and the first link takes focus.
+    const overflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    panelRef.current?.querySelector<HTMLElement>('nav button')?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setOpen(false);
@@ -73,6 +81,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
     return () => {
       document.removeEventListener('pointerdown', onPointer);
       document.removeEventListener('keydown', onKey);
+      document.body.style.overflow = overflow;
     };
   }, [open]);
 
@@ -94,18 +103,57 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
         aria-controls={panelId}
-        aria-label={open ? t('Close menu') : t('Menu')}
-        className="flex h-11 w-11 sm:h-9 sm:w-9 items-center justify-center rounded-xl sm:rounded-full text-[#cce6fe] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
+        aria-label={t('Menu')}
+        className="-ml-1 flex h-11 w-11 sm:h-10 sm:w-10 items-center justify-center rounded-xl sm:rounded-full text-[#cce6fe] transition-colors hover:bg-white/10 hover:text-white cursor-pointer"
       >
-        {open ? <X className="h-5 w-5" aria-hidden="true" /> : <Menu className="h-5 w-5" aria-hidden="true" />}
+        <Menu className="h-5 w-5" aria-hidden="true" />
       </button>
 
-      {open && (
+      {open && createPortal(
+        <>
+        {/* Dim the shop behind; a tap there closes the menu. */}
         <div
+          aria-hidden="true"
+          onClick={() => setOpen(false)}
+          className="fixed inset-0 z-[60] bg-[#001526]/55 backdrop-blur-[2px] animate-in fade-in duration-200 motion-reduce:animate-none"
+        />
+        <aside
+          ref={panelRef}
           id={panelId}
-          className="absolute right-0 top-full z-50 mt-2 w-[min(19rem,calc(100vw-1rem))] origin-top-right rounded-2xl border border-[#DCE1E5] bg-white p-2 text-[#12202C] shadow-[0_18px_40px_-12px_rgba(0,21,38,0.45)] dark:border-[#1E2E3D] dark:bg-[#0E1C29] dark:text-slate-100 animate-in fade-in zoom-in-95 duration-150 motion-reduce:animate-none"
+          role="dialog"
+          aria-modal="true"
+          aria-label={t('Menu')}
+          className="fixed inset-y-0 left-0 z-[61] flex w-[min(20rem,86vw)] flex-col overflow-y-auto bg-white text-[#12202C] shadow-[12px_0_40px_-12px_rgba(0,21,38,0.5)] dark:bg-[#0E1C29] dark:text-slate-100 animate-in slide-in-from-left duration-200 motion-reduce:animate-none"
+          style={{ paddingTop: 'var(--app-top, 0px)', paddingBottom: 'var(--app-bottom, 0px)' }}
         >
+          <div className="flex items-center justify-between bg-[#002541] px-4 py-3 text-white">
+            <span className="flex items-center gap-2">
+              <AbuLogo size={28} />
+              <span className="flex flex-col leading-none">
+                <span className="text-base font-black">ABU</span>
+                <span className="mt-0.5 text-[9px] font-bold uppercase tracking-wider text-[#8df7c1]">{t('Marketplace')}</span>
+              </span>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                setOpen(false);
+                buttonRef.current?.focus();
+              }}
+              aria-label={t('Close menu')}
+              className="flex h-10 w-10 items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white cursor-pointer"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+          <div className="p-2">
           <nav aria-label={t('Menu')}>
+            {onOpenOrderTracking && (
+              <button type="button" className={row} onClick={go(onOpenOrderTracking)}>
+                <PackageSearch className={icon} aria-hidden="true" />
+                {t('Track an order')}
+              </button>
+            )}
             <button type="button" className={row} onClick={go(onOpenStores)}>
               <Building2 className={icon} aria-hidden="true" />
               {t('Stores')}
@@ -119,12 +167,6 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
                 </span>
               )}
             </button>
-            {onOpenOrderTracking && (
-              <button type="button" className={row} onClick={go(onOpenOrderTracking)}>
-                <PackageSearch className={icon} aria-hidden="true" />
-                {t('Track an order')}
-              </button>
-            )}
             {onOpenMerchantHub && (
               <button type="button" className={row} onClick={go(onOpenMerchantHub)}>
                 <Store className={icon} aria-hidden="true" />
@@ -203,7 +245,10 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
           )}
 
           <InstallAppButton className="mx-3 mb-1 mt-2 w-[calc(100%-1.5rem)] max-sm:hidden" />
-        </div>
+          </div>
+        </aside>
+        </>,
+        document.body,
       )}
     </div>
   );

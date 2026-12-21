@@ -2774,6 +2774,7 @@ export default function App() {
         currentUser={activeUser}
         onOpenWhatsAppAuth={handleOpenAuthModal}
         onOpenWishlist={() => setIsWishlistOpen(true)}
+        onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
         wishlistCount={wishlist.length}
         intent={intent}
         onSelectIntent={handleChooseIntent}

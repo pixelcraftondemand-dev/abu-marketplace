@@ -4,6 +4,7 @@ import { Order } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
 import { formatMoney, isCurrencyCode } from '../lib/westAfrica';
 import { t } from '../lib/i18n';
+import { CopyCode } from './CopyCode';
 
 interface OrderConfirmationModalProps {
   order: Order | null;
@@ -35,9 +36,12 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
               ? t('Order placed. Pay in cash after inspecting your items on delivery.')
               : t('Payment verified. Your merchant is preparing dispatch.')}
           </p>
-          <div className="mt-3 inline-block bg-white/20 px-3 py-1 rounded text-xs font-mono slashed-zero font-bold tracking-wider">
-            {t('Tracking #:')}{' '}{order.trackingNumber}
-          </div>
+          <CopyCode
+            code={order.trackingNumber}
+            label={t('Tracking #:')}
+            className="mt-3 bg-white/20 hover:bg-white/30 px-3 py-1.5 rounded text-xs"
+          />
+          <p className="mt-1 text-[11px] text-white/80">{t('Tap the number to copy it.')}</p>
         </div>
 
         {/* Receipt Content */}

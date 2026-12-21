@@ -739,7 +739,7 @@ async function openMenuIfHidden(page, locator) {
 
 async function openStores(page) {
   await openHeaderMenu(page);
-  await page.locator('header nav').getByRole('button', { name: 'Stores', exact: true }).click();
+  await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: 'Stores', exact: true }).click();
 }
 
 async function openPhoneBrowse(page) {
@@ -1197,7 +1197,7 @@ async function openMerchant() {
     // The store inbox lives with the store: menu, then the store hub's top bar.
     check('merchant: no inbox button in the header', !(await visible(page, page.locator('header button[aria-label^="Inbox"]'))));
     await openHeaderMenu(page);
-    await page.locator('header nav').getByRole('button', { name: /My store|Sell on ABU/ }).click();
+    await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: /My store|Sell on ABU/ }).click();
     const inbox = page.getByRole('button', { name: /^Store inbox/ }).first();
     await inbox.waitFor({ state: 'visible' });
     await page.waitForFunction(
@@ -2549,6 +2549,24 @@ async function openAnbarrPayCheckout(viewport, label) {
     await paid.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
     check(`${label}: coming back paid shows the order as paid`, await visible(page, paid));
     await page.screenshot({ path: `${OUT}/${label}-paid.png` });
+
+    // The milestone line sits at the top, with Placed and Paid reached and Packed next.
+    const progress = page.getByRole('group', { name: /Order progress: 2 of 5 milestones reached/ });
+    check(`${label}: the milestone line shows how far the order got`, await visible(page, progress));
+    const fitsLine = await overflow(page);
+    check(`${label}: the milestone line fits the screen`, fitsLine.scrollWidth <= fitsLine.innerWidth + 1, `${fitsLine.scrollWidth} > ${fitsLine.innerWidth}`);
+    // One tap copies the tracking number.
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
+    await page.getByRole('button', { name: 'Copy tracking number ABU-SL-PAY1-TEST' }).first().click();
+    check(`${label}: tapping the tracking number copies it`, await visible(page, page.getByText('Copied', { exact: true })));
+    const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
+    check(`${label}: the copied text is the tracking number`, copied === 'ABU-SL-PAY1-TEST', copied);
+    // Pasting it into the tracker finds the order at once.
+    const box = page.getByRole('textbox', { name: 'Tracking number' });
+    await box.fill('');
+    await page.getByRole('button', { name: 'Paste', exact: true }).click();
+    check(`${label}: Paste fills in the tracking number`, (await box.inputValue()) === 'ABU-SL-PAY1-TEST', await box.inputValue());
+    await page.screenshot({ path: `${OUT}/${label}-milestones.png` });
   } catch (err) {
     check(`${label} flow completed without throwing`, false, err.message);
     await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});

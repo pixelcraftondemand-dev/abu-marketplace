@@ -109,6 +109,18 @@ export const Header: React.FC<HeaderProps> = ({
         <div className="flex items-center justify-between gap-1.5 sm:gap-4 md:gap-6">
           {/* Brand & Monogram Logo + "Create Shop / My Shop" Portal */}
           <div className="flex items-center gap-1.5 sm:gap-3 shrink-0 min-w-0">
+            {/* The menu sits first, before the logo, as on most shops. */}
+            <HeaderMenu
+              onOpenStores={() => onSelectView('stores')}
+              onOpenWishlist={onOpenWishlist}
+              wishlistCount={wishlistCount}
+              onOpenOrderTracking={onOpenOrderTracking}
+              onOpenMerchantHub={() => onOpenMerchantHub()}
+              isShopApproved={isShopApproved}
+              onOpenAdmin={isAdmin ? onOpenCMS : undefined}
+              themePreference={themePreference}
+              onChangeTheme={onChangeTheme}
+            />
             <button 
               onClick={() => {
                 onSelectView('marketplace');
@@ -258,19 +270,6 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
               </>
             )}
-
-            {/* Everything else: stores, saved items, selling, language, light or dark. */}
-            <HeaderMenu
-              onOpenStores={() => onSelectView('stores')}
-              onOpenWishlist={onOpenWishlist}
-              wishlistCount={wishlistCount}
-              onOpenOrderTracking={onOpenOrderTracking}
-              onOpenMerchantHub={() => onOpenMerchantHub()}
-              isShopApproved={isShopApproved}
-              onOpenAdmin={isAdmin ? onOpenCMS : undefined}
-              themePreference={themePreference}
-              onChangeTheme={onChangeTheme}
-            />
           </div>
         </div>
 

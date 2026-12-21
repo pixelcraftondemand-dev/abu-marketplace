@@ -8,6 +8,7 @@ import {
   ShoppingCart,
   User,
   Heart,
+  PackageSearch,
   X,
   ChevronRight,
 } from 'lucide-react';
@@ -26,6 +27,7 @@ interface MobileBottomBarProps {
   currentUser?: UserProfile | null;
   onOpenWhatsAppAuth?: (mode?: 'signin' | 'signup') => void;
   onOpenWishlist?: () => void;
+  onOpenOrderTracking?: () => void;
   wishlistCount?: number;
   intent?: VisitorIntent | null;
   onSelectIntent?: (intent: VisitorIntent) => void;
@@ -48,6 +50,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   currentUser,
   onOpenWhatsAppAuth,
   onOpenWishlist,
+  onOpenOrderTracking,
   wishlistCount = 0,
   intent,
   onSelectIntent,
@@ -162,6 +165,20 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
                   <span className="flex-1">{currentUser ? t('Your account') : t('Sign in or create an account')}</span>
                   <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                 </button>
+                {onOpenOrderTracking && (
+                  <button
+                    type="button"
+                    className={row}
+                    onClick={() => {
+                      setPanel(null);
+                      onOpenOrderTracking();
+                    }}
+                  >
+                    <PackageSearch className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
+                    <span className="flex-1">{t('Track an order')}</span>
+                    <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                  </button>
+                )}
                 {onOpenWishlist && (
                   <button
                     type="button"

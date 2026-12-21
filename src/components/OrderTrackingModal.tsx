@@ -28,6 +28,8 @@ import {
 import { i18nKey, t } from '../lib/i18n';
 import { isOnlineMethod, isWaitingForPayment, paymentMethodLabel } from '../lib/paymentMethods';
 import { OnlinePayment } from './OnlinePayment';
+import { CopyCode } from './CopyCode';
+import { OrderMilestones } from './OrderMilestones';
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -274,7 +276,27 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
 
   const handleSearch = async (e: React.FormEvent) => {
     e.preventDefault();
-    const query = searchCode.trim().toUpperCase();
+    await trackCode(searchCode);
+  };
+
+  /** Pastes the copied tracking number and tracks it straight away. */
+  const pasteAndTrack = async () => {
+    try {
+      const text = (await navigator.clipboard.readText()).trim();
+      if (text) {
+        setSearchCode(text.toUpperCase());
+        await trackCode(text);
+        return;
+      }
+    } catch {
+      // the browser would not share the clipboard: the box takes a normal paste
+    }
+    setSearchError(t('Press and hold in the box, choose Paste, then Track.'));
+  };
+
+  const trackCode = async (code: string) => {
+    // A pasted number may carry spaces or a "Tracking #:" label; keep only the code.
+    const query = (code.toUpperCase().match(/ABU-[A-Z]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}/)?.[0] ?? code.trim().toUpperCase());
     if (!query) return;
     
     setSearchError('');
@@ -383,15 +405,34 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               <input
                 type="text"
                 value={searchCode}
-                onChange={(e) => setSearchCode(e.target.value)}
+                onChange={(e) => setSearchCode(e.target.value.toUpperCase())}
+                onPaste={(e) => {
+                  // Pasting a tracking number tracks it at once: no extra tap needed.
+                  const pasted = e.clipboardData.getData('text');
+                  if (!pasted.trim()) return;
+                  e.preventDefault();
+                  setSearchCode(pasted.trim().toUpperCase());
+                  void trackCode(pasted);
+                }}
                 placeholder={t('Enter tracking number (e.g. ABU-SL-7KQ4-M9TX)')}
-                className="w-full h-10 px-3 bg-white border border-[#DCE1E5] rounded text-xs font-mono slashed-zero font-medium focus:border-[#0B3B60]"
+                aria-label={t('Tracking number')}
+                autoCapitalize="characters"
+                autoComplete="off"
+                spellCheck={false}
+                className="w-full h-11 pl-3 pr-20 bg-white border border-[#DCE1E5] rounded-lg text-sm font-mono slashed-zero font-medium focus:border-[#0B3B60] dark:bg-[#0E1C29] dark:border-[#2A3E50] dark:text-slate-100"
               />
+              <button
+                type="button"
+                onClick={pasteAndTrack}
+                className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 px-2.5 rounded-md bg-[#E9F0F7] text-[#0B3B60] text-xs font-bold hover:bg-[#d9e6f2] dark:bg-[#132536] dark:text-[#8df7c1] cursor-pointer"
+              >
+                {t('Paste')}
+              </button>
             </div>
             <button
               type="submit"
               disabled={isSearching}
-              className="bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white px-4 h-10 rounded text-xs font-bold transition-colors cursor-pointer flex items-center gap-1.5"
+              className="bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white px-4 h-11 rounded-lg text-sm font-bold transition-colors cursor-pointer flex items-center gap-1.5"
             >
               <Search className="w-3.5 h-3.5" />
               <span>{isSearching ? t('Searching...') : t('Track')}</span>
@@ -440,15 +481,19 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
             </div>
           ) : (
             <>
+              {/* The milestone line, first thing the buyer sees. */}
+              <OrderMilestones order={displayOrder} />
+
               {/* Status summary banner */}
               <div className="bg-[#eaf5ff] p-3.5 rounded border border-[#c1c8cf] flex flex-wrap items-center justify-between gap-3 text-xs">
                 <div>
                   <div className="text-[10px] uppercase font-bold text-[#5B6874] tracking-wider">
                     {t('Tracking Number')}
                   </div>
-                  <div className="font-mono slashed-zero text-base font-extrabold text-[#002541]">
-                    {displayOrder.trackingNumber}
-                  </div>
+                  <CopyCode
+                    code={displayOrder.trackingNumber}
+                    className="text-base font-extrabold text-[#002541] hover:text-[#00875A]"
+                  />
                   <div className="text-[#41474d] mt-0.5">
                     {t('Destination:')}{' '}<strong className="text-[#002541]">{displayOrder.destination.name}</strong>
                   </div>
