@@ -50,7 +50,7 @@ export const DICTIONARY: Record<string, string> = {
  "Show All Products": "Fi Gbogbo Ọjà Hàn",
  "Browse": "Ṣàyẹ̀wò",
  "Saved items": "Àwọn ohun tí a fi pamọ́",
- "I am here to": "Mo wà níhìn-ín láti",
+ "I am here for": "Mo wà níhìn-ín láti",
  "Shopping Cart, {count} items": "Kẹ̀kẹ́ Ọjà, {count} àwọn ohun",
  "Find a product": "Wá ọjà kan",
  "What are you looking for? Type a product, like rice or a solar lamp.": "Kí ni o ń wá? Kọ ọjà kan, bí i ìrẹsì tàbí fìtílà oòrùn.",

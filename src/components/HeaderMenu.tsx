@@ -214,7 +214,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
           {intent && onSelectIntent && (
             <div className="sm:hidden">
               <p className="px-3 pb-1 pt-3 text-[11px] font-bold uppercase tracking-wider text-[#5B6874] dark:text-slate-400">
-                {t('I am here to')}
+                {t('I am here for')}
               </p>
               <div className="-mx-1">
                 <IntentSwitcher

@@ -50,7 +50,7 @@ export const DICTIONARY: Record<string, string> = {
  "Show All Products": "Fɛn Bɛɛ Jiralen",
  "Browse": "Nin ɲini",
  "Saved items": "Fɛn maralenw",
- "I am here to": "N bɛ yen ka",
+ "I am here for": "N bɛ yen ka",
  "Shopping Cart, {count} items": "Sanli Basiki, {count} fɛnw",
  "Find a product": "Fɛn ɲini",
  "What are you looking for? Type a product, like rice or a solar lamp.": "I bɛ mun ɲini? Fɛn dɔ sɛbɛ, i n'a fɔ malo walima ɲɛgɛn.",

@@ -50,7 +50,7 @@ export const DICTIONARY: Record<string, string> = {
  "Show All Products": "عرض كل المنتجات",
  "Browse": "تصفح",
  "Saved items": "العناصر المحفوظة",
- "I am here to": "أنا هنا لـ",
+ "I am here for": "أنا هنا لـ",
  "Shopping Cart, {count} items": "سلة التسوق، {count} عناصر",
  "Find a product": "ابحث عن منتج",
  "What are you looking for? Type a product, like rice or a solar lamp.": "ما الذي تبحث عنه؟ اكتب منتجاً، مثل الأرز أو مصباح شمسي.",

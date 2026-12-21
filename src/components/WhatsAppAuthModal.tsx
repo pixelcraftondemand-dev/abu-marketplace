@@ -225,7 +225,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                   )}
                   {intent && onSelectIntent && (
                     <div className="pt-2">
-                      <p className="px-3 pb-1 text-xs font-bold text-slate-500 dark:text-slate-400">{t('I am here to')}</p>
+                      <p className="px-3 pb-1 text-xs font-bold text-slate-500 dark:text-slate-400">{t('I am here for')}</p>
                       <IntentSwitcher
                         intent={intent}
                         onSelect={(next) => {

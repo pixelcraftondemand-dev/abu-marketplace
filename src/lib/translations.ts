@@ -56,7 +56,7 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Show All Products", "Voir tous les produits", "Ver todos os produtos"],
   ["Browse", "Parcourir", "Explorar"],
   ["Saved items", "Articles enregistrés", "Artigos guardados"],
-  ["I am here to", "Je suis ici pour", "Estou aqui para"],
+  ["I am here for", "Je suis ici pour", "Estou aqui para"],
   ["Shopping Cart, {count} items", "Panier, {count} articles", "Carrinho, {count} artigos"],
   ["Find a product", "Trouver un produit", "Encontrar um produto"],
   ["What are you looking for? Type a product, like rice or a solar lamp.", "Que cherchez-vous ? Tapez un produit, comme du riz ou une lampe solaire.", "O que procura? Escreva um produto, como arroz ou uma lâmpada solar."],
