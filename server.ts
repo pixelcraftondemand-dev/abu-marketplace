@@ -23,7 +23,7 @@ import {
 } from './server/sellerWallet.js';
 import { rankProducts } from './src/lib/search.js';
 import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/chatAi.js';
-import { assistantIntent, paymentSentence, pickArtisans, pickProducts, resultsBrief } from './server/assistant.js';
+import { assistantIntent, paymentSentence, pickArtisans, pickProductMatches, resultsBrief, wantsToSell } from './server/assistant.js';
 import {
   currencyOf,
   listingCountry,
@@ -3864,6 +3864,7 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
     orders: { trackingNumber: string; status: string; total: number; currency: string }[];
   } = { products: [], artisans: [], orders: [] };
   let signedIn = false;
+  let nearMatch = false;
   try {
     const [approvedProducts, merchant, ratings, approvedServices, user] = await Promise.all([
       intent.terms.length ? approvedListings<Product>('product') : Promise.resolve([] as Product[]),
@@ -3872,7 +3873,9 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
       intent.wantsArtisans ? approvedListings<BlueCollarService>('service') : Promise.resolve([] as BlueCollarService[]),
       intent.wantsOrders ? getSessionUser(req).catch(() => null) : Promise.resolve(null),
     ]);
-    cards.products = pickProducts([...merchant, ...approvedProducts, ...products], intent.terms, rankProducts).map((p) =>
+    const picked = pickProductMatches([...merchant, ...approvedProducts, ...products], intent.terms, rankProducts);
+    nearMatch = !picked.exact;
+    cards.products = picked.products.map((p) =>
       honestListing(p, ratings.get(p.id)),
     );
     if (intent.wantsArtisans) cards.artisans = pickArtisans([...approvedServices, ...services], message);
@@ -3889,6 +3892,7 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
   }
   const brief = resultsBrief({
     ...cards,
+    nearMatch,
     searched: intent.terms.length > 0,
     signedIn,
     wantsOrders: intent.wantsOrders,
@@ -3941,7 +3945,8 @@ CORE INSTRUCTIONS & BEHAVIOR:
 
       if (replyText.trim()) {
         let action: { type: string; label: string; payload?: string } | undefined;
-        if (normalizedQuery.includes('store') || normalizedQuery.includes('sell') || normalizedQuery.includes('vendor')) {
+        // Only for selling on ABU: "Do you sell solar lamps?" is a shopper's question.
+        if (wantsToSell(message)) {
           action = { type: 'open_merchant', label: 'Open Merchant Hub' };
         } else if (normalizedQuery.includes('track') || normalizedQuery.includes('order')) {
           action = { type: 'open_tracking', label: 'Track Order' };
@@ -4011,7 +4016,7 @@ CORE INSTRUCTIONS & BEHAVIOR:
     normalizedQuery.includes('password') ||
     normalizedQuery.includes('account')
   ) {
-    reply = 'Tap **Sign in** to enter your account, or choose sign up to create a free one. You can also place an order without an account. If you cannot get in, call or message the support desk and we will help.';
+    reply = 'Tap **Sign in** to enter your account, or choose sign up to create a free one. An account is needed to place an order, so you can track it and confirm delivery. If you cannot get in, call or message the support desk and we will help.';
     action = { type: 'open_auth', label: 'Sign in' };
   } else if (
     normalizedQuery.includes('orange') || 
@@ -4027,7 +4032,7 @@ CORE INSTRUCTIONS & BEHAVIOR:
   } else if (normalizedQuery.includes('deliver') || normalizedQuery.includes('ship') || normalizedQuery.includes('transit') || normalizedQuery.includes('fee')) {
     reply = "Delivery estimates by destination: Same-Day to Freetown Central (2–4 hrs, SLE 15), Aberdeen & Lumley (3–5 hrs, SLE 20) and Kissy & Wellington (4–6 hrs, SLE 20). Waterloo & Hastings is Next-Day (24 hrs, SLE 30). Bo City and Makeni arrive in 24–48 hrs (SLE 40); Kenema and Koidu/Kono in 48–72 hrs (SLE 50–55).";
     action = { type: 'open_location', label: 'Check Delivery Hubs' };
-  } else if (normalizedQuery.includes('store') || normalizedQuery.includes('vendor') || normalizedQuery.includes('sell') || normalizedQuery.includes('merchant')) {
+  } else if (wantsToSell(message)) {
     reply = "Opening your store on Abu Marketplace is simple! Choose 'Start selling' on the home page or 'Sell on ABU' at the bottom of any page. You can set up a verified storefront, list products, or register as a certified trade artisan to receive customer bookings.";
     action = { type: 'open_merchant', label: 'Open Merchant Hub' };
   } else if (normalizedQuery.includes('track') || normalizedQuery.includes('order') || normalizedQuery.includes('status')) {
@@ -4052,7 +4057,9 @@ What would you like assistance with today?`;
 
   // Without the AI, live results still answer the question.
   if (cards.products.length > 0) {
-    reply = 'Here is what I found on ABU. Tap + to add one to your cart.';
+    reply = nearMatch
+      ? 'Nothing on ABU matches all of that yet. These listings are the closest; tap + to add one to your cart.'
+      : 'Here is what I found on ABU. Tap + to add one to your cart.';
     action = undefined;
   } else if (intent.terms.length > 0 && !intent.wantsArtisans && !reply.startsWith('Our Freetown')) {
     reply = 'Nothing on ABU matches that yet. New listings arrive every day, so try another word or browse a category.';

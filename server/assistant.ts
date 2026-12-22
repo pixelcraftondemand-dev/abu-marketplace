@@ -6,6 +6,7 @@
  */
 import type { BlueCollarService, Product } from '../src/types.js';
 import { searchWords } from '../src/lib/search.js';
+export { wantsToSell } from '../src/lib/sellIntent.js';
 
 /** Words that say what someone wants but not which thing: never searched for. */
 const FILLER = new Set(
@@ -49,22 +50,33 @@ export function assistantIntent(message: string): AssistantIntent {
 /**
  * Up to `limit` products for the search words, using the shop's own ranking. The whole
  * phrase first; failing that, the most specific single word that finds anything, so
- * "solar lamp for my shop" still finds solar lamps.
+ * "solar lamp for my shop" still finds solar lamps. `exact` is false for that second kind:
+ * the cards are only related to what was asked ("solar lamps" finding a gas cylinder
+ * listed under Solar & Power), and the reply must say so.
  */
+export function pickProductMatches(
+  catalog: Product[],
+  terms: string[],
+  rank: (items: Product[], query: string) => Product[],
+  limit = 4,
+): { products: Product[]; exact: boolean } {
+  if (terms.length === 0) return { products: [], exact: true };
+  const all = rank(catalog, terms.join(' '));
+  if (all.length > 0 && all.length < catalog.length) return { products: all.slice(0, limit), exact: true };
+  for (const word of [...terms].sort((a, b) => b.length - a.length)) {
+    const hits = rank(catalog, word);
+    if (hits.length > 0 && hits.length < catalog.length) return { products: hits.slice(0, limit), exact: terms.length === 1 };
+  }
+  return { products: [], exact: true };
+}
+
 export function pickProducts(
   catalog: Product[],
   terms: string[],
   rank: (items: Product[], query: string) => Product[],
   limit = 4,
 ): Product[] {
-  if (terms.length === 0) return [];
-  const all = rank(catalog, terms.join(' '));
-  if (all.length > 0 && all.length < catalog.length) return all.slice(0, limit);
-  for (const word of [...terms].sort((a, b) => b.length - a.length)) {
-    const hits = rank(catalog, word);
-    if (hits.length > 0 && hits.length < catalog.length) return hits.slice(0, limit);
-  }
-  return [];
+  return pickProductMatches(catalog, terms, rank, limit).products;
 }
 
 /** Artisans whose trade, title, skills or area match the words; any artisan when none are given. */
@@ -95,6 +107,8 @@ export function paymentSentence(online: string[]): string {
 /** A short, factual list of what was found, for the AI to write its reply around. */
 export function resultsBrief(found: {
   products: Product[];
+  /** True when the products match only part of what was asked. */
+  nearMatch?: boolean;
   artisans: BlueCollarService[];
   orders: { trackingNumber: string; status: string }[];
   searched: boolean;
@@ -102,11 +116,15 @@ export function resultsBrief(found: {
   wantsOrders: boolean;
 }): string {
   const lines: string[] = [];
-  if (found.products.length > 0) {
+  const listed = found.products.map((p) => `${p.title} (${p.currency ?? 'SLE'} ${p.priceSLE})`).join('; ');
+  if (found.products.length > 0 && found.nearMatch) {
     lines.push(
-      `Products shown to the user as cards under your reply: ${found.products
-        .map((p) => `${p.title} (${p.currency ?? 'SLE'} ${p.priceSLE})`)
-        .join('; ')}. Introduce them in one short sentence; do not repeat every detail.`,
+      `Nothing on ABU matches everything they asked for. The nearest listings, shown as cards under your reply: ${listed}. ` +
+        'Say plainly that ABU has no exact match right now, and offer these only as related listings, by their real titles. Never say ABU has what they asked for.',
+    );
+  } else if (found.products.length > 0) {
+    lines.push(
+      `Products shown to the user as cards under your reply: ${listed}. Introduce them in one short sentence, by their real titles; do not repeat every detail, and never speak of more items than these.`,
     );
   } else if (found.searched) {
     lines.push('No listing on ABU matches what they asked for right now. Say so plainly, and suggest browsing a category or checking back soon. Never invent products, prices or sellers.');

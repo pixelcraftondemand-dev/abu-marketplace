@@ -1,5 +1,6 @@
 import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
+import { wantsToSell } from '../lib/sellIntent';
 import type { DeletionBlocker } from '../lib/accountDeletion';
 import type { CountryCode, ExchangeRates } from '../lib/westAfrica';
 
@@ -68,27 +69,42 @@ export async function fetchHealth(): Promise<Response> {
 const STORE_LOGO_UPLOAD_TIMEOUT_MS = 45_000;
 
 /**
- * Checkout must never wait on sign-in. A guest has no token at all, and a slow or broken
- * Clerk script used to leave the order button stuck on "Placing Order..." forever because
- * the token request was awaited before /api/orders was ever called. After this long the
- * order goes out as a guest; the server accepts guest checkout.
+ * How long checkout waits for the buyer's sign-in token. Clerk usually has one ready at
+ * once, but every minute or so it mints a fresh one over the network, which can take
+ * several seconds on a slow phone connection. The server refuses an order without a token,
+ * so sending one early only fails; past this long the buyer is told to try again instead
+ * of watching "Placing Order..." forever.
  */
-const ORDER_TOKEN_TIMEOUT_MS = 3_000;
+const ORDER_TOKEN_TIMEOUT_MS = 15_000;
+/** A token request that has not answered in this long is given up on. */
+const OPTIONAL_TOKEN_TIMEOUT_MS = 3_000;
 
 /** A checkout request that never answers is reported, not left spinning forever. */
 const ORDER_REQUEST_TIMEOUT_MS = 30_000;
 
+/** The session token if one comes quickly, for calls that also work without one. */
 async function optionalAuthHeaders(): Promise<Record<string, string>> {
   try {
     const token = await Promise.race<string | null>([
       Promise.resolve(clerkTokenProvider?.() ?? null),
-      new Promise<null>((resolve) => setTimeout(() => resolve(null), ORDER_TOKEN_TIMEOUT_MS)),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), OPTIONAL_TOKEN_TIMEOUT_MS)),
     ]);
     return token ? { Authorization: `Bearer ${token}` } : {};
   } catch {
-    // A token that cannot be minted is not a reason to lose the sale: the guest path
-    // still places and persists the order, it just does not attach it to an account.
+    // A rider on the road has no session; the call goes out without one.
     return {};
+  }
+}
+
+/** The buyer's session token for an order, waiting up to ORDER_TOKEN_TIMEOUT_MS for it. */
+async function orderToken(fresh = false): Promise<string | null> {
+  try {
+    return await Promise.race<string | null>([
+      Promise.resolve(clerkTokenProvider?.(fresh ? { skipCache: true } : undefined) ?? null),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), ORDER_TOKEN_TIMEOUT_MS)),
+    ]);
+  } catch {
+    return null;
   }
 }
 
@@ -589,33 +605,46 @@ export const api = {
     /** The mobile-money number that pays, when it differs from the delivery phone. */
     paymentPhone?: string;
   }): Promise<Order & { payment?: OrderPaymentView | null }> {
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-      ...await optionalAuthHeaders(),
-    };
+    // Every order belongs to a signed-in buyer, so it waits for the session token rather than
+    // going out without one, which the server would refuse.
+    const token = await orderToken();
+    if (!token) {
+      throw new ApiError(
+        'We could not confirm that you are signed in. Check your connection and try again. Your cart is kept.',
+        401,
+        'missing-token',
+      );
+    }
 
     // The idempotency key makes a retry after a timeout safe: the same order is returned
     // instead of a second one being created.
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), ORDER_REQUEST_TIMEOUT_MS);
+    const send = async (bearer: string): Promise<Response> => {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), ORDER_REQUEST_TIMEOUT_MS);
+      try {
+        return await fetch('/api/orders', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${bearer}` },
+          body: JSON.stringify(orderPayload),
+          signal: controller.signal,
+        });
+      } catch {
+        // A dropped connection is retryable: the idempotency key makes the retry safe.
+        throw new ApiError(
+          'We could not reach the server. Check your connection and try again.',
+          0,
+          'NETWORK_ERROR',
+        );
+      } finally {
+        clearTimeout(timer);
+      }
+    };
 
-    let res: Response;
-    try {
-      res = await fetch('/api/orders', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify(orderPayload),
-        signal: controller.signal,
-      });
-    } catch {
-      // A dropped connection is retryable: the idempotency key makes the retry safe.
-      throw new ApiError(
-        'We could not reach the server. Check your connection and try again.',
-        0,
-        'NETWORK_ERROR',
-      );
-    } finally {
-      clearTimeout(timer);
+    let res = await send(token);
+    if (res.status === 401) {
+      // A token that expired on the way is replaced once by a freshly minted one.
+      const fresh = await orderToken(true);
+      if (fresh && fresh !== token) res = await send(fresh);
     }
 
     // The server's message names the real problem (sold out, missing address, storage
@@ -1483,11 +1512,11 @@ export const api = {
       }
       if (query.includes('login') || query.includes('sign in') || query.includes('signing') || query.includes('signup') || query.includes('register') || query.includes('auth')) {
         return {
-          reply: 'Tap Sign in to enter your account, or choose sign up to create a free one. You can also order without an account.',
+          reply: 'Tap Sign in to enter your account, or choose sign up to create a free one. An account is needed to place an order, so you can track it and confirm delivery.',
           action: { type: 'open_auth', label: 'Sign in' },
         };
       }
-      if (query.includes('store') || query.includes('sell') || query.includes('vendor')) {
+      if (wantsToSell(query)) {
         return {
           reply: 'Opening a store on Abu Marketplace takes just 2 minutes! Open the Merchant Hub to configure your storefront, list products, or register as a certified trade artisan.',
           action: { type: 'open_merchant', label: 'Open Merchant Hub' },

@@ -204,3 +204,70 @@ test('does not loop when the refreshed token is also rejected', async () => {
 
   assert.equal(fetchCalls, 2);
 });
+
+const orderInput = {
+  items: [],
+  recipientName: 'Aminata',
+  phone: '076123456',
+  destinationId: 'freetown',
+  streetAddress: '24 Campbell Street',
+  paymentMethod: 'cash',
+  idempotencyKey: 'checkout-1',
+} as unknown as Parameters<typeof api.createOrder>[0];
+
+test('an order waits for a slow sign-in token instead of going out without one', async () => {
+  const sent: (string | null)[] = [];
+  setClerkTokenProvider(() => new Promise((resolve) => setTimeout(() => resolve('slow-token'), 3500)));
+  await withFetch(
+    async (_url, init) => {
+      sent.push(new Headers(init?.headers).get('Authorization'));
+      return json({ success: true, data: { id: 'ord-1' } }, 201);
+    },
+    async () => {
+      const order = await api.createOrder(orderInput);
+      assert.equal(order.id, 'ord-1');
+    },
+  );
+  assert.deepEqual(sent, ['Bearer slow-token']);
+});
+
+test('an order refused for an expired token is sent once more with a fresh one, same checkout key', async () => {
+  const sent: { auth: string | null; key: string }[] = [];
+  setClerkTokenProvider(async (options) => (options?.skipCache ? 'fresh-token' : 'stale-token'));
+  await withFetch(
+    async (_url, init) => {
+      const auth = new Headers(init?.headers).get('Authorization');
+      sent.push({ auth, key: JSON.parse(String(init?.body)).idempotencyKey });
+      return auth === 'Bearer stale-token'
+        ? json({ success: false, error: 'Please sign in to place an order', code: 'token-expired' }, 401)
+        : json({ success: true, data: { id: 'ord-2' } }, 201);
+    },
+    async () => {
+      assert.equal((await api.createOrder(orderInput)).id, 'ord-2');
+    },
+  );
+  assert.deepEqual(sent, [
+    { auth: 'Bearer stale-token', key: 'checkout-1' },
+    { auth: 'Bearer fresh-token', key: 'checkout-1' },
+  ]);
+});
+
+test('with no sign-in token at all, no order is sent and the buyer is told to try again', async () => {
+  let requests = 0;
+  setClerkTokenProvider(async () => null);
+  await withFetch(
+    async () => {
+      requests += 1;
+      return json({}, 500);
+    },
+    async () => {
+      await assert.rejects(api.createOrder(orderInput), (err: unknown) => {
+        assert.ok(err instanceof ApiError);
+        assert.equal(err.status, 401);
+        assert.match(err.message, /could not confirm that you are signed in/);
+        return true;
+      });
+    },
+  );
+  assert.equal(requests, 0);
+});

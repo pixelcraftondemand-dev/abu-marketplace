@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { assistantIntent, paymentSentence, pickArtisans, pickProducts, resultsBrief } from '../server/assistant.ts';
+import { assistantIntent, paymentSentence, pickArtisans, pickProductMatches, pickProducts, resultsBrief, wantsToSell } from '../server/assistant.ts';
 import { rankProducts } from '../src/lib/search.ts';
 import type { BlueCollarService, Product } from '../src/types.ts';
 
@@ -39,4 +39,30 @@ test('the payment answer only names methods that are switched on', () => {
 test('the AI is told not to invent products when nothing matched', () => {
   const brief = resultsBrief({ products: [], artisans: [], orders: [], searched: true, signedIn: false, wantsOrders: false });
   assert.match(brief, /Never invent products/);
+});
+
+test('"Do you sell…?" is a shopper asking; only selling on ABU opens the seller hub', () => {
+  for (const shopper of ['Do you sell solar lamps?', 'Which stores sell phones?', 'Is there a store in Bo?', 'Who sells rice near Lumley?']) {
+    assert.equal(wantsToSell(shopper), false, shopper);
+  }
+  for (const seller of ['How do I sell on ABU?', 'I want to sell my phone', 'Can I sell here?', 'How can I open a store?', 'I’d like to sell shoes', 'Where is my store?', 'Start selling']) {
+    assert.equal(wantsToSell(seller), true, seller);
+  }
+});
+
+test('a single word that only partly matches what was asked is a near match, and the brief says so', () => {
+  const gas = product('gas', '12 kg LPG');
+  const shelf = [gas, product('rice', 'Jasmine rice 25kg', 'Groceries')];
+  const near = pickProductMatches(shelf, ['solar', 'lamps'], rankProducts);
+  assert.deepEqual(near.products.map((p) => p.id), ['gas'], 'found through its Solar & Power category');
+  assert.equal(near.exact, false);
+  assert.equal(pickProductMatches(catalog, ['solar', 'lamp'], rankProducts).exact, true);
+  assert.equal(pickProductMatches(shelf, ['solar'], rankProducts).exact, true, 'one word asked, one word matched');
+
+  const brief = resultsBrief({ products: near.products, nearMatch: true, artisans: [], orders: [], searched: true, signedIn: false, wantsOrders: false });
+  assert.match(brief, /no exact match/);
+  assert.match(brief, /Never say ABU has what they asked for/);
+  assert.match(brief, /12 kg LPG/);
+  const exact = resultsBrief({ products: [catalog[0]], artisans: [], orders: [], searched: true, signedIn: false, wantsOrders: false });
+  assert.match(exact, /never speak of more items than these/);
 });

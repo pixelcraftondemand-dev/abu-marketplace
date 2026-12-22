@@ -1240,7 +1240,8 @@ async function openMerchant() {
         productHref.includes('https://www.abumarketplace.shop/p/prod-browser-store-radio'),
       productHref || 'no product share link',
     );
-    await page.getByRole('button', { name: /^Sales$/ }).click();
+    // The dashboard opens on Home, which holds the orders to send (it was called Sales).
+    await page.getByRole('button', { name: 'Home', exact: true }).filter({ visible: true }).first().click();
     await page.getByRole('button', { name: /Mark packed/i }).waitFor({ state: 'visible' });
 
     await page.getByRole('button', { name: /Mark packed/i }).click();
@@ -2032,6 +2033,42 @@ async function openComingSoon(viewport, label) {
 }
 
 /**
+ * A weak phone connection drops the download of the French words: the shop stays in English
+ * for a moment, then tries again and switches to French by itself.
+ */
+async function openLanguageRetry(viewport, label) {
+  if (!MOCK_API) return;
+  const { context, page } = await open(viewport, viewport.width < 768, () => {
+    localStorage.setItem('abu_visitor_intent', 'buyer');
+    localStorage.setItem('abu_language', 'fr');
+  });
+  let dropped = 0;
+  await page.route(/\/assets\/translations-[^/]*\.js/, (route) => {
+    if (dropped === 0) {
+      dropped += 1;
+      return route.abort('connectionreset');
+    }
+    return route.continue();
+  });
+  const shelf = (heading) => page.locator('section').filter({ has: page.getByRole('heading', { name: heading }) }).first();
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    await shelf('Latest on ABU').or(shelf('Nouveautés sur ABU')).first().waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: the first download of the French words was dropped`, dropped === 1);
+    const french = shelf('Nouveautés sur ABU');
+    await french.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: the shop tries again and turns French by itself`, await visible(page, french));
+    check(`${label}: product cards then say "Ajouter au panier"`, await visible(page, french.getByRole('button', { name: 'Ajouter au panier' }).first()));
+    await page.screenshot({ path: `${OUT}/${label}.png` });
+  } catch (err) {
+    check(`${label} completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * French and Portuguese: the language picker translates the shop, the choice survives a
  * reload, country names follow the language, and a French-speaking browser starts in French.
  */
@@ -2556,14 +2593,24 @@ async function openAnbarrPayCheckout(viewport, label) {
     // One tap copies the tracking number.
     await page.context().grantPermissions(['clipboard-read', 'clipboard-write']).catch(() => {});
     await page.getByRole('button', { name: 'Copy tracking number ABU-SL-PAY1-TEST' }).first().click();
-    check(`${label}: tapping the tracking number copies it`, await visible(page, page.getByText('Copied', { exact: true })));
+    // Copying finishes a moment after the tap; "Copied" then shows for two seconds.
+    const copiedNote = await page
+      .locator('[aria-hidden="true"]', { hasText: /^Copied$/ })
+      .first()
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true, () => false);
+    check(`${label}: tapping the tracking number copies it`, copiedNote);
     const copied = await page.evaluate(() => navigator.clipboard.readText().catch(() => ''));
     check(`${label}: the copied text is the tracking number`, copied === 'ABU-SL-PAY1-TEST', copied);
     // Pasting it into the tracker finds the order at once.
     const box = page.getByRole('textbox', { name: 'Tracking number' });
     await box.fill('');
     await page.getByRole('button', { name: 'Paste', exact: true }).click();
-    check(`${label}: Paste fills in the tracking number`, (await box.inputValue()) === 'ABU-SL-PAY1-TEST', await box.inputValue());
+    // Paste reads the clipboard in the background, then fills the box.
+    const pasted = await page
+      .waitForFunction(() => document.querySelector('input[aria-label="Tracking number"]')?.value === 'ABU-SL-PAY1-TEST', null, { timeout: 3000 })
+      .then(() => true, () => false);
+    check(`${label}: Paste fills in the tracking number`, pasted, await box.inputValue());
     await page.screenshot({ path: `${OUT}/${label}-milestones.png` });
   } catch (err) {
     check(`${label} flow completed without throwing`, false, err.message);
@@ -2859,6 +2906,7 @@ try {
   await openComingSoon({ width: 1440, height: 900 }, 'coming-soon-desktop');
   await openShopInFrench({ width: 390, height: 844 }, 'french-phone');
   await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
+  await openLanguageRetry({ width: 390, height: 844 }, 'language-retry-phone');
   await openAnbarrPayCheckout({ width: 390, height: 844 }, 'anbarr-pay-phone');
   await openAnbarrPayCheckout({ width: 1440, height: 900 }, 'anbarr-pay-desktop');
   await openMobileMoneyCheckout({ width: 390, height: 844 }, 'mobile-money-phone');

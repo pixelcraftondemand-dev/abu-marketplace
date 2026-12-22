@@ -833,15 +833,28 @@ export default function App() {
     if (typeof document !== 'undefined') document.documentElement.lang = language;
     if (languageIsLoaded(language)) return;
     let live = true;
-    loadLanguage(language)
-      .then(() => {
-        if (live) setTextVersion((version) => version + 1);
-      })
-      .catch(() => {
-        // Offline or a failed chunk: the shop stays readable in English.
-      });
+    let retry: number | undefined;
+    // The words come as their own download, which a weak phone connection can drop. The
+    // shop stays readable in English meanwhile, tries again a few times, and once more
+    // when the connection comes back.
+    const attempt = (triesLeft: number) => {
+      loadLanguage(language)
+        .then(() => {
+          if (live) setTextVersion((version) => version + 1);
+        })
+        .catch(() => {
+          if (live && triesLeft > 0) retry = window.setTimeout(() => attempt(triesLeft - 1), (4 - triesLeft) * 3000);
+        });
+    };
+    attempt(3);
+    const onOnline = () => {
+      if (live && !languageIsLoaded(language)) attempt(0);
+    };
+    window.addEventListener('online', onOnline);
     return () => {
       live = false;
+      window.clearTimeout(retry);
+      window.removeEventListener('online', onOnline);
     };
   }, [language]);
   // The countries ABU has launched in, as the server last said (the built-in switches
