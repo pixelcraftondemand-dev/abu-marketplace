@@ -46,6 +46,11 @@ const BROAD_TERMS = new Set([
   'glass',
   'ring',
   'suit',
+  // Sold with phones, laptops and speakers as often as on their own.
+  'charger',
+  'charging',
+  'battery',
+  'rechargeable',
 ]);
 
 /**
@@ -78,7 +83,8 @@ const LEXICON: Array<{ category: ProductCategory; terms: string[] }> = [
     terms: [
       'phone', 'smartphone', 'iphone', 'android', 'samsung', 'tablet', 'ipad', 'sim card',
       'memory card', 'phone case', 'screen protector', 'screen guard', 'phone charger',
-      'usb cable', 'charging cable', 'tecnno', 'itel', 'infinix', 'redmi',
+      'usb cable', 'charging cable', 'tecno', 'itel', 'infinix', 'redmi', 'xiaomi', 'nokia',
+      'oppo', 'huawei',
     ],
   },
   {

@@ -8,6 +8,7 @@ import {
   createSubmission,
   invalidateApprovedCache,
   listSubmissions,
+  ownSubmissions,
   previewApprovalEmail,
   rejectSubmission,
   SubmissionError,
@@ -52,11 +53,11 @@ class MemorySubmissionStore implements SubmissionStore {
     return { data: row ? { ...row } : null, error: null };
   }
 
-  async listPendingForOwner(ownerId: string) {
+  async listForOwner(owner: Pick<Actor, 'id' | 'email'>) {
     return {
       data: this.rows
-        .filter((row) => row.owner_id === ownerId && row.status === 'pending')
-        .map(({ id, name, status }) => ({ id, name, status })),
+        .filter((row) => row.owner_id === owner.id || (row.owner_id === null && row.owner_email === owner.email))
+        .map((row) => ({ ...row })),
       error: null,
     };
   }
@@ -194,13 +195,14 @@ test('a store application moves from pending to public in one approval', async (
   assert.equal(publicStores.length, 1);
   assert.equal(publicStores[0].name, 'Kissy Electronics');
   assert.equal(publicStores[0].isVerified, true);
+  // Anyone can read this: it says nothing about where the seller is paid.
+  assert.doesNotMatch(JSON.stringify(publicStores[0]), /payout/i);
 
   assert.equal((await listSubmissions('pending', seams)).length, 0);
   assert.equal((await listSubmissions('approved', seams)).length, 1);
 
-  // The merchant-facing query filters all submissions by owner, as /mine does.
-  const mine = (await listSubmissions(undefined, seams)).filter((row) => row.owner_id === merchant.id);
-  assert.equal(mine[0].status, 'approved');
+  assert.deepEqual((await ownSubmissions(merchant, seams)).map((row) => row.status), ['approved']);
+  assert.deepEqual(await ownSubmissions({ id: 'someone-else', email: 'x@example.com' }, seams), []);
   assert.deepEqual(approvedMail(calls), [
     {
       kind: 'store_approved',
@@ -277,14 +279,16 @@ test('a rejection needs a reason, keeps the row pending on failure, and never pu
   assert.equal(rejectionMail?.to, merchant.email);
 });
 
-test('one pending application per store name and owner, but a second owner may apply', async () => {
+test('one store per person: waiting, live, or turned down and tried again', async () => {
   const { seams } = setup();
-  await createSubmission(storeApplication('Makeni Solar'), merchant, seams);
+  const refused = (code: string) => (error: unknown) => error instanceof SubmissionError && error.code === code && error.status === 409;
+  const first = await createSubmission(storeApplication('Makeni Solar'), merchant, seams);
 
-  await assert.rejects(
-    () => createSubmission(storeApplication('makeni solar'), merchant, seams),
-    (error: unknown) => error instanceof SubmissionError && error.code === 'ALREADY_PENDING' && error.status === 409,
-  );
+  await assert.rejects(() => createSubmission(storeApplication('Another name'), merchant, seams), refused('ALREADY_PENDING'));
+  await rejectSubmission(first.submission.id, admin, 'The address is missing', seams);
+  const again = await createSubmission(storeApplication('Makeni Solar'), merchant, seams);
+  await approveSubmission(again.submission.id, admin, undefined, seams);
+  await assert.rejects(() => createSubmission(storeApplication('Second shop'), merchant, seams), refused('STORE_EXISTS'));
 
   const otherMerchant: Actor = { id: 'user_other', email: 'other@example.com', name: 'Other Seller' };
   const second = await createSubmission(storeApplication('Makeni Solar'), otherMerchant, seams);
@@ -325,7 +329,7 @@ test('listing submissions use the same review flow and publish their payload on 
   assert.equal(approved.submission.created_store_id, product.id);
 
   const listings = await approvedListings<Product>('product', seams);
-  assert.deepEqual(listings.map((item) => item.id), [product.id]);
+  assert.deepEqual(listings.map((item) => [item.id, item.listedAt]), [[product.id, approved.submission.reviewed_at]]);
 
   const submittedMail = calls.find((call) => call.kind === 'listing_submitted');
   const approvedMailCall = calls.find((call) => call.kind === 'listing_approved');

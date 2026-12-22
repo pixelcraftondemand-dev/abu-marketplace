@@ -53,12 +53,12 @@ export function paymentMethodLabel(method: PaymentMethod): string {
 
 /** An order chosen to be paid online whose money has not arrived: it can still be paid. */
 export function isWaitingForPayment(
-  order: Pick<Order, 'paymentMethod' | 'paymentStatus' | 'shipmentStatus'>,
+  order: Pick<Order, 'orderStatus' | 'paymentMethod' | 'paymentStatus' | 'shipmentStatus'>,
 ): boolean {
   return (
     isOnlineMethod(order.paymentMethod) &&
     ['awaiting_payment', 'processing', 'failed', 'expired'].includes(order.paymentStatus) &&
-    !['cancelled', 'canceled'].includes(String(order.shipmentStatus || ''))
+    !['cancelled', 'canceled'].includes(String(order.shipmentStatus || order.orderStatus))
   );
 }
 

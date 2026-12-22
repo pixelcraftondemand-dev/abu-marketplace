@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { fakeDatabase, supabaseExports } from './helpers/fakeDatabase.ts';
 
 /**
  * A sale must reach every seller's inbox, whether they run a store or listed one product,
@@ -9,43 +10,12 @@ import { mock, test } from 'node:test';
  * Needs Node's module mocks, which `npm test` turns on.
  */
 
-type Row = Record<string, any>;
-const tables: Record<string, Row[]> = { store_submissions: [], notifications: [], orders: [], order_items: [] };
+const { client, tables } = fakeDatabase({ store_submissions: [], notifications: [], orders: [], order_items: [] });
+mock.module(new URL('../server/supabase.ts', import.meta.url).href, { namedExports: supabaseExports(client) });
 
-function query(table: string) {
-  const filters: Array<(row: Row) => boolean> = [];
-  let pending: Row[] | null = null;
-  const run = () => {
-    if (pending) {
-      const inserted = pending.map((row) => ({ id: `${table}-${tables[table].length + 1}`, created_at: new Date().toISOString(), read_at: null, ...row }));
-      tables[table].push(...inserted);
-      return inserted;
-    }
-    return tables[table].filter((row) => filters.every((keep) => keep(row)));
-  };
-  const builder: any = {
-    select: () => builder,
-    order: () => builder,
-    limit: () => builder,
-    eq: (col: string, value: unknown) => (filters.push((row) => row[col] === value), builder),
-    in: (col: string, values: unknown[]) => (filters.push((row) => values.includes(row[col])), builder),
-    insert: (rows: Row | Row[]) => ((pending = Array.isArray(rows) ? rows : [rows]), builder),
-    single: async () => ({ data: run()[0] ?? null, error: null }),
-    maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
-    then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-      Promise.resolve({ data: run(), error: null }).then(resolve, reject),
-  };
-  return builder;
-}
-
-mock.module(new URL('../server/supabase.ts', import.meta.url).href, {
-  namedExports: {
-    isSupabaseConfigured: () => true,
-    supabaseAdmin: { from: (table: string) => query(table) },
-  },
-});
-
-const { notifySellers, notifySellersOfStoredOrder, sellerIdsForOwner, sellerIdForProduct } = await import('../server/sellers.ts');
+const { earningIdsForOwner, notifySellers, notifySellersOfStoredOrder, saleMessage, sellerIdsForOwner, sellerIdForProduct } = await import(
+  '../server/sellers.ts'
+);
 
 const seller = (ownerId: string, kind: 'store' | 'product', sellerId: string, name: string) => ({
   id: `00000000-0000-0000-0000-${ownerId.padStart(12, '0')}`,
@@ -61,7 +31,7 @@ const seller = (ownerId: string, kind: 'store' | 'product', sellerId: string, na
 tables.store_submissions.push(
   seller('store1', 'store', 'store-bo-solar', 'Bo Solar Works'),
   seller('single1', 'product', 'prod-used-iphone', 'Used iPhone 12'),
-  { ...seller('pending1', 'product', 'prod-pending', 'Pending lamp'), status: 'pending' },
+  { ...seller('pending1', 'product', 'prod-pending', 'Pending lamp'), status: 'pending', created_store_id: null },
 );
 
 const lines = [
@@ -114,4 +84,36 @@ test('payment, delivery and cancellation on a stored order reach the same seller
     assert.deepEqual(tables.notifications.map((n) => n.user_id).sort(), ['single1', 'store1'], event);
     assert.ok(tables.notifications.every((n) => n.title === title), event);
   }
+});
+
+test('a line its seller turned down is left out of what comes next', async () => {
+  tables.notifications.length = 0;
+  tables.order_items.find((item) => item.title === 'Used iPhone 12')!.fulfillment_status = 'cancelled';
+  await notifySellersOfStoredOrder('released', 'ord-test-1', { amountSLE: 3000 });
+  assert.deepEqual(tables.notifications.map((n) => n.user_id), ['store1']);
+  assert.equal(tables.notifications[0].body, 'SLE 3,000 for 2 × Solar panel is in your ABU wallet. Order ABU-SL-12345.');
+});
+
+test('a listing taken down keeps its seller: what was sold is still theirs to send and to earn', async () => {
+  tables.notifications.length = 0;
+  const single = tables.store_submissions.find((row) => row.owner_id === 'single1')!;
+  single.status = 'rejected';
+  tables.store_submissions.push(seller('single1', 'service' as 'product', 'srv-repairs', 'Phone repairs'));
+  assert.deepEqual(await sellerIdsForOwner('single1'), ['prod-used-iphone']);
+  assert.deepEqual(await earningIdsForOwner('single1'), ['prod-used-iphone', 'srv-repairs']);
+  await notifySellers('paid', order, [lines[1]]);
+  assert.equal(tables.notifications.length, 1);
+});
+
+test('reminders, reports and orders nobody paid for each say what to do', () => {
+  const parcel = { trackingNumber: 'ABU-SL-12345' };
+  const say = (event: Parameters<typeof saleMessage>[0], details = {}) => saleMessage(event, [lines[0]], parcel, details);
+  assert.match(say('reminder', { held: true }).title, /A paid order is waiting/);
+  assert.match(say('reminder', { held: true }).body, /2 × Solar panel \(SLE 3,000\) is paid for and not packed yet/);
+  assert.match(say('reminder').body, /is not packed yet/);
+  assert.match(say('disputed', { reason: 'One is cracked', held: true }).body, /“One is cracked” DealGuard keeps the payment held/);
+  assert.match(say('disputed', { reason: 'One is cracked' }).body, /ABU support will contact you both/);
+  assert.match(say('unpaid').body, /never paid for.*Do not send it/);
+  assert.match(say('cancelled').body, /The buyer cancelled.*Do not send it/);
+  assert.equal(say('dispute_closed', { reason: 'SLE 50 went back to the buyer.' }).body, 'SLE 50 went back to the buyer.');
 });

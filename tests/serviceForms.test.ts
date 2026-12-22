@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import {
   TRADE_CATEGORIES,
   hasErrors,
-  hasRealRating,
   internationalPhone,
   validateArtisan,
   validateBooking,
@@ -70,12 +69,6 @@ test('numbers are written in full for calling, and stay empty when there is none
   assert.equal(internationalPhone('076 123 456'), '+23276123456');
   assert.equal(internationalPhone('+232 88 123 456'), '+23288123456');
   assert.equal(internationalPhone(''), '');
-});
-
-test('only a listing with jobs done through ABU shows a rating', () => {
-  assert.equal(hasRealRating({ rating: 5, completedJobs: 0 }), false);
-  assert.equal(hasRealRating({ rating: 0, completedJobs: 0 }), false);
-  assert.equal(hasRealRating({ rating: 4.6, completedJobs: 12 }), true);
 });
 
 test('every trade in the form is a trade the shop knows, listed once', () => {

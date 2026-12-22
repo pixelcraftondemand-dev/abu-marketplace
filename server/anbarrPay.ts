@@ -2,9 +2,11 @@
  * Anbarr Pay (github.com/pixelcraftondemand-dev/anbarr-pay): ABU Marketplace's payment gateway
  * for Anbarr Pay wallets, Orange Money and Afrimoney.
  *
- * Wallet flow: ABU creates the same checkout session and sends the buyer to Anbarr Pay's own
- * checkout page, where they sign in and confirm with their PIN. Anbarr Pay then sends them back
- * to `/order/<id>` on ABU. ABU never sees the buyer's Anbarr Pay sign-in.
+ * Wallet flow: ABU creates a checkout session with DealGuard on. The buyer types the phone number
+ * of their Anbarr Pay account on ABU, the payment appears in their Anbarr Pay app, and they
+ * approve it there with their PIN: no sign-in and no change of page. Anbarr Pay's own checkout
+ * page stays open as the other way; it sends them back to `/order/<id>` on ABU. ABU never sees
+ * the buyer's Anbarr Pay sign-in or PIN.
  *
  * Mobile-money flow: the order is saved as `awaiting_payment`; ABU creates an Anbarr Pay checkout session for
  * the order total with DealGuard on (merchant secret key, idempotent per order and attempt), then
@@ -114,6 +116,13 @@ export function toSierraLeoneE164(raw: string): string | null {
   return /^\d{8}$/.test(digits) ? `+232${digits}` : null;
 }
 
+/** The number of an Anbarr Pay account: Sierra Leone as above, or a foreign one typed with its +. */
+export function toWalletPhone(raw: string): string | null {
+  const compact = String(raw || '').replace(/[\s().-]/g, '');
+  const foreign = /^\+\d{8,15}$/.test(compact) && !compact.startsWith('+232');
+  return foreign ? compact : toSierraLeoneE164(raw);
+}
+
 /** Leones (two decimals) to minor units, without floating-point drift. */
 export function toMinorUnits(amountSLE: number): number {
   return Math.round(Number(amountSLE) * 100);
@@ -146,6 +155,8 @@ export interface AnbarrCheckout {
   escrow?: boolean;
   escrow_status?: string | null;
   refunded_minor?: number;
+  /** The buyer turned the request down in their app; the checkout itself is still open. */
+  approval_declined?: boolean;
 }
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -159,6 +170,7 @@ interface AnbarrSession {
   metadata?: Record<string, unknown>;
   escrow?: boolean;
   escrowStatus?: string | null;
+  approvalDeclined?: boolean;
 }
 interface AnbarrMobileMoney {
   status: string;
@@ -203,11 +215,28 @@ export function checkoutFromSession(session: AnbarrSession, mobileMoney?: Anbarr
     escrow: Boolean(session.escrow),
     escrow_status: session.escrowStatus ?? null,
     refunded_minor: refundedMinor,
+    approval_declined: session.status === 'open' && Boolean(session.approvalDeclined),
   };
 }
 
+const NOT_RESPONDING = 'Anbarr Pay is not responding right now. Please try again in a moment.';
+
+/** What the shopper reads when Anbarr Pay turns a request down. */
+function shopperWords(status: number, detail: string): string {
+  // ABU as a whole is asking too often. It says nothing about this shopper or this amount.
+  if (status === 429) return 'Anbarr Pay is busy right now. Please try again in a minute.';
+  if (status >= 500) return NOT_RESPONDING;
+  if (/limit/i.test(detail)) return 'This payment is over your Anbarr Pay limit. Try a smaller amount or Pay on Delivery.';
+  // ABU's own account with Anbarr Pay: nothing a shopper can put right.
+  if (status === 401 || status === 403) {
+    return 'Anbarr Pay is not available on ABU right now. Try again later, or choose Pay on Delivery.';
+  }
+  if (status === 409) return detail || 'This payment is already in progress.';
+  return 'The payment could not be started. Check the phone number and try again.';
+}
+
 export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = fetch, timeoutMs = 20_000) {
-  async function call(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<any> {
+  async function send(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<any> {
     const headers: Record<string, string> = {
       Authorization: `Bearer ${config.apiKey}`,
       Accept: 'application/json',
@@ -227,7 +256,7 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       throw new AnbarrPayError(
         `Anbarr Pay unreachable: ${error instanceof Error ? error.message : String(error)}`,
         503,
-        'Mobile money is not responding right now. Please try again in a moment.',
+        NOT_RESPONDING,
       );
     }
     const text = await response.text();
@@ -238,22 +267,20 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       json = null;
     }
     if (!response.ok) {
-      const detail = json?.error || json?.message || text.slice(0, 200);
+      const detail = String(json?.error || json?.message || text.slice(0, 200));
       throw new AnbarrPayError(
         `Anbarr Pay ${method} ${path} answered ${response.status}: ${detail}`,
         response.status >= 500 ? 503 : response.status,
-        response.status === 403 || /limit/i.test(String(detail))
-          ? 'This payment is over your mobile-money limit. Try a smaller amount or Pay on Delivery.'
-          : response.status >= 500
-            ? 'Mobile money is not responding right now. Please try again in a moment.'
-            : response.status === 409
-              ? String(detail || 'This payment is already in progress.')
-              : 'The payment could not be started. Check the phone number and try again.',
+        shopperWords(response.status, detail),
       );
     }
+    return json;
+  }
+  /** A request answered with a checkout session. */
+  async function call(method: string, path: string, body?: unknown, idempotencyKey?: string): Promise<any> {
+    const json = await send(method, path, body, idempotencyKey);
     if (!json || typeof json !== 'object' || !json.session || typeof json.session.id !== 'string') {
-      throw new AnbarrPayError('Anbarr Pay returned an unexpected response', 502,
-        'Mobile money is not responding right now. Please try again in a moment.');
+      throw new AnbarrPayError('Anbarr Pay returned an unexpected response', 502, NOT_RESPONDING);
     }
     return json;
   }
@@ -264,6 +291,23 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
     /** Anbarr Pay's own page for a checkout, where the buyer pays from their wallet. */
     checkoutPage(checkoutId: string): string {
       return `${config.baseUrl}/?mode=gateway&session=${encodeURIComponent(checkoutId)}`;
+    },
+    /** Anbarr Pay itself: on a phone with the app installed this address opens the app. */
+    appLink(): string {
+      return `${config.baseUrl}/`;
+    },
+    /**
+     * Shows an open checkout in the app of the Anbarr Pay account with this phone number. The
+     * answer is the same whether or not the number has an account, so nobody can look one up.
+     */
+    async requestApproval(checkoutId: string, phoneE164: string): Promise<void> {
+      try {
+        await send('POST', `${sessionPath(checkoutId)}/request-approval`, { phone: phoneE164 });
+      } catch (error) {
+        // An Anbarr Pay without the shop's own route yet has the same one for its checkout page.
+        if (!(error instanceof AnbarrPayError) || error.status !== 404) throw error;
+        await send('POST', `/api/gateway/sessions/${encodeURIComponent(checkoutId)}/request-approval`, { phone: phoneE164 });
+      }
     },
     async createCheckout(input: {
       orderId: string;
@@ -313,18 +357,17 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       return session(await call('POST', `${sessionPath(checkoutId)}/release`, {}, `abu-release-${checkoutId}`));
     },
     /**
-     * Refunds the buyer (all that is left when `amountMinor` is omitted). Anbarr Pay takes it
-     * from the DealGuard hold and pays it back to the phone that paid.
+     * Refunds the buyer from the DealGuard hold: back to the wallet or the phone that paid.
+     * `totalMinor` is what the buyer will have had back altogether, this refund included. It names
+     * the request, so a retry after a lost answer is replayed and never paid twice, while a second
+     * refund of the same size still goes through.
      */
-    async refundCheckout(checkoutId: string, amountMinor?: number): Promise<AnbarrCheckout> {
+    async refundCheckout(checkoutId: string, amountMinor: number, totalMinor: number): Promise<AnbarrCheckout> {
       const out = await call(
         'POST',
         '/api/v1/refunds',
-        amountMinor === undefined
-          ? { sessionId: checkoutId, reason: 'ABU Marketplace refund' }
-          : { sessionId: checkoutId, amount: amountMinor / 100, reason: 'ABU Marketplace refund' },
-        // Deterministic: a retried refund after a lost response is replayed, never paid twice.
-        `abu-refund-${checkoutId}-${amountMinor ?? 'all'}`,
+        { sessionId: checkoutId, amount: amountMinor / 100, reason: 'ABU Marketplace refund' },
+        `abu-refund-${checkoutId}-to-${totalMinor}`,
       );
       return session(out);
     },
@@ -425,7 +468,7 @@ export function isFinalPaymentState(state: string): boolean {
 export function failureMessage(state: PaymentState, reason?: string | null): string {
   if (state === 'expired') return 'The payment request timed out before it was approved.';
   if (state === 'cancelled') return 'The payment request was cancelled.';
-  if (reason && /insufficient|balance/i.test(reason)) return 'The mobile-money wallet did not have enough balance.';
-  if (reason && /declin|reject|cancel/i.test(reason)) return 'The payment was declined on the phone.';
+  if (reason && /insufficient|balance/i.test(reason)) return 'The wallet did not have enough balance.';
+  if (reason && /declin|reject|cancel/i.test(reason)) return 'The payment was turned down on the phone.';
   return 'The payment did not go through.';
 }

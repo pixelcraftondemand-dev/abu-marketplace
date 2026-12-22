@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   EMPTY_SALES,
   MERCHANT_FULFILLMENT_ACTIONS,
-  overallOrderStatus,
   readProductInput,
   readStoreProfileInput,
   summarizeOrderItems,
@@ -193,25 +192,6 @@ test('a catalog row filed as Others is placed from its own wording', () => {
 
   assert.equal(toMerchantProduct(row).category, 'Fashion & Footwear');
   assert.equal(toPublicProduct(row, 'Amans', 'Freetown Central').category, 'Fashion & Footwear');
-});
-
-test('the order status follows the stores inside it', () => {
-  assert.equal(overallOrderStatus([]), 'placed');
-  assert.equal(overallOrderStatus(['placed', 'placed']), 'placed');
-  assert.equal(overallOrderStatus(['packed']), 'packed');
-  assert.equal(overallOrderStatus(['packed', 'packed']), 'packed');
-  // One store still preparing keeps the whole order at placed.
-  assert.equal(overallOrderStatus(['packed', 'placed']), 'placed');
-  assert.equal(overallOrderStatus(['placed', 'dispatched']), 'in_transit');
-  assert.equal(overallOrderStatus(['packed', 'dispatched']), 'in_transit');
-  assert.equal(overallOrderStatus(['dispatched']), 'in_transit');
-  assert.equal(overallOrderStatus(['delivered', 'delivered']), 'delivered');
-  // One store still holding the parcel keeps the order open.
-  assert.equal(overallOrderStatus(['delivered', 'dispatched']), 'in_transit');
-  assert.equal(overallOrderStatus(['delivered', 'packed']), 'in_transit');
-  assert.equal(overallOrderStatus(['delivered', 'placed']), 'in_transit');
-  // A cancelled line no longer holds the parcel back.
-  assert.equal(overallOrderStatus(['delivered', 'cancelled']), 'delivered');
 });
 
 test('a merchant can pack, hand over and deliver, but not move backwards', () => {

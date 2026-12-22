@@ -2,13 +2,14 @@ import React from 'react';
 import { Check, CreditCard, Home, Package, ShoppingBag, Truck } from 'lucide-react';
 import type { Order } from '../types';
 import { t } from '../lib/i18n';
+import { orderReached, orderStopped } from '../lib/orderMilestones';
 import { isOnlineMethod } from '../lib/paymentMethods';
 
 type Stage = { key: string; label: string; Icon: typeof Check; done: boolean };
 
 /** The milestones for one order, in order. "Paid" is shown only for orders paid online. */
 export function orderMilestones(order: Order): Stage[] {
-  const rank = { placed: 0, packed: 1, in_transit: 2, delivered: 3 }[order.orderStatus] ?? 0;
+  const rank = orderReached(order);
   const paidOnline = isOnlineMethod(order.paymentMethod);
   const stages: Stage[] = [{ key: 'placed', label: t('Placed'), Icon: ShoppingBag, done: true }];
   if (paidOnline) {
@@ -36,7 +37,8 @@ export const OrderMilestones: React.FC<{ order: Order }> = ({ order }) => {
   const reached = stages.filter((stage) => stage.done).length - 1;
   const current = Math.min(reached + 1, stages.length - 1);
   const fill = stages.length > 1 ? (reached / (stages.length - 1)) * 100 : 100;
-  const finished = reached === stages.length - 1;
+  // Nothing comes next on an order that was cancelled or is with support.
+  const finished = reached === stages.length - 1 || orderStopped(order);
 
   return (
     <div

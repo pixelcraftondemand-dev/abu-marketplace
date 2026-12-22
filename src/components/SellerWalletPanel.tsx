@@ -34,8 +34,8 @@ const shortDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
 /**
- * The seller's wallet: money released to them after delivery, which they can move to their
- * Anbarr Pay wallet, Orange Money or Afrimoney.
+ * What ABU owes a seller or an artisan: money DealGuard released after a delivery or a job,
+ * which they can move to their Anbarr Pay wallet, Orange Money or Afrimoney.
  */
 export const SellerWalletPanel: React.FC<{
   payoutProvider?: string;
@@ -127,7 +127,7 @@ export const SellerWalletPanel: React.FC<{
         <p className="mt-1 text-3xl font-extrabold tabular-nums">{money(wallet.availableSLE)}</p>
         <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
           <div>
-            <p className="text-white/60">{t('Held until delivery')}</p>
+            <p className="text-white/60">{t('Held by DealGuard')}</p>
             <p className="font-bold tabular-nums">{money(wallet.onHoldSLE)}</p>
           </div>
           <div>
@@ -142,7 +142,7 @@ export const SellerWalletPanel: React.FC<{
       </div>
 
       <p className="text-xs text-slate-600 dark:text-slate-400">
-        {t('When a buyer pays with Anbarr Pay, the money lands here once the order is delivered. Move it out whenever you like.')}
+        {t('Money paid with Anbarr Pay lands here once the order is delivered or the job is done. Move it out whenever you like.')}
       </p>
 
       <form
@@ -253,14 +253,14 @@ export const SellerWalletPanel: React.FC<{
         <h3 className="mb-2 font-extrabold text-[#1A242D] dark:text-slate-100">{t('Money in')}</h3>
         {wallet.credits.length === 0 ? (
           <p className="rounded-lg border border-dashed border-slate-300 p-4 text-sm text-slate-500 dark:border-slate-700">
-            {t('Nothing yet. Money from delivered orders paid with Anbarr Pay shows up here.')}
+            {t('Nothing yet.')}
           </p>
         ) : (
           <ul className="divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white dark:divide-slate-800 dark:border-slate-700 dark:bg-[#0E1720]">
             {wallet.credits.map((credit) => (
               <li key={`${credit.orderId}-${credit.sellerId}`} className="flex items-center justify-between gap-3 p-3 text-sm">
                 <div className="min-w-0">
-                  <p className="truncate font-bold">{t('Order {number}', { number: credit.trackingNumber })}</p>
+                  <p className="truncate font-bold">{credit.trackingNumber}</p>
                   <p className="text-xs text-slate-500">{shortDate(credit.createdAt)}</p>
                 </div>
                 <span className="shrink-0 font-bold tabular-nums text-emerald-700 dark:text-emerald-400">+{money(credit.amountSLE)}</span>

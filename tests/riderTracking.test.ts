@@ -7,6 +7,7 @@ import {
   recordRiderPosition,
   storeRiderPosition,
 } from '../server/riderTracking.ts';
+import { runCode } from '../server/riderRuns.ts';
 
 interface FakeRequest {
   method: string;
@@ -72,7 +73,7 @@ function deliveryLookup(order: unknown): void {
 function positionInput(overrides: Record<string, unknown> = {}) {
   return {
     orderId: 'ord-1',
-    riderPhone: '076123456',
+    code: runCode('ord-1'),
     latitude: 8.484,
     longitude: -13.234,
     ...overrides,
@@ -118,30 +119,20 @@ test('a bad order id or coordinate is rejected before the delivery is loaded', a
 
 test('a delivery that does not exist cannot receive a position', async () => {
   deliveryLookup(null);
-  await assert.rejects(() => recordRiderPosition(positionInput()), /does not exist/);
+  await assert.rejects(() => recordRiderPosition(positionInput()), /link does not work/);
 });
 
-test('a delivery with no assigned rider rejects the position', async () => {
-  deliveryLookup({ id: 'ord-1', rider_phone: null, order_status: 'in_transit' });
-  await assert.rejects(() => recordRiderPosition(positionInput()), /No rider has been assigned/);
-});
-
-test('only the phone number assigned to the run may post a position', async () => {
-  deliveryLookup({ id: 'ord-1', rider_phone: '076123456', order_status: 'in_transit' });
-
-  await assert.rejects(
-    () => recordRiderPosition(positionInput({ riderPhone: '076999999' })),
-    /not the rider assigned/,
-  );
-  await assert.rejects(
-    () => recordRiderPosition(positionInput({ riderPhone: undefined })),
-    /not the rider assigned/,
-  );
+test('only the code of this delivery may post its position', async () => {
+  deliveryLookup({ order_status: 'in_transit', delivery_key_hash: null });
+  for (const code of [runCode('ord-2'), '000000', '', undefined, Number(runCode('ord-1'))]) {
+    await assert.rejects(() => recordRiderPosition(positionInput({ code })), /link does not work/);
+  }
+  assert.equal(requests.length, 0, 'a wrong code is refused before anything is read');
 });
 
 test('a closed delivery rejects new positions', async () => {
   for (const status of ['delivered', 'completed', 'cancelled', 'refunded']) {
-    deliveryLookup({ id: 'ord-1', rider_phone: '076123456', order_status: status });
+    deliveryLookup({ order_status: status, delivery_key_hash: null });
     await assert.rejects(
       () => recordRiderPosition(positionInput()),
       /already closed/,
@@ -150,12 +141,12 @@ test('a closed delivery rejects new positions', async () => {
   }
 });
 
-test('the assigned rider stores a fix with formatting ignored and accuracy clamped', async () => {
+test('the rider with the link stores a fix, with a nonsense accuracy clamped', async () => {
   respond = (request) => {
     if (request.table === 'orders') {
       return {
         status: 200,
-        body: { id: 'ord-1', rider_phone: '+232 76 123 456', order_status: 'in_transit' },
+        body: { order_status: 'in_transit', delivery_key_hash: null },
       };
     }
     if (request.table === 'rider_locations' && request.method === 'POST') {
@@ -175,11 +166,11 @@ test('the assigned rider stores a fix with formatting ignored and accuracy clamp
   };
 
   const stored = await recordRiderPosition(
-    positionInput({ riderPhone: '232-76-123-456', latitude: '8.484', longitude: '-13.234', accuracy: '250000' }),
+    positionInput({ latitude: '8.484', longitude: '-13.234', accuracy: '250000' }),
   );
   assert.equal(stored.id, 'loc-1');
 
-  await recordRiderPosition(positionInput({ riderPhone: '232 76 123 456', accuracy: -5 }));
+  await recordRiderPosition(positionInput({ accuracy: -5 }));
 
   const inserts = requests.filter((request) => request.table === 'rider_locations');
   assert.deepEqual(inserts[0].body, {
@@ -196,7 +187,7 @@ test('the assigned rider stores a fix with formatting ignored and accuracy clamp
 test('a failed insert surfaces as a position that could not be stored', async () => {
   respond = (request) => {
     if (request.table === 'orders') {
-      return { status: 200, body: { id: 'ord-1', rider_phone: '076123456', order_status: 'in_transit' } };
+      return { status: 200, body: { order_status: 'in_transit', delivery_key_hash: null } };
     }
     return { status: 500, body: { message: 'insert failed' } };
   };

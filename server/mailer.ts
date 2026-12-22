@@ -43,6 +43,7 @@ export type StoreMailKind =
   | 'order_delivered'
   | 'store_empty_reminder'
   | 'artisan_new_booking'
+  | 'booking_update'
   | 'ops_alert';
 
 // The verified Resend sending domain, so the default sender is deliverable.
@@ -766,11 +767,22 @@ export interface ArtisanBookingMailInput {
   issueDescription?: string | null;
   /** The listing's own fee, already formatted in its currency. */
   feeText: string;
+  /** The customer wants to pay with Anbarr Pay rather than in cash. */
+  paysOnline?: boolean;
+  /** Opens the request itself; without one the link opens the services page. */
+  bookingId?: string | null;
+}
+
+/** A button in an email. `link` is a path on this site. */
+function button(label: string, link: string): string {
+  return `<p style="margin:0 0 16px">
+       <a href="${publicAppBase()}${escapeHtml(link)}" style="display:inline-block;padding:12px 20px;background:#00875A;color:#ffffff;border-radius:8px;font-size:14px;font-weight:700;text-decoration:none">${escapeHtml(label)}</a>
+     </p>`;
 }
 
 /**
- * Builds the "someone wants to book you" notice for an artisan, without sending it. The
- * customer's number is the point of it: the artisan calls them to agree a time.
+ * Builds the "someone wants to book you" notice for an artisan, without sending it. It carries
+ * the customer's number, so they can talk before the artisan accepts or turns it down.
  */
 export function buildArtisanBookingEmail(input: ArtisanBookingMailInput): BuiltEmail {
   const who = escapeHtml(input.ownerName?.trim() || 'there');
@@ -780,18 +792,25 @@ export function buildArtisanBookingEmail(input: ArtisanBookingMailInput): BuiltE
     ['Where', input.location],
     ['When', input.preferredTime?.trim() || 'Not given: ask the customer'],
     ['The job', input.issueDescription?.trim() || 'Not described: ask the customer'],
-    ['Your fee', `${input.feeText}, paid to you in cash`],
+    [
+      'Your fee',
+      input.paysOnline
+        ? `${input.feeText}, paid with Anbarr Pay and held by DealGuard until the job is done`
+        : `${input.feeText}, paid to you in cash`,
+    ],
   ];
+  const link = input.bookingId ? `/?booking=${input.bookingId}` : '/services';
   const html = layout(
     'You have a booking request',
     `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${who},</p>
      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
        Someone wants to book <strong>${escapeHtml(input.serviceTitle)}</strong> on ${BRAND}.
-       Call them to agree a time.
+       Accept it at your price or turn it down. You can call them first.
      </p>
      <div style="margin:0 0 16px;padding:14px 16px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;line-height:1.7">
        ${rows.map(([label, value]) => `<div><strong>${label}:</strong> ${escapeHtml(value)}</div>`).join('\n       ')}
      </div>
+     ${button('Answer the customer', link)}
      <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
        Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.
      </p>`,
@@ -800,10 +819,49 @@ export function buildArtisanBookingEmail(input: ArtisanBookingMailInput): BuiltE
   );
   const text =
     `Hello ${input.ownerName?.trim() || 'there'},\n\n` +
-    `Someone wants to book "${input.serviceTitle}" on ${BRAND}. Call them to agree a time.\n\n` +
+    `Someone wants to book "${input.serviceTitle}" on ${BRAND}. Accept it at your price or turn it down. You can call them first.\n\n` +
     rows.map(([label, value]) => `${label}: ${value}`).join('\n') +
-    `\n\nQuestions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
+    `\n\nAnswer the customer: ${publicAppBase()}${link}\n` +
+    `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
   return { subject, html, text };
+}
+
+export interface BookingUpdateMailInput {
+  to: string;
+  name?: string | null;
+  title: string;
+  body: string;
+  button: string;
+  /** A path on this site. */
+  link: string;
+  side: 'customer' | 'artisan';
+}
+
+/** Builds an email about a booking: the same words as in the person's ABU inbox, and one button. */
+export function buildBookingUpdateEmail(input: BookingUpdateMailInput): BuiltEmail {
+  const who = input.name?.trim() || 'there';
+  const html = layout(
+    escapeHtml(input.title),
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${escapeHtml(who)},</p>
+     <p style="margin:0 0 16px;font-size:14px;line-height:1.6">${escapeHtml(input.body)}</p>
+     ${button(input.button, input.link)}
+     <p style="margin:0;font-size:13px;line-height:1.6;color:#475569">
+       Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.
+     </p>`,
+    input.side === 'customer'
+      ? 'You are receiving this because you booked an artisan on ABU Marketplace.'
+      : 'You are receiving this because you offer a service on ABU Marketplace.',
+    'Your booking',
+  );
+  const text =
+    `Hello ${who},\n\n${input.body}\n\n${input.button}: ${publicAppBase()}${input.link}\n\n` +
+    `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
+  return { subject: input.title, html, text };
+}
+
+export async function sendBookingUpdate(input: BookingUpdateMailInput): Promise<MailResult> {
+  const email = buildBookingUpdateEmail(input);
+  return deliver(input.to, email.subject, 'booking_update', email.html, email.text);
 }
 
 export async function sendArtisanNewBooking(input: ArtisanBookingMailInput): Promise<MailResult> {

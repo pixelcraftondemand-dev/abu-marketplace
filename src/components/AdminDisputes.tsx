@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api, type DisputeRow, type DisputeStatus } from '../services/api';
+import { formatMoney, type CurrencyCode } from '../lib/westAfrica';
 
 interface AdminDisputesProps {
   isOpen: boolean;
@@ -52,12 +53,62 @@ function when(iso: string | null): string {
     : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
 }
 
+const STOOD_AT: Record<string, string> = {
+  placed: 'not packed yet',
+  packed: 'packed',
+  handed_to_rider: 'on the way',
+  in_transit: 'on the way',
+  delivered: 'delivered',
+  completed: 'delivered',
+};
+
+type DisputedOrder = NonNullable<DisputeRow['order']>;
+type Decision = 'resolve' | 'dismiss';
+
+/** Where the buyer's money is, which decides what support can do with it. */
+function moneyNow(order: DisputedOrder, money: (value: number) => string): string {
+  const left = Math.round((order.totalSLE - order.refundedSLE) * 100) / 100;
+  if (order.held) return `DealGuard holds ${money(left)}`;
+  if (order.paymentMethod === 'cash') return 'Paid in cash, so ABU holds no money';
+  return order.refundedSLE >= order.totalSLE ? 'Already refunded' : 'The seller has already been paid';
+}
+
+/** What pressing the button will do, in full, before anyone presses it. */
+function outcome(action: Decision, order: DisputedOrder | null, amount: string, money: (value: number) => string): string {
+  if (!order) return 'This order is no longer on ABU.';
+  const seller = order.kind === 'service' ? 'artisan' : 'seller';
+  const arrived = ['delivered', 'completed'].includes(order.stoodAt);
+  if (action === 'dismiss') {
+    if (!arrived) {
+      return order.held
+        ? `The order carries on and DealGuard keeps holding the money. The ${seller} is paid after delivery, as usual.`
+        : 'The order carries on. No money moves.';
+    }
+    return order.held ? `The ${seller} is paid and the order is finished.` : 'The order is finished. No money moves.';
+  }
+  if (order.held) {
+    return Number(amount) > 0
+      ? `${money(Number(amount))} goes back to the buyer and the ${seller} is paid the rest.`
+      : 'All the money goes back to the buyer.';
+  }
+  return order.paymentMethod === 'cash'
+    ? `The order is closed as refunded. ABU moves no money: the ${seller} gives the cash back.`
+    : `The order is closed as refunded. ABU moves no money: get it back from the ${seller} first.`;
+}
+
+const PhoneLink: React.FC<{ phone: string }> = ({ phone }) =>
+  phone ? (
+    <a href={`tel:${phone.replace(/[^\d+]/g, '')}`} className="font-bold text-[#0B3B60] underline dark:text-[#38BDF8]">
+      {phone}
+    </a>
+  ) : null;
+
 /**
  * The support queue of buyer complaints.
  *
- * Every row is a dispute the buyer opened from their order tracker; opening one has
- * already frozen the order in the disputed state, so this board is the record support
- * works from. It shows who opened it, why, and what the resolution was.
+ * Every row is a report the buyer opened from their order or booking. Opening one stops the
+ * order and keeps its payment where it is, so this board shows what support needs to decide:
+ * the buyer's words, what was bought, who to call, and where the money is.
  */
 export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, onShowToast }) => {
   const [disputes, setDisputes] = useState<DisputeRow[]>([]);
@@ -65,9 +116,10 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
   const [closingId, setClosingId] = useState<string | null>(null);
-  const [closingAction, setClosingAction] = useState<'resolve' | 'dismiss'>('resolve');
+  const [closingAction, setClosingAction] = useState<Decision>('resolve');
   const [resolutionDraft, setResolutionDraft] = useState('');
-  const [settleInEscrow, setSettleInEscrow] = useState(true);
+  /** How much goes back; empty means all of it. */
+  const [amount, setAmount] = useState('');
   const [isSaving, setIsSaving] = useState(false);
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
@@ -95,34 +147,36 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen, filter]);
 
-  const startClosing = (dispute: DisputeRow, action: 'resolve' | 'dismiss') => {
+  const startClosing = (dispute: DisputeRow, action: Decision) => {
     setClosingId(dispute.id);
     setClosingAction(action);
     setResolutionDraft('');
-    setSettleInEscrow(true);
+    setAmount('');
     setActionError('');
     setNotice('');
   };
 
   const handleCloseDispute = async (dispute: DisputeRow) => {
     if (closingAction === 'resolve' && resolutionDraft.trim().length < 5) {
-      setActionError('Add a short resolution note before refunding the buyer');
+      setActionError('Say what you decided and why. The buyer and the seller both read it.');
+      return;
+    }
+    const held = Boolean(dispute.order?.held);
+    const refundAmount = held && closingAction === 'resolve' && amount.trim() ? Number(amount) : undefined;
+    if (refundAmount !== undefined && !(refundAmount > 0)) {
+      setActionError('Enter how much to give back, or leave it empty for all of it.');
       return;
     }
     setIsSaving(true);
     setActionError('');
     try {
-      await api.closeAdminDispute(
-        dispute.id,
-        closingAction,
-        resolutionDraft.trim(),
-        settleInEscrow,
-      );
-      const text = !settleInEscrow
-        ? 'Dispute closed as settled outside ABU.'
-        : closingAction === 'resolve'
-          ? 'Dispute resolved and the buyer refunded.'
-          : 'Dispute dismissed and the vendor paid.';
+      const text = await api.closeAdminDispute(dispute.id, {
+        action: closingAction,
+        resolution: resolutionDraft.trim(),
+        refundAmount,
+        // Without money in DealGuard there is nothing for ABU to move.
+        settleInEscrow: held,
+      });
       setNotice(text);
       onShowToast?.(text);
       setClosingId(null);
@@ -250,6 +304,8 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
 
           {disputes.map((dispute) => {
             const style = STATUS_STYLES[dispute.status] || STATUS_STYLES.open;
+            const order = dispute.order;
+            const money = (value: number) => formatMoney(value, (order?.currency || 'SLE') as CurrencyCode);
             return (
               <article
                 key={dispute.id}
@@ -258,8 +314,13 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                 <div className="flex flex-wrap items-start justify-between gap-2">
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <span className="font-mono slashed-zero text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
-                      {dispute.order_id}
+                      {order?.trackingNumber || dispute.order_id}
                     </span>
+                    {order?.kind === 'service' && (
+                      <span className="rounded-full border border-slate-300 px-2 py-0.5 text-[10px] font-bold text-slate-600 dark:border-slate-600 dark:text-slate-300">
+                        Artisan job
+                      </span>
+                    )}
                     <span
                       className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-bold ${style.className}`}
                     >
@@ -267,19 +328,56 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                       {style.label}
                     </span>
                   </div>
-                  <span className="whitespace-nowrap text-[10px] font-semibold text-slate-400">
+                  <span className="whitespace-nowrap text-[11px] font-semibold text-slate-500 dark:text-slate-400">
                     {when(dispute.created_at)}
                   </span>
                 </div>
 
-                <p className="mt-2 whitespace-pre-wrap text-[12px] leading-relaxed text-slate-700 dark:text-slate-200">
-                  {dispute.reason}
+                <p className="mt-2 whitespace-pre-wrap break-words text-sm leading-relaxed text-slate-800 dark:text-slate-100">
+                  “{dispute.reason}”
                 </p>
 
-                <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] text-slate-500 dark:text-slate-400">
-                  <span>Opened by {dispute.opened_by_role || 'buyer'}</span>
-                  <span className="font-mono slashed-zero">{dispute.opened_by}</span>
-                </div>
+                {order && (
+                  <dl className="mt-3 grid gap-x-4 gap-y-2 text-xs text-slate-700 dark:text-slate-200 sm:grid-cols-2">
+                    <div>
+                      <dt className="font-bold text-slate-500 dark:text-slate-400">Order</dt>
+                      {order.items.map((item, index) => (
+                        <dd key={index} className={item.status === 'cancelled' ? 'line-through opacity-60' : undefined}>
+                          {item.quantity} × {item.title}, {money(item.amountSLE)}
+                        </dd>
+                      ))}
+                      <dd className="font-bold">
+                        Total {money(order.totalSLE)}
+                        {order.refundedSLE > 0 ? `, ${money(order.refundedSLE)} given back` : ''}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold text-slate-500 dark:text-slate-400">Money</dt>
+                      <dd className={order.held ? 'font-bold text-[#00704A] dark:text-[#8df7c1]' : undefined}>
+                        {moneyNow(order, money)}
+                      </dd>
+                      <dd>When reported: {STOOD_AT[order.stoodAt] || order.stoodAt}</dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold text-slate-500 dark:text-slate-400">Buyer</dt>
+                      <dd>
+                        {order.buyerName || 'No name'} <PhoneLink phone={order.buyerPhone} />
+                      </dd>
+                    </div>
+                    <div>
+                      <dt className="font-bold text-slate-500 dark:text-slate-400">
+                        {order.kind === 'service' ? 'Artisan' : order.sellers.length > 1 ? 'Sellers' : 'Seller'}
+                      </dt>
+                      {order.sellers.length === 0 && <dd>Not on ABU any more</dd>}
+                      {order.sellers.map((seller, index) => (
+                        <dd key={index} className="break-words">
+                          {seller.name} <PhoneLink phone={seller.phone} />
+                          {seller.email && <span className="block text-slate-500 dark:text-slate-400">{seller.email}</span>}
+                        </dd>
+                      ))}
+                    </div>
+                  </dl>
+                )}
 
                 {dispute.status !== 'open' && (
                   <div className="mt-2 rounded-lg bg-slate-50 p-2 text-[11px] text-slate-700 dark:bg-[#15222E] dark:text-slate-300">
@@ -296,21 +394,38 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                   <div className="mt-3 border-t border-slate-200 pt-2.5 dark:border-[#1E2E3D]">
                     {closingId === dispute.id ? (
                       <div className="space-y-2">
-                        <p className="text-[11px] font-bold text-slate-800 dark:text-slate-100">
-                          {closingAction === 'resolve'
-                            ? 'Resolve and refund the buyer'
-                            : 'Dismiss and pay the vendor'}
+                        <p className="text-sm font-bold text-slate-800 dark:text-slate-100">
+                          {closingAction === 'resolve' ? 'The buyer is right' : 'Close without a refund'}
                         </p>
+                        {closingAction === 'resolve' && order?.held && (
+                          <label className="block text-xs font-semibold text-slate-600 dark:text-slate-300">
+                            How much goes back to the buyer ({order.currency}). Leave it empty for all of it.
+                            <input
+                              type="number"
+                              inputMode="decimal"
+                              min="0"
+                              step="0.01"
+                              value={amount}
+                              onChange={(event) => {
+                                setAmount(event.target.value);
+                                setActionError('');
+                              }}
+                              aria-label="Amount to give back"
+                              placeholder={String(Math.round((order.totalSLE - order.refundedSLE) * 100) / 100)}
+                              className="mt-1 block h-10 w-full rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 focus:border-[#00875A] dark:border-[#1E4366] dark:bg-[#041424] dark:text-white sm:max-w-48"
+                            />
+                          </label>
+                        )}
                         <label
                           htmlFor={`dispute-resolution-${dispute.id}`}
-                          className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300"
+                          className="block text-xs font-semibold text-slate-600 dark:text-slate-300"
                         >
-                          Resolution note
-                          {closingAction === 'resolve' ? ' (required)' : ' (optional)'}
+                          What you decided and why
+                          {closingAction === 'resolve' ? '' : ' (optional)'}. The buyer and the seller both read this.
                         </label>
                         <textarea
                           id={`dispute-resolution-${dispute.id}`}
-                          aria-label="Resolution note"
+                          aria-label="What you decided and why"
                           value={resolutionDraft}
                           onChange={(event) => {
                             setResolutionDraft(event.target.value);
@@ -318,23 +433,11 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                           }}
                           rows={2}
                           maxLength={500}
-                          placeholder="What was decided and why"
-                          className="w-full rounded-lg border border-slate-300 bg-white p-2 text-xs text-slate-900 focus:border-[#00875A] dark:border-[#1E4366] dark:bg-[#041424] dark:text-white"
+                          className="w-full rounded-lg border border-slate-300 bg-white p-2 text-sm text-slate-900 focus:border-[#00875A] dark:border-[#1E4366] dark:bg-[#041424] dark:text-white"
                         />
-                        <label className="flex items-start gap-2 text-[11px] font-semibold text-slate-600 dark:text-slate-300">
-                          <input
-                            type="checkbox"
-                            checked={!settleInEscrow}
-                            onChange={(event) => setSettleInEscrow(!event.target.checked)}
-                            className="mt-0.5 h-3.5 w-3.5 accent-[#0B3B60]"
-                          />
-                          <span>
-                            Payment was already settled outside ABU
-                            <span className="block font-normal text-slate-500 dark:text-slate-400">
-                              Closes the case without moving escrow funds.
-                            </span>
-                          </span>
-                        </label>
+                        <p className="rounded-lg bg-slate-50 p-2 text-xs font-semibold text-slate-700 dark:bg-[#15222E] dark:text-slate-200">
+                          {outcome(closingAction, order, amount, money)}
+                        </p>
                         {actionError && (
                           <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-300">{actionError}</p>
                         )}
@@ -343,7 +446,7 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                             type="button"
                             onClick={() => void handleCloseDispute(dispute)}
                             disabled={isSaving}
-                            className={`flex h-8 items-center gap-1.5 rounded-lg px-3 text-[11px] font-bold text-white disabled:opacity-50 ${
+                            className={`flex h-10 items-center gap-1.5 rounded-lg px-4 text-xs font-bold text-white disabled:opacity-50 ${
                               closingAction === 'resolve'
                                 ? 'bg-rose-600 hover:bg-rose-700'
                                 : 'bg-[#00875A] hover:bg-[#00704A]'
@@ -356,11 +459,7 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                             ) : (
                               <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
                             )}
-                            {isSaving
-                              ? 'Saving…'
-                              : closingAction === 'resolve'
-                                ? 'Confirm resolve'
-                                : 'Confirm dismiss'}
+                            {isSaving ? 'Saving…' : 'Confirm'}
                           </button>
                           <button
                             type="button"
@@ -370,36 +469,27 @@ export const AdminDisputes: React.FC<AdminDisputesProps> = ({ isOpen, onClose, o
                               setActionError('');
                             }}
                             disabled={isSaving}
-                            className="h-8 rounded-lg border border-slate-300 px-3 text-[11px] font-bold text-slate-600 disabled:opacity-50 dark:border-[#1E2E3D] dark:text-slate-300"
+                            className="h-10 rounded-lg border border-slate-300 px-4 text-xs font-bold text-slate-600 disabled:opacity-50 dark:border-[#1E2E3D] dark:text-slate-300"
                           >
                             Cancel
                           </button>
                         </div>
-                        <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                          {!settleInEscrow
-                            ? `No money will move; the order is closed as ${
-                                closingAction === 'resolve' ? 'refunded' : 'completed'
-                              }.`
-                            : closingAction === 'resolve'
-                              ? 'This refunds the buyer from escrow and closes the order as refunded.'
-                              : 'This releases the escrow funds to the vendor and closes the order as completed.'}
-                        </p>
                       </div>
                     ) : (
                       <div className="flex flex-wrap items-center gap-2">
                         <button
                           type="button"
                           onClick={() => startClosing(dispute, 'resolve')}
-                          className="h-8 rounded-lg bg-rose-600 px-3 text-[11px] font-bold text-white hover:bg-rose-700"
+                          className="h-10 rounded-lg bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700"
                         >
-                          Resolve &amp; refund
+                          Refund the buyer
                         </button>
                         <button
                           type="button"
                           onClick={() => startClosing(dispute, 'dismiss')}
-                          className="h-8 rounded-lg border border-[#00875A] px-3 text-[11px] font-bold text-[#00704A] hover:bg-[#F1FBF5] dark:text-[#8df7c1] dark:hover:bg-[#06301f]"
+                          className="h-10 rounded-lg border border-[#00875A] px-4 text-xs font-bold text-[#00704A] hover:bg-[#F1FBF5] dark:text-[#8df7c1] dark:hover:bg-[#06301f]"
                         >
-                          Dismiss &amp; release funds
+                          Close without a refund
                         </button>
                       </div>
                     )}

@@ -128,10 +128,10 @@ export const AdminWithdrawals: React.FC<{ onShowToast: (msg: string) => void }> 
                 </p>
                 {row.accountName && <p className="text-xs text-slate-500">Name: {row.accountName}</p>}
                 <p className="text-xs text-slate-500">
-                  Asked {when(row.createdAt)} · seller {row.ownerId}
+                  {row.sellerName || row.ownerId}, asked {when(row.createdAt)}
                 </p>
                 {row.status === 'paid' && (
-                  <p className="text-xs text-emerald-700">Sent {when(row.decidedAt)} · ref {row.reference}</p>
+                  <p className="text-xs text-emerald-700">Sent {when(row.decidedAt)}, reference {row.reference}</p>
                 )}
                 {row.status === 'rejected' && (
                   <p className="text-xs text-rose-700">Turned down {when(row.decidedAt)}: {row.note}</p>

@@ -11,8 +11,16 @@ export type NotificationType =
   | 'order_cancelled'
   | 'order_disputed'
   | 'order_funds_released'
+  | 'order_refunded'
   | 'booking_new'
+  | 'booking_accepted'
+  | 'booking_declined'
+  | 'booking_paid'
+  | 'booking_started'
+  | 'booking_done'
+  | 'booking_completed'
   | 'booking_cancelled'
+  | 'booking_disputed'
   | 'booking_funds_released'
   | 'payment_secured'
   | 'order_delivered'
@@ -32,14 +40,28 @@ const CATEGORY_TYPES: Record<Exclude<NotificationCategory, 'all'>, NotificationT
     'order_cancelled',
     'order_disputed',
     'order_funds_released',
+    'order_refunded',
     'order_delivered',
     'payment_secured',
   ],
-  services: ['booking_new', 'booking_cancelled', 'booking_funds_released'],
+  services: [
+    'booking_new',
+    'booking_accepted',
+    'booking_declined',
+    'booking_paid',
+    'booking_started',
+    'booking_done',
+    'booking_completed',
+    'booking_cancelled',
+    'booking_disputed',
+    'booking_funds_released',
+  ],
   payments: [
     'payment_secured',
     'order_paid_in_escrow',
     'order_funds_released',
+    'order_refunded',
+    'booking_paid',
     'booking_funds_released',
   ],
   system: ['system'],
@@ -121,7 +143,7 @@ export async function notificationHistory(
   return { count: count ?? rows.length, lastAt: rows[0]?.created_at ?? null };
 }
 
-export type OrderMilestone = 'placed' | 'packed' | 'dispatched' | 'delivered' | 'cancelled';
+export type OrderMilestone = 'placed' | 'packed' | 'dispatched' | 'delivered';
 
 /**
  * The one line a buyer sees as their parcel moves. The popup in the storefront and the
@@ -150,11 +172,6 @@ export const ORDER_MILESTONE_COPY: Record<
     type: 'order_delivered',
     title: 'Delivered',
     body: 'Your order has been delivered. We hope you enjoy it.',
-  },
-  cancelled: {
-    type: 'order_cancelled',
-    title: 'Order cancelled',
-    body: 'This order was cancelled. Any payment held in escrow is being returned.',
   },
 };
 

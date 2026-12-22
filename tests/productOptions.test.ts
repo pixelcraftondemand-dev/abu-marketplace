@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { cartItemKey, getProductOptions, withAddedCartLine } from '../src/lib/productOptions.ts';
+import { cartItemKey, getProductOptions, isSoldOut, roomInCart, withAddedCartLine } from '../src/lib/productOptions.ts';
 import type { Product } from '../src/types.ts';
 
 const makeProduct = (overrides: Partial<Product>): Product => ({
@@ -84,6 +84,21 @@ test('different sizes of one product stay separate lines', () => {
   const both = withAddedCartLine(medium, kaftan, 1, 'L');
   assert.equal(both.length, 2);
   assert.deepEqual(both.map((item) => item.variant), ['M', 'L']);
+});
+
+test('nobody can put more in the cart than the seller has', () => {
+  const lastThree = { ...kaftan, stockCount: 3 };
+  const cart = withAddedCartLine([], lastThree, 2, 'M');
+  assert.equal(roomInCart(cart, lastThree), 1);
+  // Every size comes out of the same stock.
+  const full = withAddedCartLine(cart, lastThree, 5, 'L');
+  assert.deepEqual(full.map((item) => [item.variant, item.quantity]), [['M', 2], ['L', 1]]);
+  assert.equal(withAddedCartLine(full, lastThree, 1, 'M'), full, 'nothing changes when there is no room');
+  assert.equal(roomInCart(full, phone), 10, 'another product has its own stock');
+
+  assert.equal(isSoldOut(lastThree), false);
+  assert.equal(isSoldOut({ ...phone, stockCount: 0 }), true);
+  assert.deepEqual(withAddedCartLine([], { ...phone, stockCount: 0 }, 1), []);
 });
 
 test('cart lines are kept separate per chosen size', () => {

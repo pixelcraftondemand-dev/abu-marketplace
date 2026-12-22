@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { CheckCircle2, Clock, MapPin, Phone, RefreshCw, Truck, UserCheck } from 'lucide-react';
+import { CheckCircle2, Loader2, Phone, RefreshCw, Truck } from 'lucide-react';
 import { api, type AdminOrderRow } from '../services/api';
+import { formatMoney } from '../lib/westAfrica';
+import { BOX, Problem, actionButton, useSend } from './FeedbackForms';
+import { RiderLink } from './RiderLink';
 
 interface AdminOrdersBoardProps {
   onShowToast: (msg: string) => void;
@@ -8,18 +11,40 @@ interface AdminOrdersBoardProps {
 
 const FILTERS: Array<{ value: string; label: string }> = [
   { value: 'all', label: 'All orders' },
-  { value: 'placed', label: 'Awaiting dispatch' },
-  { value: 'in_transit', label: 'In transit' },
+  { value: 'placed', label: 'To pack' },
+  { value: 'packed', label: 'Ready to go' },
+  { value: 'in_transit', label: 'On the way' },
+  { value: 'disputed', label: 'Reported' },
   { value: 'delivered', label: 'Delivered' },
   { value: 'cancelled', label: 'Cancelled' },
 ];
 
-const STATUS_STYLES: Record<string, { label: string; className: string }> = {
-  placed: { label: 'Placed', className: 'bg-[#FFF4E5] text-[#8a4b00]' },
-  in_transit: { label: 'In transit', className: 'bg-[#eaf5ff] text-[#0B3B60]' },
-  delivered: { label: 'Delivered', className: 'bg-[#F1FBF5] text-[#00704A]' },
-  cancelled: { label: 'Cancelled', className: 'bg-[#ffdad6] text-[#ba1a1a]' },
+const AMBER = 'bg-[#FFF4E5] text-[#8a4b00] dark:bg-amber-950/40 dark:text-amber-200';
+const BLUE = 'bg-[#eaf5ff] text-[#0B3B60] dark:bg-sky-950/40 dark:text-sky-200';
+const GREEN = 'bg-[#F1FBF5] text-[#00704A] dark:bg-emerald-950/40 dark:text-emerald-200';
+const RED = 'bg-[#ffdad6] text-[#ba1a1a] dark:bg-red-950/40 dark:text-red-300';
+
+const STATUS: Record<string, { label: string; className: string }> = {
+  placed: { label: 'Placed', className: AMBER },
+  packed: { label: 'Packed', className: BLUE },
+  in_transit: { label: 'On the way', className: BLUE },
+  delivered: { label: 'Delivered', className: GREEN },
+  completed: { label: 'Completed', className: GREEN },
+  disputed: { label: 'Reported', className: RED },
+  cancelled: { label: 'Cancelled', className: RED },
+  refunded: { label: 'Refunded', className: RED },
 };
+
+const PAYMENT: Record<AdminOrderRow['payment'], string> = {
+  cash: 'cash on delivery',
+  waiting: 'not paid yet',
+  held: 'held by DealGuard',
+  paid: 'seller paid',
+  refunded: 'given back',
+};
+
+const CONFIRMED_BY: Record<string, string> = { customer: 'the buyer', merchant: 'the seller', rider: 'the rider' };
+const OPEN = ['placed', 'packed', 'in_transit'];
 
 function when(iso: string): string {
   const date = new Date(iso);
@@ -29,84 +54,44 @@ function when(iso: string): string {
 }
 
 /**
- * The operations board: every order, its courier and who closed it.
+ * Every order: where it stands, where its money is, and who carries it.
  *
- * This is where dispatch is actually run from — an admin reads the queue and puts a named
- * rider on a delivery, which the buyer then sees in their tracker.
+ * Dispatch runs from here. Staff name a rider for an order, which the buyer then sees in their
+ * tracker, and send that rider the delivery's link.
  */
 export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast }) => {
   const [filter, setFilter] = useState('all');
   const [rows, setRows] = useState<AdminOrderRow[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState('');
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [riderName, setRiderName] = useState('');
-  const [riderPhone, setRiderPhone] = useState('');
-  const [isSaving, setIsSaving] = useState(false);
 
-  const load = useCallback(
-    async (status: string) => {
-      setIsLoading(true);
-      setError('');
-      try {
-        const data = await api.getAdminOrders(status);
-        setRows(data);
-      } catch (err) {
-        setError(err instanceof Error ? err.message : 'Could not load the order board');
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [],
-  );
+  const load = useCallback(async (group: string) => {
+    setIsLoading(true);
+    setError('');
+    try {
+      setRows(await api.getAdminOrders(group));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not load the orders');
+    } finally {
+      setIsLoading(false);
+    }
+  }, []);
 
   useEffect(() => {
     void load(filter);
   }, [filter, load]);
 
-  const startAssign = (row: AdminOrderRow) => {
-    setEditingId(row.id);
-    setRiderName(row.riderName || '');
-    setRiderPhone(row.riderPhone || '');
-    setError('');
-  };
-
-  const handleAssign = async (event: React.FormEvent, orderId: string) => {
-    event.preventDefault();
-    setIsSaving(true);
-    try {
-      await api.assignAdminRider(orderId, {
-        riderName: riderName.trim(),
-        riderPhone: riderPhone.trim(),
-      });
-      // The board is the record of who is riding, so it is updated from the server reply
-      // rather than from the form.
-      await load(filter);
-      setEditingId(null);
-      onShowToast(`${riderName.trim()} is now on this delivery`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not assign the rider');
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-extrabold text-[#1A242D] dark:text-white">Dispatch & delivery</h3>
-          <p className="text-[11px] text-[#5B6773] dark:text-slate-400">
-            Assign a rider to any order, and see who confirmed each delivery.
-          </p>
-        </div>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-extrabold text-[#1A242D] dark:text-white">Orders</h3>
         <button
           type="button"
           onClick={() => void load(filter)}
           disabled={isLoading}
-          className="flex items-center gap-1.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] px-3 py-1.5 text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:border-[#0B3B60] disabled:opacity-50 cursor-pointer"
+          className="flex h-10 cursor-pointer items-center gap-1.5 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] hover:border-[#0B3B60] disabled:opacity-50 dark:border-[#1E2E3D] dark:text-[#38BDF8]"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+          <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
           Refresh
         </button>
       </div>
@@ -117,10 +102,11 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
             key={entry.value}
             type="button"
             onClick={() => setFilter(entry.value)}
-            className={`rounded-full px-3 py-1.5 text-[11px] font-bold cursor-pointer transition-colors ${
+            aria-pressed={filter === entry.value}
+            className={`cursor-pointer rounded-full px-3 py-2 text-xs font-bold transition-colors ${
               filter === entry.value
                 ? 'bg-[#0B3B60] text-white'
-                : 'bg-[#F4F6F8] dark:bg-[#111D27] text-[#41474d] dark:text-slate-300 hover:bg-[#E3E9EF] dark:hover:bg-[#1E2E3D]'
+                : 'bg-[#F4F6F8] text-[#41474d] hover:bg-[#E3E9EF] dark:bg-[#111D27] dark:text-slate-300 dark:hover:bg-[#1E2E3D]'
             }`}
           >
             {entry.label}
@@ -128,137 +114,166 @@ export const AdminOrdersBoard: React.FC<AdminOrdersBoardProps> = ({ onShowToast 
         ))}
       </div>
 
-      {error && (
-        <div className="rounded border border-[#ffdad6] bg-[#ffdad6]/40 p-3 text-xs font-semibold text-[#ba1a1a]">
-          {error}
-        </div>
-      )}
+      {error && <Problem>{error}</Problem>}
 
-      {isLoading && rows.length === 0 ? (
-        <div className="rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-8 text-center text-xs text-[#5B6773] dark:text-slate-400">
-          Loading the order board…
-        </div>
-      ) : rows.length === 0 ? (
-        <div className="rounded border border-[#E7ECF0] dark:border-[#1E2E3D] p-8 text-center text-xs text-[#5B6773] dark:text-slate-400">
-          No orders in this view.
-        </div>
+      {rows.length === 0 ? (
+        !error && (
+          <p className="rounded border border-[#E7ECF0] p-8 text-center text-sm text-[#5B6773] dark:border-[#1E2E3D] dark:text-slate-400">
+            {isLoading ? 'Loading the orders…' : 'No orders here.'}
+          </p>
+        )
       ) : (
         <div className="space-y-2">
-          {rows.map((row) => {
-            const status = STATUS_STYLES[row.orderStatus] || {
-              label: row.orderStatus,
-              className: 'bg-[#F4F6F8] text-[#41474d]',
-            };
-            return (
-              <div
-                key={row.id}
-                className="rounded-lg border border-[#E7ECF0] dark:border-[#1E2E3D] bg-white dark:bg-[#0F1B26] p-3"
-              >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono slashed-zero text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
-                        {row.trackingNumber || row.id}
-                      </span>
-                      <span className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${status.className}`}>
-                        {status.label}
-                      </span>
-                    </div>
-                    <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-[#5B6773] dark:text-slate-400">
-                      <span className="font-semibold text-[#1A242D] dark:text-slate-200">
-                        {row.recipientName || 'Recipient not recorded'}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <MapPin className="w-3 h-3" aria-hidden="true" />
-                        {row.destinationId}
-                      </span>
-                      <span className="flex items-center gap-1">
-                        <Clock className="w-3 h-3" aria-hidden="true" />
-                        {when(row.createdAt)}
-                      </span>
-                    </div>
-                    <div className="mt-1 text-[11px] text-[#5B6773] dark:text-slate-400">
-                      {row.riderName ? (
-                        <span className="flex items-center gap-1">
-                          <Truck className="w-3 h-3 text-[#00875A]" aria-hidden="true" />
-                          <span className="font-semibold text-[#1A242D] dark:text-slate-200">{row.riderName}</span>
-                          {row.riderPhone && (
-                            <span className="flex items-center gap-0.5">
-                              <Phone className="w-3 h-3" aria-hidden="true" />
-                              +232 {row.riderPhone}
-                            </span>
-                          )}
-                        </span>
-                      ) : (
-                        <span>No rider assigned yet</span>
-                      )}
-                      {row.deliveryConfirmedBy && (
-                        <span className="ml-2 inline-flex items-center gap-1 font-semibold text-[#00704A]">
-                          <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                          Confirmed by {row.deliveryConfirmedBy}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-
-                  {editingId !== row.id && (
-                    <button
-                      type="button"
-                      onClick={() => startAssign(row)}
-                      className="flex items-center gap-1.5 rounded bg-[#0B3B60] hover:bg-[#002541] px-3 py-1.5 text-[11px] font-bold text-white cursor-pointer"
-                    >
-                      <UserCheck className="w-3.5 h-3.5" aria-hidden="true" />
-                      {row.riderName ? 'Replace rider' : 'Assign rider'}
-                    </button>
-                  )}
-                </div>
-
-                {editingId === row.id && (
-                  <form
-                    onSubmit={(event) => void handleAssign(event, row.id)}
-                    className="mt-2 grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto_auto] gap-2 border-t border-[#E7ECF0] dark:border-[#1E2E3D] pt-2"
-                  >
-                    <input
-                      type="text"
-                      value={riderName}
-                      onChange={(event) => setRiderName(event.target.value)}
-                      required
-                      maxLength={120}
-                      placeholder="Rider name"
-                      aria-label="Rider name"
-                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60]"
-                    />
-                    <input
-                      type="tel"
-                      value={riderPhone}
-                      onChange={(event) => setRiderPhone(event.target.value)}
-                      required
-                      maxLength={40}
-                      placeholder="Rider phone (e.g. 076 123 456)"
-                      aria-label="Rider phone number"
-                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] px-2 text-xs text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60]"
-                    />
-                    <button
-                      type="submit"
-                      disabled={isSaving}
-                      className="h-8 rounded bg-[#00875A] hover:bg-[#00704A] px-3 text-[11px] font-bold text-white disabled:opacity-50 cursor-pointer"
-                    >
-                      {isSaving ? 'Saving…' : 'Save'}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setEditingId(null)}
-                      className="h-8 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] px-3 text-[11px] font-bold text-[#41474d] dark:text-slate-300 hover:bg-[#F4F6F8] dark:hover:bg-[#1E2E3D] cursor-pointer"
-                    >
-                      Cancel
-                    </button>
-                  </form>
-                )}
-              </div>
-            );
-          })}
+          {rows.map((row) => (
+            <OrderRow
+              key={row.id}
+              row={row}
+              onSaved={async (message) => {
+                await load(filter);
+                onShowToast(message);
+              }}
+            />
+          ))}
         </div>
       )}
     </div>
+  );
+};
+
+const OrderRow: React.FC<{ row: AdminOrderRow; onSaved: (message: string) => Promise<void> }> = ({ row, onSaved }) => {
+  const [editing, setEditing] = useState(false);
+  const status = STATUS[row.orderStatus] || { label: row.orderStatus, className: BLUE };
+  const open = OPEN.includes(row.orderStatus);
+
+  return (
+    <article className="space-y-2 rounded-lg border border-[#E7ECF0] bg-white p-3 text-xs text-[#41474d] dark:border-[#1E2E3D] dark:bg-[#0F1B26] dark:text-slate-300">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <strong className="text-sm text-[#0B3B60] dark:text-[#38BDF8]">{row.trackingNumber || row.id}</strong>
+          <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${status.className}`}>{status.label}</span>
+        </div>
+        <span>
+          <strong className="text-[#1A242D] dark:text-slate-100">{formatMoney(row.totalSLE, row.currency)}</strong>,{' '}
+          {row.payment === 'cash' && !open ? 'cash' : PAYMENT[row.payment]}
+        </span>
+      </div>
+      <p>
+        <strong className="text-[#1A242D] dark:text-slate-200">{row.recipientName || 'No name'}</strong> in {row.destinationName}
+        {row.phone && (
+          <>
+            {', '}
+            <a href={`tel:${row.phone.replace(/[^\d+]/g, '')}`} className="font-bold text-[#0B3B60] underline dark:text-[#38BDF8]">
+              {row.phone}
+            </a>
+          </>
+        )}
+        <span className="block text-[#5B6773] dark:text-slate-400">{when(row.createdAt)}</span>
+      </p>
+
+      {(row.riderName || open) && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="flex items-center gap-1.5">
+            <Truck className="h-4 w-4 text-[#00875A]" aria-hidden="true" />
+            {row.riderName ? (
+              <>
+                <strong className="text-[#1A242D] dark:text-slate-200">{row.riderName}</strong>
+                {row.riderPhone && (
+                  <a href={`tel:${row.riderPhone.replace(/[^\d+]/g, '')}`} className="flex items-center gap-1 underline">
+                    <Phone className="h-3 w-3" aria-hidden="true" />
+                    {row.riderPhone}
+                  </a>
+                )}
+              </>
+            ) : (
+              'No rider named'
+            )}
+          </p>
+          {open && !editing && (
+            <button
+              type="button"
+              onClick={() => setEditing(true)}
+              className="h-10 cursor-pointer rounded border border-[#0B3B60] px-3 font-bold text-[#0B3B60] hover:bg-[#eaf5ff] dark:border-[#2A3E50] dark:text-[#38BDF8] dark:hover:bg-[#1E2E3D]"
+            >
+              {row.riderName ? 'Change the rider' : 'Name a rider'}
+            </button>
+          )}
+        </div>
+      )}
+      {row.deliveryConfirmedBy && (
+        <p className="flex items-center gap-1.5 font-semibold text-[#00704A] dark:text-[#8df7c1]">
+          <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+          Confirmed by {CONFIRMED_BY[row.deliveryConfirmedBy] || row.deliveryConfirmedBy}
+        </p>
+      )}
+
+      {editing && (
+        <RiderForm
+          row={row}
+          onSaved={async (name) => {
+            setEditing(false);
+            await onSaved(`${name} is carrying ${row.trackingNumber}`);
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      )}
+      {!editing && open && row.riderName && row.riderCode && (
+        <RiderLink run={{ order: row.trackingNumber, code: row.riderCode }} riderPhone={row.riderPhone} />
+      )}
+    </article>
+  );
+};
+
+const RiderForm: React.FC<{
+  row: AdminOrderRow;
+  onSaved: (name: string) => Promise<void>;
+  onCancel: () => void;
+}> = ({ row, onSaved, onCancel }) => {
+  const [name, setName] = useState(row.riderName || '');
+  const [phone, setPhone] = useState(row.riderPhone || '');
+  const { sending, problem, send } = useSend('Could not save the rider. Please try again.');
+
+  return (
+    <form
+      className="space-y-2"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send(async () => {
+          await api.assignAdminRider(row.id, { riderName: name.trim(), riderPhone: phone.trim() });
+          await onSaved(name.trim());
+        });
+      }}
+    >
+      <div className="grid gap-2 sm:grid-cols-2">
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          required
+          maxLength={120}
+          placeholder="Rider’s name"
+          aria-label="Rider name"
+          className={BOX}
+        />
+        <input
+          type="tel"
+          value={phone}
+          onChange={(event) => setPhone(event.target.value)}
+          required
+          maxLength={40}
+          placeholder="Rider’s phone, 076 123 456"
+          aria-label="Rider phone number"
+          className={BOX}
+        />
+      </div>
+      {problem && <Problem>{problem}</Problem>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={sending} aria-busy={sending} className={actionButton('green')}>
+          {sending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" />}
+          Save
+        </button>
+        <button type="button" onClick={onCancel} disabled={sending} className={`${actionButton('quiet')} max-w-28`}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 };

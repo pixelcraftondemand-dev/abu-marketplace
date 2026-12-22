@@ -7,6 +7,7 @@ import {
   Package,
   PackageCheck,
   ShieldCheck,
+  Undo2,
   Wallet,
   Wrench,
   XCircle,
@@ -20,8 +21,7 @@ interface NotificationIconProps {
 
 /** A round, colour-coded icon for a notification type. */
 export const NotificationIcon: React.FC<NotificationIconProps> = ({ type, size = 'sm' }) => {
-  const Icon = iconFor(type);
-  const tone = toneFor(type);
+  const [Icon, tone] = lookOf(type);
   const box = size === 'md' ? 'h-10 w-10' : 'h-8 w-8';
   const glyph = size === 'md' ? 'h-5 w-5' : 'h-4 w-4';
 
@@ -32,28 +32,35 @@ export const NotificationIcon: React.FC<NotificationIconProps> = ({ type, size =
   );
 };
 
-function iconFor(type: string) {
-  if (type === 'payment_secured' || type === 'order_paid_in_escrow') return ShieldCheck;
-  if (type === 'order_funds_released' || type === 'booking_funds_released') return Wallet;
-  if (type === 'order_delivered' || type === 'order_confirmed') return CheckCircle2;
-  if (type === 'order_packed' || type === 'order_handed_to_rider' || type === 'order_in_transit') return PackageCheck;
-  if (type === 'order_cancelled' || type === 'booking_cancelled') return XCircle;
-  if (type === 'order_disputed') return AlertTriangle;
-  if (type === 'booking_new' || type === 'booking_funds_released') return CalendarCheck;
-  if (type === 'system') return BellRing;
-  if (type.startsWith('order_')) return Package;
-  return Wrench;
-}
+const RED = 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300';
+const GREEN = 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
+const GREY = 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300';
+const BLUE = 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300';
 
-function toneFor(type: string): string {
-  if (type === 'order_cancelled' || type === 'booking_cancelled' || type === 'order_disputed') {
-    return 'bg-rose-100 text-rose-700 dark:bg-rose-500/15 dark:text-rose-300';
-  }
-  if (type === 'payment_secured' || type === 'order_paid_in_escrow' || type === 'order_funds_released' || type === 'booking_funds_released') {
-    return 'bg-emerald-100 text-emerald-700 dark:bg-emerald-500/15 dark:text-emerald-300';
-  }
-  if (type === 'system') {
-    return 'bg-slate-100 text-slate-600 dark:bg-white/10 dark:text-slate-300';
-  }
-  return 'bg-sky-100 text-sky-700 dark:bg-sky-500/15 dark:text-sky-300';
+/** Orders and jobs share their endings ("order_paid…", "booking_paid"), so one list covers both. */
+const LOOKS: Record<string, [icon: typeof Package, tone: string]> = {
+  payment_secured: [ShieldCheck, GREEN],
+  paid_in_escrow: [ShieldCheck, GREEN],
+  paid: [ShieldCheck, GREEN],
+  funds_released: [Wallet, GREEN],
+  refunded: [Undo2, GREEN],
+  delivered: [CheckCircle2, BLUE],
+  confirmed: [CheckCircle2, BLUE],
+  accepted: [CheckCircle2, GREEN],
+  done: [CheckCircle2, BLUE],
+  completed: [CheckCircle2, GREEN],
+  packed: [PackageCheck, BLUE],
+  handed_to_rider: [PackageCheck, BLUE],
+  in_transit: [PackageCheck, BLUE],
+  cancelled: [XCircle, RED],
+  declined: [XCircle, RED],
+  disputed: [AlertTriangle, RED],
+  system: [BellRing, GREY],
+};
+
+function lookOf(type: string): [icon: typeof Package, tone: string] {
+  const found = LOOKS[type.replace(/^(order|booking)_/, '')];
+  if (found) return found;
+  if (type.startsWith('order_')) return [Package, BLUE];
+  return [type === 'booking_new' ? CalendarCheck : Wrench, BLUE];
 }

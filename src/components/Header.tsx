@@ -25,6 +25,7 @@ interface HeaderProps {
   onOpenCart: () => void;
   onOpenWishlist: () => void;
   onOpenOrderTracking: () => void;
+  onOpenBookings?: () => void;
   onOpenMerchantHub: (tab?: 'store' | 'single_product' | 'service') => void;
   searchQuery: string;
   onSearchChange: (q: string) => void;
@@ -46,8 +47,8 @@ interface HeaderProps {
   notifications?: {
     unreadCount: number;
     items: AppNotification[];
-    onOpenSale?: () => void;
-    onOpenAddProduct?: () => void;
+    /** Opens what a notification is about; false when it is only news. */
+    onOpen?: (notification: AppNotification) => boolean;
     isLoading: boolean;
     onOpenAll: () => void;
     onMarkAllRead: () => Promise<void>;
@@ -63,6 +64,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCart,
   onOpenWishlist,
   onOpenOrderTracking,
+  onOpenBookings,
   onOpenMerchantHub,
   searchQuery,
   onSearchChange,
@@ -119,6 +121,7 @@ export const Header: React.FC<HeaderProps> = ({
               onOpenWishlist={onOpenWishlist}
               wishlistCount={wishlistCount}
               onOpenOrderTracking={onOpenOrderTracking}
+              onOpenBookings={onOpenBookings}
               onOpenMerchantHub={() => onOpenMerchantHub()}
               isShopApproved={isShopApproved}
               onOpenAdmin={isAdmin ? onOpenCMS : undefined}

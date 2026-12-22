@@ -16,19 +16,27 @@ export interface Seller {
   ownerName: string;
   email: string;
   name: string;
+  phone: string;
+  /** Where it trades, such as "Lumley". */
+  place: string;
 }
 
 interface SellerRow {
   id: string;
   kind: string;
+  status: string;
   created_store_id: string | null;
   owner_id: string | null;
   owner_email: string | null;
   owner_name: string | null;
   name: string;
+  phone: string | null;
+  location_hub: string | null;
+  street_address: string | null;
 }
 
-const SELLER_COLUMNS = 'id, kind, created_store_id, owner_id, owner_email, owner_name, name';
+const SELLER_COLUMNS =
+  'id, kind, status, created_store_id, owner_id, owner_email, owner_name, name, phone, location_hub, street_address';
 
 /** The seller id an order line gets when it is sold. */
 export function sellerIdForProduct(product: { id: string; storeId?: string | null }): string {
@@ -45,35 +53,128 @@ function toSeller(row: SellerRow): Seller | null {
     ownerName: row.owner_name || '',
     email: (row.owner_email || '').trim().toLowerCase(),
     name: row.name,
+    phone: row.phone || '',
+    place: [row.street_address, row.location_hub].filter(Boolean).join(', '),
   };
 }
 
-async function approvedSellers(ownerId?: string): Promise<Seller[]> {
+/**
+ * Everyone who has, or had, something live. A listing that was taken down keeps its seller: they
+ * still have to send what was already ordered, and what it earned is still theirs.
+ */
+async function liveSellers(kinds: string[], ownerId: string): Promise<Seller[]> {
   if (!isSupabaseConfigured()) return [];
-  let query = supabaseAdmin
+  const { data, error } = await supabaseAdmin
     .from('store_submissions')
     .select(SELLER_COLUMNS)
-    .in('kind', ['store', 'product'])
-    .eq('status', 'approved');
-  if (ownerId) query = query.eq('owner_id', ownerId);
-  const { data, error } = await query;
+    .in('kind', kinds)
+    .eq('owner_id', ownerId);
   if (error) throw new Error(`Could not load sellers: ${error.message}`);
-  return ((data || []) as SellerRow[]).map(toSeller).filter((seller): seller is Seller => Boolean(seller));
+  return toSellers(data);
 }
 
-/** Every seller id this account owns: its store and each single listing. */
+function toSellers(rows: unknown): Seller[] {
+  return ((rows || []) as SellerRow[])
+    .filter((row) => row.status === 'approved' || row.created_store_id)
+    .map(toSeller)
+    .filter((seller): seller is Seller => Boolean(seller));
+}
+
+/** Every seller id this account sells goods under: its store and each single listing. */
 export async function sellerIdsForOwner(ownerId: string): Promise<string[]> {
-  return (await approvedSellers(ownerId)).map((seller) => seller.sellerId);
+  return (await liveSellers(['store', 'product'], ownerId)).map((seller) => seller.sellerId);
+}
+
+/** Whether this person sold something on this order. */
+export async function soldOnOrder(ownerId: string, orderId: string): Promise<boolean> {
+  if (!isSupabaseConfigured()) return false;
+  const { data, error } = await supabaseAdmin.from('order_items').select('store_id').eq('order_id', orderId);
+  if (error) throw new Error(`Could not load the order: ${error.message}`);
+  const sold = new Set(((data || []) as Array<{ store_id: string | null }>).map((line) => line.store_id));
+  return (await sellerIdsForOwner(ownerId)).some((id) => sold.has(id));
+}
+
+/** Every id this account earns money under: what it sells, and the services it offers. */
+export async function earningIdsForOwner(ownerId: string): Promise<string[]> {
+  return (await liveSellers(['store', 'product', 'service'], ownerId)).map((seller) => seller.sellerId);
 }
 
 /** The people behind a set of order lines, keyed by seller id. */
 export async function sellersByIds(ids: string[]): Promise<Map<string, Seller>> {
-  const wanted = new Set(ids);
-  const sellers = wanted.size ? await approvedSellers() : [];
-  return new Map(sellers.filter((seller) => wanted.has(seller.sellerId)).map((seller) => [seller.sellerId, seller]));
+  const found = new Map<string, Seller>();
+  const wanted = [...new Set(ids)];
+  if (!wanted.length || !isSupabaseConfigured()) return found;
+  const named = await supabaseAdmin
+    .from('store_submissions')
+    .select(SELLER_COLUMNS)
+    .in('kind', ['store', 'product'])
+    .in('created_store_id', wanted);
+  if (named.error) throw new Error(`Could not load sellers: ${named.error.message}`);
+  for (const seller of toSellers(named.data)) found.set(seller.sellerId, seller);
+  if (wanted.every((id) => found.has(id))) return found;
+
+  // The first stores were approved before their id was written on the application.
+  const older = await supabaseAdmin
+    .from('store_submissions')
+    .select(SELLER_COLUMNS)
+    .eq('kind', 'store')
+    .eq('status', 'approved')
+    .is('created_store_id', null);
+  if (older.error) throw new Error(`Could not load sellers: ${older.error.message}`);
+  for (const seller of toSellers(older.data)) {
+    if (wanted.includes(seller.sellerId)) found.set(seller.sellerId, seller);
+  }
+  return found;
 }
 
-export type SaleEvent = 'sold' | 'paid' | 'delivered' | 'cancelled';
+/** What to call these accounts: their store, or the name they listed under. */
+export async function sellerNames(ownerIds: string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  const wanted = [...new Set(ownerIds)];
+  if (!wanted.length || !isSupabaseConfigured()) return names;
+  const { data, error } = await supabaseAdmin
+    .from('store_submissions')
+    .select('kind, name, owner_id, owner_name')
+    .in('owner_id', wanted)
+    .neq('status', 'rejected');
+  if (error) throw new Error(`Could not load sellers: ${error.message}`);
+  for (const row of (data || []) as Array<Pick<SellerRow, 'kind' | 'name' | 'owner_id' | 'owner_name'>>) {
+    if (row.kind === 'store') names.set(row.owner_id!, row.name);
+    else if (!names.has(row.owner_id!) && row.owner_name) names.set(row.owner_id!, row.owner_name);
+  }
+  return names;
+}
+
+export type SaleEvent =
+  | 'sold'
+  | 'paid'
+  | 'delivered'
+  | 'released'
+  /** The buyer cancelled. */
+  | 'cancelled'
+  /** Nobody paid in time, so ABU cancelled it. */
+  | 'unpaid'
+  /** Still not packed. */
+  | 'reminder'
+  /** The buyer reported a problem. */
+  | 'disputed'
+  | 'dispute_closed';
+
+/** What a message needs beyond the order itself. */
+export interface SaleDetails {
+  /** Only these sellers (ids as on the order lines). */
+  onlySellers?: string[];
+  /** What reached the seller's wallet. */
+  amountSLE?: number;
+  /** The buyer's words, or support's decision. */
+  reason?: string;
+  /** DealGuard is holding the payment. */
+  held?: boolean;
+  /** Files the message under its own heading, so it can be counted and spaced out. */
+  entityType?: string;
+  /** Leaves this person out when it answers true. */
+  unless?: (ownerId: string) => Promise<boolean>;
+}
 
 export interface SaleLine {
   sellerId: string | null;
@@ -96,9 +197,46 @@ export function saleMessage(
     awaitingPayment?: boolean;
     currency?: CurrencyCode;
   },
+  details: SaleDetails = {},
 ): { type: NotificationType; title: string; body: string } {
   const items = lines.map((line) => `${line.quantity} × ${line.title}`).join(', ');
   const total = money(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0), order.currency);
+  if (event === 'released') {
+    return {
+      type: 'order_funds_released',
+      title: 'Money in your wallet',
+      body: `${money(details.amountSLE ?? 0, order.currency)} for ${items} is in your ABU wallet. Order ${order.trackingNumber}.`,
+    };
+  }
+  if (event === 'reminder') {
+    return {
+      type: 'order_paid_in_escrow',
+      title: details.held ? 'A paid order is waiting' : 'An order is waiting',
+      body:
+        `${items} (${total}) ${details.held ? 'is paid for and' : 'is'} not packed yet. ` +
+        `Pack it, or tell the buyer you cannot send it, from your inbox. Order ${order.trackingNumber}.`,
+    };
+  }
+  if (event === 'disputed') {
+    return {
+      type: 'order_disputed',
+      title: 'Your buyer reported a problem',
+      body:
+        `${items}: “${details.reason ?? ''}” ` +
+        (details.held ? 'DealGuard keeps the payment held until ABU support decides.' : 'ABU support will contact you both.') +
+        ` Order ${order.trackingNumber}.`,
+    };
+  }
+  if (event === 'dispute_closed') {
+    return { type: 'order_disputed', title: 'The report is closed', body: details.reason ?? '' };
+  }
+  if (event === 'unpaid') {
+    return {
+      type: 'order_cancelled',
+      title: 'Order cancelled',
+      body: `${items} was never paid for, so the order is cancelled. Do not send it. Order ${order.trackingNumber}.`,
+    };
+  }
   if (event === 'paid') {
     return {
       type: 'order_paid_in_escrow',
@@ -148,6 +286,7 @@ export async function notifySellers(
     currency?: CurrencyCode;
   },
   lines: SaleLine[],
+  details: SaleDetails = {},
 ): Promise<Array<{ seller: Seller; lines: SaleLine[] }>> {
   const sellers = await sellersByIds(lines.map((line) => line.sellerId || '').filter(Boolean));
   const byOwner = new Map<string, { seller: Seller; lines: SaleLine[] }>();
@@ -161,10 +300,11 @@ export async function notifySellers(
   const sales = [...byOwner.values()];
   await Promise.all(
     sales.map(async ({ seller, lines: own }) => {
-      const message = saleMessage(event, own, order);
+      if (await details.unless?.(seller.ownerId)) return;
+      const message = saleMessage(event, own, order, details);
       await createNotification(seller.ownerId, message.type, message.title, message.body, {
         link: '/?inbox=1',
-        entityType: 'sale',
+        entityType: details.entityType ?? 'sale',
         entityId: order.id,
       });
     }),
@@ -172,15 +312,37 @@ export async function notifySellers(
   return sales;
 }
 
-/** The same, for an order that is already stored. */
-export async function notifySellersOfStoredOrder(event: SaleEvent, orderId: string): Promise<void> {
+/** The same, for an order that is already stored. A line its seller turned down is left out. */
+export async function notifySellersOfStoredOrder(
+  event: SaleEvent,
+  orderId: string,
+  details: SaleDetails = {},
+): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const [{ data: order, error: orderError }, { data: items, error: itemsError }] = await Promise.all([
     supabaseAdmin.from('orders').select('id, tracking_number, recipient_name, destination_id').eq('id', orderId).maybeSingle(),
-    supabaseAdmin.from('order_items').select('store_id, title, quantity, unit_price_sle').eq('order_id', orderId),
+    supabaseAdmin
+      .from('order_items')
+      .select('store_id, title, quantity, unit_price_sle, fulfillment_status')
+      .eq('order_id', orderId),
   ]);
   if (orderError || itemsError) throw new Error((orderError || itemsError)!.message);
   if (!order) return;
+  // These come after the lines were closed, so there the caller names who to tell.
+  const closed = ['cancelled', 'unpaid', 'dispute_closed'].includes(event);
+  const lines = (
+    (items || []) as Array<{
+      store_id: string | null;
+      title: string;
+      quantity: number;
+      unit_price_sle: number | string;
+      fulfillment_status?: string;
+    }>
+  ).filter(
+    (item) =>
+      (closed || item.fulfillment_status !== 'cancelled') &&
+      (!details.onlySellers || (item.store_id !== null && details.onlySellers.includes(item.store_id))),
+  );
   await notifySellers(
     event,
     {
@@ -189,13 +351,12 @@ export async function notifySellersOfStoredOrder(event: SaleEvent, orderId: stri
       recipientName: order.recipient_name,
       currency: currencyOf(destinationCountry(order.destination_id)),
     },
-    ((items || []) as Array<{ store_id: string | null; title: string; quantity: number; unit_price_sle: number | string }>).map(
-      (item) => ({
-        sellerId: item.store_id,
-        title: item.title,
-        quantity: Number(item.quantity) || 1,
-        unitPriceSLE: Number(item.unit_price_sle) || 0,
-      }),
-    ),
+    lines.map((item) => ({
+      sellerId: item.store_id,
+      title: item.title,
+      quantity: Number(item.quantity) || 1,
+      unitPriceSLE: Number(item.unit_price_sle) || 0,
+    })),
+    details,
   );
 }

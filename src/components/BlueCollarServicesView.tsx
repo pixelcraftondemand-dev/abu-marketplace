@@ -1,27 +1,18 @@
 import React, { useState } from 'react';
-import { 
-  Wrench, 
-  MapPin, 
-  CheckCircle2, 
-  Star, 
-  Clock, 
-  PhoneCall, 
-  ShieldCheck, 
-  Zap, 
-  Search,
-  SlidersHorizontal,
-  Phone
-} from 'lucide-react';
+import { CalendarCheck, CheckCircle2, MapPin, Phone, Search, Wrench, Zap } from 'lucide-react';
 import { BlueCollarService, TradeCategory } from '../types';
 import { rankServices } from '../lib/search';
 import { formatMoney, listingCountry, listingCurrency } from '../lib/westAfrica';
-import { hasRealRating, internationalPhone } from '../lib/serviceForms';
+import { internationalPhone } from '../lib/serviceForms';
 import { t } from '../lib/i18n';
+import { ServiceReviews } from './ServiceReviews';
 
 interface BlueCollarServicesViewProps {
   services: BlueCollarService[];
   onBookService: (service: BlueCollarService) => void;
   onOpenRegisterModal: () => void;
+  /** Opens what this person booked, and the jobs they were booked for. */
+  onOpenBookings: () => void;
   /** Registering as an artisan is a selling tool, shown only in the Selling experience. */
   showRegisterCta?: boolean;
   /** A search carried over from the header bar, so the list opens already filtered. */
@@ -32,6 +23,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
   services,
   onBookService,
   onOpenRegisterModal,
+  onOpenBookings,
   showRegisterCta = true,
   initialQuery = '',
 }) => {
@@ -49,16 +41,20 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
     'Phone & Laptop Repair',
   ];
 
-  // Same search rules as the product catalog, closest match first.
-  const filtered = rankServices(services, searchQuery).filter((srv) => {
-    if (selectedTrade !== 'All' && srv.tradeCategory !== selectedTrade) {
-      return false;
-    }
-    if (availableOnly && !srv.isAvailableNow) {
-      return false;
-    }
-    return true;
-  });
+  // Same search rules as the product catalog, closest match first. Anyone who has paused their
+  // work goes to the end.
+  const filtered = rankServices(services, searchQuery)
+    .filter((srv) => {
+      if (selectedTrade !== 'All' && srv.tradeCategory !== selectedTrade) {
+        return false;
+      }
+      if (availableOnly && !srv.isAvailableNow) {
+        return false;
+      }
+      return true;
+    })
+    .sort((a, b) => Number(b.isAvailableNow) - Number(a.isAvailableNow));
+  const available = filtered.filter((srv) => srv.isAvailableNow).length;
 
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 w-full max-w-full overflow-hidden">
@@ -81,15 +77,26 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
           </p>
         </div>
 
-        {showRegisterCta && (
+        <div className="flex w-full shrink-0 flex-col gap-2 sm:w-auto sm:flex-row md:flex-col">
           <button
-            onClick={onOpenRegisterModal}
-            className="bg-[#D84315] hover:bg-[#b12d00] text-white px-4 py-2.5 rounded font-bold text-xs sm:text-sm flex items-center gap-2 shadow-md transition-all shrink-0 cursor-pointer w-full sm:w-auto justify-center"
+            type="button"
+            onClick={onOpenBookings}
+            className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded bg-white/10 px-4 text-xs font-bold text-white transition-colors hover:bg-white/20 sm:text-sm"
           >
-            <Wrench className="w-4 h-4" />
-            <span>{t('Register as a Service Provider')}</span>
+            <CalendarCheck className="h-4 w-4 text-[#8df7c1]" aria-hidden="true" />
+            {t('Bookings')}
           </button>
-        )}
+          {showRegisterCta && (
+            <button
+              type="button"
+              onClick={onOpenRegisterModal}
+              className="flex h-11 cursor-pointer items-center justify-center gap-2 rounded bg-[#D84315] px-4 text-xs font-bold text-white shadow-md transition-all hover:bg-[#b12d00] sm:text-sm"
+            >
+              <Wrench className="h-4 w-4" aria-hidden="true" />
+              {t('Register as a Service Provider')}
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Trade Category Filter Strip */}
@@ -143,7 +150,8 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
             </button>
 
             <span className="text-[#5B6773] dark:text-slate-400 font-semibold">
-              <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{filtered.length}</strong>{' '}{t('artisans available')}
+              <strong className="text-[#0B3B60] dark:text-[#38BDF8]">{available}</strong>{' '}
+              {available === 1 ? t('artisan available') : t('artisans available')}
             </span>
           </div>
         </div>
@@ -151,6 +159,11 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
 
       {/* Services Grid */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 w-full">
+        {filtered.length === 0 && (
+          <p className="col-span-full rounded border border-dashed border-[#c1c8cf] p-8 text-center text-sm text-[#5B6773] dark:border-[#1E2E3D] dark:text-slate-400">
+            {t('No artisan matches yet. Try another trade or another word.')}
+          </p>
+        )}
         {filtered.map((service) => (
           <div
             key={service.id}
@@ -170,7 +183,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                   </span>
                 ) : (
                   <span className="text-[11px] text-[#71787e] dark:text-slate-400">
-                    {t('By Appointment')}
+                    {t('Not taking jobs')}
                   </span>
                 )}
               </div>
@@ -185,29 +198,23 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                 <span className="font-semibold text-[#0B3B60] dark:text-[#38BDF8]">
                   {service.providerName}
                 </span>
-                <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
-                <span className="text-[#5B6773] dark:text-slate-400">
-                  {service.experienceYears}{' '}{t('yrs experience')}
-                </span>
+                {service.experienceYears > 0 && (
+                  <span className="text-[#5B6773] dark:text-slate-400">
+                    · {service.experienceYears} {t('yrs experience')}
+                  </span>
+                )}
               </div>
 
               {/* Rating & Completed Jobs */}
-              <div className="flex items-center gap-2 text-xs mb-3 flex-wrap">
-                {hasRealRating(service) ? (
-                  <>
-                    <div className="flex items-center text-[#d97706] font-bold">
-                      <Star className="w-3.5 h-3.5 fill-[#d97706] mr-1" aria-hidden="true" />
-                      <span>{service.rating.toFixed(1)}</span>
-                    </div>
-                    <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
-                    <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">
-                      {t('{count} jobs done', { count: service.completedJobs })}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">{t('New on ABU')}</span>
-                )}
-                <span className="text-[#c0c8cf] dark:text-slate-600">·</span>
+              <div className="flex items-center gap-x-2 gap-y-1 text-xs mb-3 flex-wrap">
+                <ServiceReviews serviceId={service.id} rating={service.rating} count={service.reviewCount ?? 0} />
+                <span className="text-[#00875A] dark:text-emerald-400 font-semibold text-[11px]">
+                  {service.completedJobs > 1
+                    ? t('{count} jobs done', { count: service.completedJobs })
+                    : service.completedJobs === 1
+                      ? t('1 job done')
+                      : t('New on ABU')}
+                </span>
                 <span className="text-[11px] text-[#5B6773] dark:text-slate-400 flex items-center gap-0.5">
                   <MapPin className="w-3 h-3 text-[#5B6773] dark:text-slate-400" />
                   <span>{service.locationHub}</span>
@@ -239,6 +246,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                 </div>
               </div>
 
+              {service.isAvailableNow && (
               <div className="grid grid-cols-2 gap-2">
                 <a
                   href={`tel:${internationalPhone(service.phone, listingCountry(service)) || service.phone}`}
@@ -256,6 +264,7 @@ export const BlueCollarServicesView: React.FC<BlueCollarServicesViewProps> = ({
                   <span>{t('Book Consultation')}</span>
                 </button>
               </div>
+              )}
             </div>
           </div>
         ))}

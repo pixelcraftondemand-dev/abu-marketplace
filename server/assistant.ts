@@ -79,11 +79,11 @@ export function pickProducts(
   return pickProductMatches(catalog, terms, rank, limit).products;
 }
 
-/** Artisans whose trade, title, skills or area match the words; any artisan when none are given. */
+/** Artisans taking jobs whose trade, title, skills or area match the words; any when none are given. */
 export function pickArtisans(services: BlueCollarService[], message: string, limit = 3): BlueCollarService[] {
   const words = searchWords(message.toLowerCase()).filter((w) => w.length > 2 && !FILLER.has(w));
   const stems = words.map((w) => w.replace(/(ers|er|ing|s)$/, '')).filter((w) => w.length > 2);
-  const scored = services.map((s) => {
+  const scored = services.filter((s) => s.isAvailableNow !== false).map((s) => {
     const haystack = [s.title, s.tradeCategory, s.locationHub, ...(s.coverageAreas ?? []), ...((s as { skills?: string[] }).skills ?? [])]
       .join(' ')
       .toLowerCase();

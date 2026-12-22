@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { fakeDatabase, supabaseExports, type Row } from './helpers/fakeDatabase.ts';
 
 /**
  * A booking is saved, then goes straight to the artisan who listed the service: a note in their
@@ -7,45 +8,14 @@ import { mock, test } from 'node:test';
  * undelivered for support and refused, so the customer is never told it was sent.
  */
 
-type Row = Record<string, any>;
-let submissions: Row[] = [];
-let bookings: Row[] = [];
-let saveFails = false;
+const db = fakeDatabase({});
+const { tables } = db;
 let notifications: Row[] = [];
 let mails: Row[] = [];
 let mailStatus: 'sent' | 'logged' | 'failed' = 'sent';
 let inboxWorks = true;
 
-function query(table: string) {
-  const rows = () => (table === 'store_submissions' ? submissions : bookings);
-  const filters: Array<(row: Row) => boolean> = [];
-  let inserted: Row | null = null;
-  let changes: Row | null = null;
-  const run = () => {
-    if (inserted) {
-      if (saveFails) return { data: null, error: { message: 'database is down' } };
-      const row = { id: `bk-${bookings.length + 1}`, ...inserted };
-      bookings.push(row);
-      return { data: { id: row.id }, error: null };
-    }
-    const hit = rows().filter((row) => filters.every((keep) => keep(row)));
-    if (changes) for (const row of hit) Object.assign(row, changes);
-    return { data: hit, error: null };
-  };
-  const builder: any = {
-    select: () => builder,
-    insert: (row: Row) => ((inserted = row), builder),
-    update: (values: Row) => ((changes = values), builder),
-    single: () => builder,
-    eq: (col: string, value: unknown) => (filters.push((row) => row[col] === value), builder),
-    then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => Promise.resolve(run()).then(resolve, reject),
-  };
-  return builder;
-}
-
-mock.module(new URL('../server/supabase.ts', import.meta.url).href, {
-  namedExports: { isSupabaseConfigured: () => true, supabaseAdmin: { from: (table: string) => query(table) } },
-});
+mock.module(new URL('../server/supabase.ts', import.meta.url).href, { namedExports: supabaseExports(db.client) });
 mock.module(new URL('../server/notifications.ts', import.meta.url).href, {
   namedExports: {
     createNotification: async (userId: string, type: string, title: string, body: string, options: Row = {}) => {
@@ -65,7 +35,7 @@ mock.module(new URL('../server/mailer.ts', import.meta.url).href, {
   },
 });
 
-const { bookingReachedArtisan, findBookableService, notifyArtisanOfBooking, recordBookingDelivery, saveBooking } = await import(
+const { bookingReachedArtisan, findBookableService, findSameRequest, notifyArtisanOfBooking, recordBookingDelivery, saveBooking } = await import(
   '../server/serviceBookings.ts'
 );
 
@@ -85,14 +55,15 @@ const request = {
   preferredTime: 'Weekend Appointment',
   issueDescription: 'Inverter beeps at night',
 };
+const customer = { id: 'user_aminata', email: 'aminata@example.com' };
 
 function seed() {
-  submissions = [
+  tables.store_submissions = [
     { kind: 'service', status: 'approved', owner_id: 'user_ibrahim', owner_email: 'ibrahim@example.com', owner_name: 'Ibrahim', payload: service },
     { kind: 'service', status: 'pending', owner_id: 'user_x', owner_email: 'x@example.com', owner_name: 'X', payload: { ...service, id: 'srv-2' } },
   ];
-  bookings = [];
-  saveFails = false;
+  tables.service_bookings = [];
+  db.broken.clear();
   notifications = [];
   mails = [];
   mailStatus = 'sent';
@@ -120,10 +91,13 @@ test('the artisan gets an inbox note and an email with the customer’s full num
   assert.equal(notifications.length, 1);
   assert.equal(notifications[0].user_id, 'user_ibrahim');
   assert.equal(notifications[0].type, 'booking_new');
-  assert.match(notifications[0].body, /\+23276123456/);
+  assert.match(notifications[0].body, /Aminata Kamara \(\+23276123456\) wants you at 15 Main Motor Road.*Accept it or turn it down/);
   assert.equal(mails[0].to, 'ibrahim@example.com');
   assert.equal(mails[0].customerPhone, '+23276123456');
   assert.match(mails[0].feeText, /150/);
+  assert.equal(mails[0].paysOnline, false, 'the customer pays in cash unless they chose Anbarr Pay');
+  await notifyArtisanOfBooking(found, { ...request, paymentMethod: 'anbarr' });
+  assert.equal(mails[1].paysOnline, true);
 });
 
 test('a booking that reaches nobody is not counted as sent', async () => {
@@ -142,32 +116,45 @@ test('a booking that reaches nobody is not counted as sent', async () => {
 test('a booking is saved with the customer, the artisan and the fee before anyone is told', async () => {
   seed();
   const found = (await findBookableService('srv-1'))!;
-  const saved = await saveBooking(found, request, 'user_aminata');
-  assert.deepEqual(saved, { id: 'bk-1' });
-  const row = bookings[0];
+  const saved = await saveBooking(found, request, customer);
+  const [row] = tables.service_bookings;
+  assert.deepEqual(saved, { id: row.id });
   assert.equal(row.service_id, 'srv-1');
   assert.equal(row.artisan_id, 'user_ibrahim');
-  assert.equal(row.customer_id, 'user_aminata');
+  assert.deepEqual([row.customer_id, row.customer_email], ['user_aminata', 'aminata@example.com']);
   assert.equal(row.customer_phone, '+23276123456');
   assert.equal(row.location, '15 Main Motor Road, Congo Cross');
   assert.equal(row.callout_fee, 150);
   assert.equal(row.currency, 'SLE');
-  assert.equal(row.status, 'requested');
+  assert.deepEqual([row.status, row.payment_method], ['requested', 'cash']);
 
-  // The inbox note points at the saved booking.
+  // The inbox note and the email open the saved booking.
   await notifyArtisanOfBooking(found, request, saved!.id);
-  assert.equal(notifications[0].entityType, 'booking');
-  assert.equal(notifications[0].entityId, 'bk-1');
+  assert.deepEqual([notifications[0].entityType, notifications[0].entityId, notifications[0].link], ['booking', row.id, `/?booking=${row.id}`]);
+  assert.equal(mails[0].bookingId, row.id);
+});
+
+test('the same request sent twice is one booking; a different or older one is its own', async () => {
+  seed();
+  const found = (await findBookableService('srv-1'))!;
+  const saved = await saveBooking(found, request, customer);
+  assert.equal(await findSameRequest(found, request, customer.id), saved!.id);
+  assert.equal(await findSameRequest(found, { ...request, customerPhone: '+232 76 123456' }, customer.id), saved!.id);
+  assert.equal(await findSameRequest(found, { ...request, issueDescription: 'And the fan' }, customer.id), null);
+  assert.equal(await findSameRequest(found, request, 'user_other'), null);
+  tables.service_bookings[0].created_at = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  assert.equal(await findSameRequest(found, request, customer.id), null);
 });
 
 test('who was told is written on the booking; a booking that reached nobody is kept as undelivered', async () => {
   seed();
   const found = (await findBookableService('srv-1'))!;
-  const first = await saveBooking(found, request, 'user_aminata');
+  const bookings = tables.service_bookings;
+  const first = await saveBooking(found, request, customer);
   await recordBookingDelivery(first!.id, { inbox: true, email: 'sent' });
   assert.deepEqual([bookings[0].told_inbox, bookings[0].told_email, bookings[0].status], [true, 'sent', 'requested']);
 
-  const second = await saveBooking(found, request, 'user_aminata');
+  const second = await saveBooking(found, request, customer);
   await recordBookingDelivery(second!.id, { inbox: false, email: 'logged' });
   assert.deepEqual([bookings[1].told_inbox, bookings[1].told_email, bookings[1].status], [false, 'logged', 'undelivered']);
   assert.equal(bookings[0].status, 'requested', 'only that booking changes');
@@ -175,8 +162,8 @@ test('who was told is written on the booking; a booking that reached nobody is k
 
 test('a booking that cannot be saved is not sent', async () => {
   seed();
-  saveFails = true;
   const found = (await findBookableService('srv-1'))!;
-  await assert.rejects(saveBooking(found, request, 'user_aminata'), /Could not save the booking: database is down/);
-  assert.equal(bookings.length, 0);
+  db.broken.add('service_bookings');
+  await assert.rejects(saveBooking(found, request, customer), /Could not save the booking: service_bookings is not answering/);
+  assert.equal(tables.service_bookings.length, 0);
 });

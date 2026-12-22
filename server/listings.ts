@@ -25,6 +25,13 @@ export function honestListing<T extends Product>(product: T, reviews?: { rating:
   };
 }
 
+/** The order the shop shows its products in: what can still be bought first, then the newest. */
+export function shopOrder(products: Product[]): Product[] {
+  const soldOut = (product: Product) => Number(product.stockCount <= 0);
+  const listed = (product: Product) => Date.parse(product.listedAt || '') || 0;
+  return [...products].sort((a, b) => soldOut(a) - soldOut(b) || listed(b) - listed(a));
+}
+
 function plainArea(location: string | undefined): string {
   const area = (location || '').replace(/\s*\(verified\)\s*$/i, '').trim();
   return /^freetown verified$/i.test(area) ? 'Freetown' : area;

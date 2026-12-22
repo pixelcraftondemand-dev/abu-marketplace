@@ -1,4 +1,6 @@
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
+import { defaultWalletStore, moneyStillInWallet } from './sellerWallet.js';
+import { forgetPerson } from './serviceJobs.js';
 import type { DeletionBlocker } from '../src/lib/accountDeletion.js';
 
 export type { DeletionBlocker };
@@ -7,8 +9,8 @@ export type { DeletionBlocker };
  * Deleting an ABU account, which Google Play and the App Store require apps with sign-in to offer.
  *
  * What goes: the profile, notifications, reviews, store applications and single listings, and the
- * sign-in itself. Past orders stay, because the stores that sold them keep their sales records, but
- * the buyer's name, email, phone and address are removed from them at once, so nothing personal is
+ * sign-in itself. Past orders and artisan jobs stay, because the other side keeps its records, but
+ * the person's name, email, phone and address are removed from them at once, so nothing personal is
  * kept and no keeping period is needed. Some things must be finished first: see the blockers,
  * which src/lib/accountDeletion.ts words for the shopper.
  */
@@ -23,13 +25,26 @@ export interface DeletionSummary {
   ordersCleared: number;
   reviewsRemoved: number;
   notificationsRemoved: number;
-  bookingsRemoved: number;
+  bookingsCleared: number;
   listingsRemoved: number;
   applicationsRemoved: number;
 }
 
-/** Orders in these states are over; any other state is still on its way or being settled. */
-export const CLOSED_ORDER_STATUSES = ['completed', 'cancelled', 'refunded'] as const;
+/** Orders in these states are over once their money has moved; any other state is still on its way. */
+export const CLOSED_ORDER_STATUSES = ['delivered', 'completed', 'cancelled', 'refunded'] as const;
+
+interface OrderState {
+  id: string;
+  order_status: string | null;
+  escrow_status?: string | null;
+  refund_due?: boolean | null;
+}
+
+/** DealGuard still holds money for it, or some is on its way back to the buyer. */
+const isSettled = (order: OrderState) =>
+  (CLOSED_ORDER_STATUSES as readonly string[]).includes(order.order_status || '') &&
+  !order.refund_due &&
+  !(order.escrow_status === 'held' && !['cancelled', 'refunded'].includes(order.order_status || ''));
 /** Order lines a seller still has to hand over. */
 const OPEN_LINE_STATUSES = ['placed', 'packed', 'dispatched'];
 
@@ -54,11 +69,9 @@ async function ownSubmissions(userId: string): Promise<SubmissionRow[]> {
   ) as SubmissionRow[];
 }
 
-/** The seller ids that the account's approved single listings sell under. */
+/** The ids that the account's single listings and services sell under, taken down or not. */
 function listingSellerIds(rows: SubmissionRow[]): string[] {
-  return rows
-    .filter((row) => row.kind !== 'store' && row.status === 'approved' && row.created_store_id)
-    .map((row) => row.created_store_id as string);
+  return rows.filter((row) => row.kind !== 'store' && row.created_store_id).map((row) => row.created_store_id as string);
 }
 
 /** Everything that has to be finished before this account can be deleted. Empty means go ahead. */
@@ -69,9 +82,9 @@ export async function findDeletionBlockers(account: AccountToDelete): Promise<De
 
   const orders = check(
     'check your orders',
-    await supabaseAdmin.from('orders').select('id, order_status').eq('buyer_id', account.id),
-  ) as Array<{ id: string; order_status: string | null }>;
-  const open = orders.filter((o) => !(CLOSED_ORDER_STATUSES as readonly string[]).includes(o.order_status || ''));
+    await supabaseAdmin.from('orders').select('id, order_status, escrow_status, refund_due').eq('buyer_id', account.id),
+  ) as OrderState[];
+  const open = orders.filter((order) => !isSettled(order));
   if (open.length > 0) blockers.push({ code: 'ORDER_IN_PROGRESS', count: open.length });
 
   const submissions = await ownSubmissions(account.id);
@@ -90,6 +103,12 @@ export async function findDeletionBlockers(account: AccountToDelete): Promise<De
     ) as Array<{ order_id: string }>;
     const sales = new Set(lines.map((line) => line.order_id)).size;
     if (sales > 0) blockers.push({ code: 'LISTING_SALE_IN_PROGRESS', count: sales });
+  }
+
+  // Every id the person earned money under, live or not.
+  const earningIds = submissions.map((row) => row.created_store_id).filter((id): id is string => Boolean(id));
+  if ((await moneyStillInWallet(defaultWalletStore(), account.id, earningIds)) > 0) {
+    blockers.push({ code: 'MONEY_IN_WALLET', count: 1 });
   }
   return blockers;
 }
@@ -111,9 +130,13 @@ export async function deleteAccount(
   // finished orders: one placed in the last moment still needs its address to be delivered.
   const orders = check(
     'read your orders',
-    await supabaseAdmin.from('orders').select('id').eq('buyer_id', id).in('order_status', [...CLOSED_ORDER_STATUSES]),
-  ) as Array<{ id: string }>;
-  const orderIds = orders.map((o) => o.id);
+    await supabaseAdmin
+      .from('orders')
+      .select('id, order_status, escrow_status, refund_due')
+      .eq('buyer_id', id)
+      .in('order_status', [...CLOSED_ORDER_STATUSES]),
+  ) as OrderState[];
+  const orderIds = orders.filter(isSettled).map((order) => order.id);
   if (orderIds.length > 0) {
     check(
       'remove your payment phone number from past orders',
@@ -127,6 +150,11 @@ export async function deleteAccount(
         .update({ buyer_id: null, buyer_email: null, recipient_name: null, phone: null, street_address: null, landmark: null })
         .in('id', orderIds),
     );
+    check(
+      'remove your name from what sellers were told',
+      // "You made a sale … going to Aminata in Bo". The other messages about an order name nobody.
+      await supabaseAdmin.from('notifications').delete().eq('type', 'order_new').in('entity_id', orderIds),
+    );
   }
 
   const removed = async (table: string, column: string, step: string) =>
@@ -134,17 +162,25 @@ export async function deleteAccount(
 
   const reviewsRemoved =
     (await removed('product_reviews', 'buyer_id', 'remove your product reviews')) +
-    (await removed('order_reviews', 'buyer_id', 'remove your store reviews'));
+    (await removed('order_reviews', 'buyer_id', 'remove your store reviews')) +
+    (await removed('service_reviews', 'customer_id', 'remove your artisan reviews'));
   const notificationsRemoved = await removed('notifications', 'user_id', 'remove your notifications');
   // Artisan bookings hold a name, a number and an address: the ones this person sent, and as an
   // artisan, the ones sent to them.
-  const bookingsRemoved =
-    (await removed('service_bookings', 'customer_id', 'remove the bookings you sent')) +
-    (await removed('service_bookings', 'artisan_id', 'remove the booking requests sent to you'));
+  let bookingsCleared: number;
+  try {
+    bookingsCleared = await forgetPerson(id);
+  } catch (error) {
+    throw new DeletionError('remove your details from artisan bookings', error instanceof Error ? error.message : String(error));
+  }
 
   // Single listings and store applications. A live store has already been deleted by its owner
-  // (it is a blocker), so what is left here is theirs alone.
+  // (it is a blocker), so what is left here is theirs alone, with what customers said about it.
   const submissions = await ownSubmissions(id);
+  const listingIds = listingSellerIds(submissions);
+  if (listingIds.length > 0) {
+    check('remove the reviews of your services', await supabaseAdmin.from('service_reviews').delete().in('service_id', listingIds));
+  }
   const listingsRemoved = submissions.filter((row) => row.kind !== 'store' && row.status === 'approved').length;
   const applicationsRemoved = submissions.length - listingsRemoved;
   await removed('store_submissions', 'owner_id', 'remove your listings and store applications');
@@ -161,6 +197,6 @@ export async function deleteAccount(
 
   return {
     ok: true,
-    summary: { ordersCleared: orderIds.length, reviewsRemoved, notificationsRemoved, bookingsRemoved, listingsRemoved, applicationsRemoved },
+    summary: { ordersCleared: orderIds.length, reviewsRemoved, notificationsRemoved, bookingsCleared, listingsRemoved, applicationsRemoved },
   };
 }

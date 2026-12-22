@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { mock, test } from 'node:test';
+import { fakeDatabase, supabaseExports } from './helpers/fakeDatabase.ts';
 
 /**
  * Rating a delivered order puts the buyer's stars and comment on each product in it and on
@@ -7,45 +8,14 @@ import { mock, test } from 'node:test';
  * real review code against an in-memory stand-in for the Supabase tables.
  */
 
-type Row = Record<string, any>;
-const tables: Record<string, Row[]> = { orders: [], order_items: [], order_reviews: [], product_reviews: [] };
-const keys: Record<string, string[]> = { order_reviews: ['order_id', 'store_id'], product_reviews: ['order_id', 'product_id'] };
-
-function query(table: string) {
-  const filters: Array<(row: Row) => boolean> = [];
-  let upserting: Row[] | null = null;
-  const run = () => {
-    if (upserting) {
-      for (const row of upserting) {
-        const same = (r: Row) => keys[table].every((k) => r[k] === row[k]);
-        const at = tables[table].findIndex(same);
-        if (at >= 0) tables[table][at] = row;
-        else tables[table].push(row);
-      }
-      return [];
-    }
-    return tables[table].filter((row) => filters.every((keep) => keep(row)));
-  };
-  const builder: any = {
-    select: () => builder,
-    order: () => builder,
-    limit: () => builder,
-    eq: (col: string, value: unknown) => (filters.push((row) => row[col] === value), builder),
-    in: (col: string, values: unknown[]) => (filters.push((row) => values.includes(row[col])), builder),
-    upsert: (rows: Row[]) => ((upserting = rows), builder),
-    maybeSingle: async () => ({ data: run()[0] ?? null, error: null }),
-    then: (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
-      Promise.resolve({ data: run(), error: null }).then(resolve, reject),
-  };
-  return builder;
-}
-
-mock.module(new URL('../server/supabase.ts', import.meta.url).href, {
-  namedExports: { isSupabaseConfigured: () => true, supabaseAdmin: { from: (table: string) => query(table) } },
-});
+const { client, tables } = fakeDatabase(
+  { orders: [], order_items: [], order_reviews: [], product_reviews: [], store_submissions: [] },
+  { unique: { order_reviews: ['order_id', 'store_id'], product_reviews: ['order_id', 'product_id'] } },
+);
+mock.module(new URL('../server/supabase.ts', import.meta.url).href, { namedExports: supabaseExports(client) });
 
 const { recordOrderRating, productRatings, productReviewFeed, storeRatings } = await import('../server/reviews.ts');
-const { honestListing } = await import('../server/listings.ts');
+const { honestListing, shopOrder } = await import('../server/listings.ts');
 
 tables.orders.push(
   { id: 'ord-1', buyer_id: 'buyer-a', order_status: 'delivered' },
@@ -85,10 +55,41 @@ test('only the buyer, and only after delivery', async () => {
   await assert.rejects(recordOrderRating({ orderId: 'ord-2', buyerId: 'buyer-b', rating: 9 }), /between 1 and 5/);
 });
 
+test('sellers cannot rate what they sell, and nobody rates what never arrived', async () => {
+  tables.store_submissions.push({ id: 's', owner_id: 'seller-bo', kind: 'store', status: 'approved', created_store_id: 'store-bo', name: 'Bo Solar' });
+  tables.orders.push(
+    { id: 'ord-4', buyer_id: 'seller-bo', order_status: 'delivered' },
+    { id: 'ord-5', buyer_id: 'seller-bo', order_status: 'delivered' },
+    { id: 'ord-6', buyer_id: 'buyer-d', order_status: 'completed' },
+  );
+  tables.order_items.push(
+    { order_id: 'ord-4', product_id: 'prod-lamp', store_id: 'store-bo' },
+    { order_id: 'ord-5', product_id: 'prod-lamp', store_id: 'store-bo' },
+    { order_id: 'ord-5', product_id: 'prod-soap', store_id: 'store-kenema' },
+    { order_id: 'ord-6', product_id: 'prod-soap', store_id: 'store-kenema' },
+    { order_id: 'ord-6', product_id: 'prod-lamp', store_id: 'store-bo', fulfillment_status: 'cancelled' },
+  );
+  await assert.rejects(recordOrderRating({ orderId: 'ord-4', buyerId: 'seller-bo', rating: 5 }), /cannot review what you sell yourself/);
+  // On an order from two stores, only the other store is rated.
+  assert.deepEqual((await recordOrderRating({ orderId: 'ord-5', buyerId: 'seller-bo', rating: 5 })).storeIds, ['store-kenema']);
+  assert.deepEqual((await recordOrderRating({ orderId: 'ord-6', buyerId: 'buyer-d', rating: 1 })).productIds, ['prod-soap']);
+});
+
 test('listings show real averages and nothing made up', () => {
   const product = { id: 'prod-lamp', priceSLE: 100, rating: 5, reviewCount: 99, sellerLocation: 'Bo' } as any;
   assert.equal(honestListing(product).reviewCount, 0);
   const real = honestListing(product, { rating: 3.5, count: 2 });
   assert.equal(real.rating, 3.5);
   assert.equal(real.reviewCount, 2);
+});
+
+test('the shop shows what can be bought first, and the newest before the oldest', () => {
+  const item = (id: string, stockCount: number, listedAt?: string) => ({ id, stockCount, listedAt }) as any;
+  const shown = shopOrder([
+    item('old', 3, '2026-11-01T10:00:00Z'),
+    item('sold-out', 0, '2026-12-20T10:00:00Z'),
+    item('new', 1, '2026-12-19T10:00:00Z'),
+    item('undated', 2),
+  ]);
+  assert.deepEqual(shown.map((product) => product.id), ['new', 'old', 'undated', 'sold-out']);
 });

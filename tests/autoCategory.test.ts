@@ -17,6 +17,7 @@ test('a clear product name lands in the section a shopper would look in', () => 
     ['Toyota Corolla 2015', 'Vehicles & E-Bikes'],
     ['Exercise Book 80 pages', 'Books, Art & Stationery'],
     ['Samsung Galaxy A15', 'Phones & Tablets'],
+    ['Tecno Spark 20 with charger', 'Phones & Tablets'],
     ['Bluetooth Speaker', 'Electronics & Audio'],
     ['Football Jersey', 'Sports Gears & Jerseys'],
     ['Bottled Water 1.5L', 'Groceries & Non-Perishables'],

@@ -8,6 +8,7 @@ import {
   signAnbarrBody,
   toMinorUnits,
   toSierraLeoneE164,
+  toWalletPhone,
   verifyAnbarrSignature,
   normalizeAnbarrEvent,
   type AnbarrCheckout,
@@ -18,6 +19,7 @@ import {
   closeOpenPayment,
   handlePaymentWebhook,
   memoryPaymentStore,
+  payInApp,
   paymentView,
   refreshPayment,
   startPayment,
@@ -28,13 +30,18 @@ import { paymentGate } from '../server/merchant.ts';
 const SECRET = 'w'.repeat(40);
 
 /** A stand-in Anbarr Pay that records what ABU asked for. */
-function fakeGateway(overrides: Partial<Record<keyof AnbarrClient, (...args: any[]) => Promise<AnbarrCheckout>>> = {}) {
+function fakeGateway(overrides: Partial<Record<keyof AnbarrClient, (...args: any[]) => Promise<any>>> = {}) {
   const calls: Array<{ op: string; args: unknown[] }> = [];
   let n = 0;
   const statuses = new Map<string, AnbarrCheckout>();
-  const gateway: AnbarrClient = {
-    checkoutPage: (id) => `https://pay.example/?mode=gateway&session=${id}`,
-    async createCheckout(input) {
+  const gateway = {
+    checkoutPage: (id: string) => `https://pay.example/?mode=gateway&session=${id}`,
+    appLink: () => 'https://pay.example/',
+    async requestApproval(id: string, phone: string) {
+      calls.push({ op: 'ask', args: [id, phone] });
+      await overrides.requestApproval?.(id, phone);
+    },
+    async createCheckout(input: { amountMinor: number }) {
       calls.push({ op: 'create', args: [input] });
       if (overrides.createCheckout) return overrides.createCheckout(input);
       n += 1;
@@ -42,24 +49,24 @@ function fakeGateway(overrides: Partial<Record<keyof AnbarrClient, (...args: any
       statuses.set(checkout.id, checkout);
       return checkout;
     },
-    async payMobileMoney(id, rail, phone) {
+    async payMobileMoney(id: string, rail: string, phone: string) {
       calls.push({ op: 'pay', args: [id, rail, phone] });
       if (overrides.payMobileMoney) return overrides.payMobileMoney(id, rail, phone);
       const checkout = { ...statuses.get(id)!, status: 'processing', payer_instruction: `Dial *715*1*${id}# on ${phone}` };
       statuses.set(id, checkout);
       return checkout;
     },
-    async getCheckout(id) {
+    async getCheckout(id: string) {
       calls.push({ op: 'get', args: [id] });
       if (overrides.getCheckout) return overrides.getCheckout(id);
       return statuses.get(id)!;
     },
-    async cancelCheckout(id) {
+    async cancelCheckout(id: string) {
       calls.push({ op: 'cancel', args: [id] });
       if (overrides.cancelCheckout) return overrides.cancelCheckout(id);
       return { id, status: 'cancelled' };
     },
-  };
+  } as unknown as AnbarrClient;
   return { gateway, calls, statuses };
 }
 
@@ -83,6 +90,11 @@ test('Sierra Leone numbers are normalised to E.164 the way shoppers type them', 
   assert.equal(toSierraLeoneE164('0023276123456'), '+23276123456');
   assert.equal(toSierraLeoneE164('12345'), null);
   assert.equal(toSierraLeoneE164(''), null);
+  // An Anbarr Pay account may be under a foreign number, typed with its +.
+  assert.equal(toWalletPhone('076 123 456'), '+23276123456');
+  assert.equal(toWalletPhone('+44 7700 900-123'), '+447700900123');
+  assert.equal(toWalletPhone('+232 12'), null);
+  assert.equal(toWalletPhone('7700900123'), null);
   assert.equal(railFor('orange'), 'orange-money');
   assert.equal(railFor('afrimoney'), 'afrimoney');
   assert.equal(railFor('cash'), null);
@@ -181,6 +193,21 @@ test('the HTTP client sends the secret key, an idempotency key, the total and De
   );
   await assert.rejects(limited.getCheckout('CHK-1'), (error: unknown) =>
     error instanceof AnbarrPayError && /limit/.test(error.shopperMessage));
+  // Only a limit on the payment itself is called one: a busy Anbarr Pay, or trouble with ABU's own
+  // account there, says nothing about the shopper's money.
+  for (const [status, error, words] of [
+    [429, 'API rate limit exceeded. Slow down requests.', /busy right now/],
+    [503, 'Service limit reached', /not responding/],
+    [403, 'This account is on hold.', /not available on ABU/],
+    [401, 'Invalid API key', /not available on ABU/],
+  ] as const) {
+    const refusing = createAnbarrClient(
+      { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x' },
+      async () => new Response(JSON.stringify({ error }), { status }),
+    );
+    await assert.rejects(refusing.getCheckout('CHK-1'), (thrown: unknown) =>
+      thrown instanceof AnbarrPayError && words.test(thrown.shopperMessage) && !/over your/.test(thrown.shopperMessage));
+  }
   const down = createAnbarrClient(
     { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x' },
     async () => { throw new Error('ECONNREFUSED'); },
@@ -213,7 +240,7 @@ test('a paid webhook marks the order paid exactly once', async () => {
   const late = await handlePaymentWebhook(event('evt-2', 'chk_1', 'failed'), deps);
   assert.equal(late.result, 'ignored');
   assert.equal(store.orderPayments.get('ord-1')?.status, 'paid');
-  assert.equal(paidCalls, 1);
+  assert.equal(paidCalls, 2, 'more news about a paid order lets a hold that was not recorded be recorded');
 
   await assert.rejects(startPayment(ORDER, { store, gateway }), (e: unknown) => e instanceof PaymentRequestError && e.code === 'ALREADY_PAID');
   await assert.rejects(switchToCash('ord-1', { store, gateway }), (e: unknown) => e instanceof PaymentRequestError && e.code === 'ALREADY_PAID');
@@ -285,6 +312,26 @@ test('a lost webhook is recovered when the buyer screen polls', async () => {
   assert.equal(stale.record?.status, 'paid');
 });
 
+test('a screen left open asks less and less, until the buyer sends the request again', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, calls } = fakeGateway();
+  let time = Date.parse('2026-12-20T10:00:00Z');
+  const deps = { store, gateway, now: () => new Date(time) };
+  await payInApp(APP_ORDER, deps);
+  const askedIn = async (minutes: number) => {
+    const before = calls.filter((c) => c.op === 'get').length;
+    for (const end = time + minutes * 60_000; time < end; time += 4_000) await refreshPayment('ord-1', deps);
+    return calls.filter((c) => c.op === 'get').length - before;
+  };
+  const first = await askedIn(1);
+  assert.ok(first >= 5, `asked ${first} times in the first minute`);
+  await askedIn(9);
+  const later = await askedIn(10);
+  assert.ok(later >= 2 && later <= 5, `asked ${later} times in ten minutes`);
+  await payInApp(APP_ORDER, deps);
+  assert.ok((await askedIn(1)) >= 5);
+});
+
 test('merchants cannot work on a mobile-money order until it is paid', () => {
   assert.equal(paymentGate({ payment_method: 'cash', payment_status: 'pending_delivery_inspection' }), null);
   assert.match(String(paymentGate({ payment_method: 'orange', payment_status: 'processing' })), /waiting/);
@@ -323,6 +370,106 @@ test('a wallet payment opens a checkout, asks no phone for money and links to th
   assert.deepEqual(paid, ['chk_1']);
   assert.equal(store.orderPayments.get('ord-1')?.status, 'paid');
   assert.equal(paymentView(await store.latest('ord-1'), gateway)!.checkoutUrl, null);
+});
+
+// ---- approving in the Anbarr Pay app -----------------------------------------------------
+
+const APP_ORDER = { orderId: 'ord-1', trackingNumber: 'ABU-7K2M9Q', phone: '076 123 456', totalSLE: 1250.5, buyerEmail: 'buyer@example.com' };
+const refused = (code: string) => (error: unknown) => error instanceof PaymentRequestError && error.code === code;
+
+test('a wallet payment is sent to the app of the number typed, and only that number is asked', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, calls } = fakeGateway();
+  const record = await payInApp(APP_ORDER, { store, gateway });
+  assert.deepEqual(calls.map((c) => c.op), ['create', 'ask']);
+  assert.deepEqual(calls[1].args, ['chk_1', '+23276123456']);
+  const view = paymentView(record, gateway)!;
+  assert.deepEqual([view.status, view.askedOn, view.appUrl, view.declined], ['awaiting_payment', '456', 'https://pay.example/', false]);
+  assert.doesNotMatch(JSON.stringify(view), /76123456/, 'the whole number is never sent back');
+
+  // Another number, or the same one again, uses the checkout that is already open.
+  await payInApp({ ...APP_ORDER, phone: '+44 7700 900123' }, { store, gateway });
+  assert.deepEqual(calls.map((c) => c.op), ['create', 'ask', 'ask']);
+  assert.equal((await store.latest('ord-1'))?.phone, '+447700900123');
+
+  await assert.rejects(payInApp({ ...APP_ORDER, phone: '12' }, { store, gateway }), refused('INVALID_PHONE'));
+  assert.equal(calls.length, 3, 'a number that cannot be right asks nobody');
+});
+
+test('turning it down in the app keeps the checkout open, and it can be sent again', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, statuses } = fakeGateway();
+  await payInApp(APP_ORDER, { store, gateway });
+  statuses.set('chk_1', { ...statuses.get('chk_1')!, approval_declined: true });
+  const later = () => new Date(Date.now() + 60_000);
+  const { record, changed } = await refreshPayment('ord-1', { store, gateway, now: later });
+  assert.equal(changed, false);
+  const view = paymentView(record, gateway)!;
+  assert.deepEqual([view.status, view.declined, view.askedOn], ['awaiting_payment', true, null]);
+  assert.equal(paymentView(await payInApp(APP_ORDER, { store, gateway }), gateway)!.declined, false);
+});
+
+test('when the app cannot be asked, the buyer is told what to do instead', async () => {
+  const store = memoryPaymentStore();
+  let status = 429;
+  const { gateway } = fakeGateway({
+    requestApproval: async () => {
+      throw new AnbarrPayError('no', status, 'x');
+    },
+  });
+  await assert.rejects(payInApp(APP_ORDER, { store, gateway }), refused('ASK_ON_PAGE'));
+  status = 409;
+  await assert.rejects(payInApp(APP_ORDER, { store, gateway }), refused('CHECKOUT_CLOSED'));
+  status = 503;
+  await assert.rejects(payInApp(APP_ORDER, { store, gateway }), AnbarrPayError);
+  assert.equal((await store.latest('ord-1'))?.phone, '', 'no number is shown as asked');
+  assert.equal(paymentView(await store.latest('ord-1'), gateway)!.checkoutUrl, 'https://pay.example/?mode=gateway&session=chk_1');
+});
+
+test('a total that changed gets a new checkout, so nobody pays the old amount', async () => {
+  const store = memoryPaymentStore();
+  const { gateway, calls } = fakeGateway();
+  await payInApp(APP_ORDER, { store, gateway });
+  const next = await payInApp({ ...APP_ORDER, totalSLE: 900 }, { store, gateway });
+  assert.deepEqual(calls.map((c) => c.op), ['create', 'ask', 'cancel', 'create', 'ask']);
+  assert.deepEqual([next.checkoutId, next.amountMinor], ['chk_2', 90000]);
+});
+
+test('the app is asked through the shop’s own route, and an older Anbarr Pay through its page’s', async () => {
+  const seen: Array<{ url: string; body: unknown }> = [];
+  let own = 200;
+  const client = createAnbarrClient(
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x', methods: ['anbarr'] },
+    async (url, init) => {
+      seen.push({ url: url.replace('https://pay.example', ''), body: JSON.parse(String(init.body)) });
+      return new Response('{}', { status: url.includes('/api/v1/') ? own : 200 });
+    },
+  );
+  await client.requestApproval('CHK-9', '+23276123456');
+  assert.deepEqual(seen, [{ url: '/api/v1/checkout/sessions/CHK-9/request-approval', body: { phone: '+23276123456' } }]);
+  own = 404;
+  await client.requestApproval('CHK-9', '+23276123456');
+  assert.equal(seen.at(-1)!.url, '/api/gateway/sessions/CHK-9/request-approval');
+  own = 429;
+  await assert.rejects(client.requestApproval('CHK-9', '+23276123456'), (error: unknown) => error instanceof AnbarrPayError && error.status === 429);
+  assert.equal(seen.length, 4, 'a refusal is not tried on the other route');
+});
+
+test('a refund is named by what the buyer will have had back, so a retry never pays twice', async () => {
+  const seen: Array<{ key: string; body: any }> = [];
+  const client = createAnbarrClient(
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_0123456789', webhookSecret: SECRET, returnUrl: 'x', methods: ['anbarr'] },
+    async (_url, init) => {
+      seen.push({ key: (init.headers as Record<string, string>)['Idempotency-Key'], body: JSON.parse(String(init.body)) });
+      return new Response(JSON.stringify({ session: { id: 'CHK-9', status: 'paid', amount: 100, refundedAmount: 40, escrow: true, escrowStatus: 'held' } }));
+    },
+  );
+  const after = await client.refundCheckout('CHK-9', 2000, 4000);
+  assert.deepEqual([after.status, after.refunded_minor, after.escrow_status], ['partially_refunded', 4000, 'held']);
+  await client.refundCheckout('CHK-9', 2000, 4000);
+  await client.refundCheckout('CHK-9', 2000, 6000);
+  assert.deepEqual(seen.map((s) => s.key), ['abu-refund-CHK-9-to-4000', 'abu-refund-CHK-9-to-4000', 'abu-refund-CHK-9-to-6000']);
+  assert.equal(seen[0].body.amount, 20);
 });
 
 test('leaving a wallet payment closes it at Anbarr Pay first, so only one way to pay stays open', async () => {

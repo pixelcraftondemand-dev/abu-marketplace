@@ -5,8 +5,6 @@ import { api, type RiderRun } from '../services/api';
 interface RiderLiveLocationProps {
   isOpen: boolean;
   onClose: () => void;
-  /** The dispatch phone that owns these runs. */
-  phone: string;
   runs: RiderRun[];
   onShowToast?: (message: string) => void;
 }
@@ -38,7 +36,6 @@ function when(iso: string | null): string {
 export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
   isOpen,
   onClose,
-  phone,
   runs,
   onShowToast,
 }) => {
@@ -82,7 +79,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
         targets.map((run) =>
           api.uploadRiderPosition(
             run.id,
-            phone.trim(),
+            run.code,
             fix.latitude,
             fix.longitude,
             fix.accuracy ?? undefined,
@@ -102,7 +99,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
     } finally {
       sendingRef.current = false;
     }
-  }, [phone]);
+  }, []);
 
   useEffect(() => {
     flushRef.current = flush;
@@ -124,7 +121,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
 
   const start = () => {
     if (activeRuns.length === 0) {
-      setError('No parcel is out for delivery on this number yet.');
+      setError('No parcel is out for delivery yet.');
       return;
     }
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -223,8 +220,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
 
             {activeRuns.length === 0 ? (
               <p className="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] font-semibold text-amber-800 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                Nothing is out for delivery on this number yet. Pick up a packed run first,
-                then come back here to share the route.
+                Nothing is out for delivery yet. Collect a parcel first, then come back here.
               </p>
             ) : (
               <ul className="mt-3 space-y-1.5">
@@ -236,7 +232,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
                     <span className="flex min-w-0 items-center gap-1.5">
                       <MapPin className="h-3.5 w-3.5 shrink-0 text-[#00875A]" aria-hidden="true" />
                       <span className="truncate font-semibold">
-                        {run.recipientName || 'Recipient'} · {run.streetAddress || run.destinationId}
+                        {run.recipientName || 'Recipient'} · {run.streetAddress || run.destinationName}
                       </span>
                     </span>
                     <span className="shrink-0 font-mono slashed-zero font-bold text-[#0B3B60] dark:text-[#38BDF8]">

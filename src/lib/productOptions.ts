@@ -48,10 +48,26 @@ export function cartItemKey(item: { product: Product; variant?: string }): strin
   return item.variant ? `${item.product.id}::${item.variant}` : item.product.id;
 }
 
+/** At or under this many, the shop says how many are left and the admin screen calls it low. */
+export const LOW_STOCK = 5;
+
+export const isSoldOut = (product: Product): boolean => product.stockCount <= 0;
+
+/**
+ * How many more of a product fit in the cart. Every size of a listing comes out of the same
+ * stock, so they are counted together.
+ */
+export function roomInCart(items: CartItem[], product: Product): number {
+  const inCart = items.reduce((sum, item) => sum + (item.product.id === product.id ? item.quantity : 0), 0);
+  // A basket saved long ago may not know the stock; the order itself is checked again.
+  return Number.isFinite(product.stockCount) ? Math.max(0, product.stockCount - inCart) : Infinity;
+}
+
 /**
  * Adds units of a product to a cart, merging them into the line for the same product and
  * option. Every path that changes the cart goes through this (the plus buttons, the product
- * page and instant checkout), so buying one item can never drop the other lines.
+ * page and instant checkout), so buying one item can never drop the other lines, and no path
+ * can put in more than the seller has.
  */
 export function withAddedCartLine(
   items: CartItem[],
@@ -60,9 +76,11 @@ export function withAddedCartLine(
   variant?: string,
 ): CartItem[] {
   const line = cartItemKey({ product, variant });
+  const added = Math.min(quantity, roomInCart(items, product));
+  if (added <= 0) return items;
   const existing = items.find((item) => cartItemKey(item) === line);
-  if (!existing) return [...items, { product, quantity, ...(variant ? { variant } : {}) }];
+  if (!existing) return [...items, { product, quantity: added, ...(variant ? { variant } : {}) }];
   return items.map((item) =>
-    item === existing ? { ...item, quantity: item.quantity + quantity } : item,
+    item === existing ? { ...item, quantity: item.quantity + added } : item,
   );
 }

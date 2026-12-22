@@ -13,8 +13,11 @@ import {
   RefreshCw,
   ShieldCheck,
   Filter,
+  UserRound,
 } from 'lucide-react';
 import { api, StoreSubmission, ReviewStatus } from '../services/api';
+import { sizedImage } from '../lib/imageUrl';
+import { currencyOf, formatMoney, toCountryCode } from '../lib/westAfrica';
 
 export interface AdminStoreApprovalsProps {
   isOpen: boolean;
@@ -43,6 +46,36 @@ const STATUS_STYLES: Record<ReviewStatus, { label: string; className: string; ic
     icon: <XCircle className="w-3.5 h-3.5" />,
   },
 };
+
+const KIND: Record<StoreSubmission['kind'], string> = { store: 'Store', product: 'Single item', service: 'Artisan' };
+
+/** What happened to the email about a decision, so nobody believes a message went out that did not. */
+const emailed = (emailStatus: string, what: string) =>
+  emailStatus === 'sent' ? ` ${what} was emailed.` : ' No email could be sent, so tell them yourself.';
+
+/** A listing its own seller removed is not one ABU turned down. */
+const removedBySeller = (submission: StoreSubmission) =>
+  submission.status === 'rejected' && submission.review_note === 'Taken down by you.';
+
+/** What is being sold or offered, in its own currency. */
+function listingFacts({ kind, payload }: StoreSubmission): string {
+  if (!payload || kind === 'store') return '';
+  const money = (amount: unknown) => formatMoney(Number(amount) || 0, currencyOf(toCountryCode(payload.country)));
+  if ('priceSLE' in payload) {
+    return [payload.category, money(payload.priceSLE), `${payload.stockCount} in stock`].filter(Boolean).join(', ');
+  }
+  if (!('calloutFeeSLE' in payload)) return '';
+  const years = payload.experienceYears;
+  return [payload.tradeCategory, `${money(payload.calloutFeeSLE)} visit fee`, years ? `${years} years’ experience` : '']
+    .filter(Boolean)
+    .join(', ');
+}
+
+/** The photo or logo they sent in. An artisan listing has none. */
+function picture({ kind, payload, logo }: StoreSubmission): string {
+  if (kind === 'product' && payload && 'image' in payload) return payload.image;
+  return kind === 'store' ? logo || '' : '';
+}
 
 export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen, onClose, onShowToast, onReviewed }) => {
   const [submissions, setSubmissions] = useState<StoreSubmission[]>([]);
@@ -155,13 +188,10 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
       const note = approveNote.trim();
       const { emailStatus } = await api.approveStoreSubmission(submission.id, note || undefined);
       setNotice({
-        kind: emailStatus === 'failed' ? 'warn' : 'ok',
-        text:
-          emailStatus === 'failed'
-            ? `"${submission.name}" is now live, but the approval email could not be sent.`
-            : `"${submission.name}" is now live and the merchant has been emailed.`,
+        kind: emailStatus === 'sent' ? 'ok' : 'warn',
+        text: `“${submission.name}” is now live.${emailed(emailStatus, 'The approval')}`,
       });
-      onShowToast?.(`Store approved: ${submission.name}`);
+      onShowToast?.(`Approved: ${submission.name}`);
       setApprovingId(null);
       setApproveNote('');
       await load();
@@ -206,13 +236,10 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
     try {
       const { emailStatus } = await api.rejectStoreSubmission(submission.id, rejectReason.trim());
       setNotice({
-        kind: emailStatus === 'failed' ? 'warn' : 'ok',
-        text:
-          emailStatus === 'failed'
-            ? `"${submission.name}" was rejected, but the rejection email could not be sent.`
-            : `"${submission.name}" was rejected and the merchant has been emailed the reason.`,
+        kind: emailStatus === 'sent' ? 'ok' : 'warn',
+        text: `“${submission.name}” was rejected.${emailed(emailStatus, 'The reason')}`,
       });
-      onShowToast?.(`Store rejected: ${submission.name}`);
+      onShowToast?.(`Rejected: ${submission.name}`);
       setRejectingId(null);
       setRejectReason('');
       setApprovingId(null);
@@ -238,9 +265,9 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
           <div className="flex items-center gap-2.5 min-w-0">
             <ShieldCheck className="w-5 h-5 text-[#8df7c1] shrink-0" />
             <div className="min-w-0">
-              <h2 className="text-sm sm:text-base font-black tracking-tight truncate">Store approvals</h2>
-              <p className="text-[11px] text-slate-300 truncate">
-                {counts.shown} application{counts.shown === 1 ? '' : 's'} shown · {counts.pending} pending
+              <h2 className="text-sm sm:text-base font-black tracking-tight truncate">Approvals</h2>
+              <p className="text-xs text-slate-300 truncate">
+                {counts.shown} shown, {counts.pending} waiting
               </p>
             </div>
           </div>
@@ -249,7 +276,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
               type="button"
               onClick={() => void load()}
               disabled={isLoading}
-              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+              className="h-10 w-10 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
               aria-label="Refresh"
             >
               <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
@@ -257,7 +284,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
             <button
               type="button"
               onClick={onClose}
-              className="h-8 w-8 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
+              className="h-10 w-10 rounded-lg hover:bg-white/10 flex items-center justify-center transition-colors cursor-pointer"
               aria-label="Close"
             >
               <X className="w-4 h-4" />
@@ -273,7 +300,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
               key={value}
               type="button"
               onClick={() => setFilter(value)}
-              className={`h-7 px-2.5 rounded text-[11px] font-bold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`h-9 px-3 rounded text-xs font-bold whitespace-nowrap transition-colors cursor-pointer ${
                 filter === value
                   ? 'bg-[#0B3B60] text-white'
                   : 'bg-slate-100 dark:bg-[#15222E] text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-[#1E2E3D]'
@@ -333,27 +360,40 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                 key={submission.id}
                 className="rounded-xl border border-slate-200 dark:border-[#1E2E3D] bg-white dark:bg-[#111D27] p-3.5"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start gap-3">
+                  {picture(submission) && (
+                    <a href={picture(submission)} target="_blank" rel="noopener noreferrer" aria-label={`Open the picture of ${submission.name}`}>
+                      <img
+                        src={sizedImage(picture(submission), 192)}
+                        alt=""
+                        width={80}
+                        height={80}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        className="h-20 w-20 rounded-lg border border-slate-200 bg-slate-50 object-cover dark:border-[#1E2E3D] dark:bg-[#15222E]"
+                      />
+                    </a>
+                  )}
+                  <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
                       <h3 className="text-sm font-black text-slate-900 dark:text-white truncate">
                         {submission.name}
                       </h3>
                       <span className="inline-flex items-center rounded-full border border-slate-300 bg-slate-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-700 dark:border-[#1E2E3D] dark:bg-[#15222E] dark:text-slate-200">
-                        {submission.kind === 'product' ? 'Single item' : submission.kind === 'service' ? 'Artisan' : 'Store'}
+                        {KIND[submission.kind]}
                       </span>
                       <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[10px] font-bold ${style.className}`}>
                         {style.icon}
-                        {style.label}
+                        {removedBySeller(submission) ? 'Removed by the seller' : style.label}
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1">
-                      {submission.tagline || 'No tagline provided'}
+                    <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                      {listingFacts(submission) || submission.tagline || 'No tagline'}
+                    </p>
+                    <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                      {new Date(submission.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
                     </p>
                   </div>
-                  <span className="text-[10px] text-slate-400 font-semibold whitespace-nowrap">
-                    {new Date(submission.created_at).toLocaleString()}
-                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 mt-2.5 text-[11px] text-slate-600 dark:text-slate-300">
@@ -368,42 +408,22 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                   <span className="flex items-center gap-1.5 min-w-0">
                     <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
                     <span className="truncate">
-                      {[submission.location_hub, submission.province].filter(Boolean).join(' · ') || 'Location not given'}
+                      {[submission.street_address, submission.location_hub, submission.province].filter(Boolean).join(', ') || 'No address given'}
                     </span>
                   </span>
                   <span className="flex items-center gap-1.5 min-w-0">
-                    <Store className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                    <span className="truncate">/{submission.slug}</span>
+                    <UserRound className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                    <span className="truncate">{submission.owner_name || 'No name given'}</span>
                   </span>
                 </div>
 
-                {submission.kind === 'product' && submission.payload && (
-                  <p className="mt-2 text-[11px] text-slate-600 dark:text-slate-300">
-                    {'category' in submission.payload ? String(submission.payload.category) : ''}
-                    {' · SLE '}
-                    {'priceSLE' in submission.payload ? Number(submission.payload.priceSLE).toLocaleString() : ''}
-                    {' · '}
-                    {'stockCount' in submission.payload ? `${submission.payload.stockCount} in stock` : ''}
-                  </p>
-                )}
-                {submission.kind === 'service' && submission.payload && (
-                  <p className="mt-2 text-[11px] text-slate-600 dark:text-slate-300">
-                    {'tradeCategory' in submission.payload ? String(submission.payload.tradeCategory) : ''}
-                    {' · '}
-                    {'experienceYears' in submission.payload ? `${submission.payload.experienceYears} yrs experience` : ''}
-                    {' · SLE '}
-                    {'calloutFeeSLE' in submission.payload ? Number(submission.payload.calloutFeeSLE).toLocaleString() : ''}
-                    {' callout'}
-                  </p>
-                )}
-
                 {submission.description && (
-                  <p className="mt-2 text-[11px] leading-relaxed text-slate-600 dark:text-slate-300 line-clamp-3">
+                  <p className="mt-2 whitespace-pre-line text-xs leading-relaxed text-slate-600 dark:text-slate-300">
                     {submission.description}
                   </p>
                 )}
 
-                {submission.review_note && submission.status !== 'pending' && (
+                {submission.review_note && submission.status !== 'pending' && !removedBySeller(submission) && (
                   <p className="mt-2 text-[11px] text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-[#15222E] rounded p-2">
                     <strong>Reviewer note:</strong> {submission.review_note}
                   </p>
@@ -416,7 +436,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                       <div className="space-y-2 rounded-lg border border-slate-200 dark:border-[#1E2E3D] bg-slate-50/60 dark:bg-[#15222E] p-2.5">
                         <label
                           htmlFor={`store-note-${submission.id}`}
-                          className="block text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                          className="block text-xs font-bold text-slate-700 dark:text-slate-200"
                         >
                           Approval note{' '}
                           <span className="font-normal text-slate-500 dark:text-slate-400">
@@ -437,7 +457,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleSaveNote(submission)}
-                            className="h-8 px-3 rounded-lg bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                            className="h-10 px-3 rounded-lg bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                             Save note
@@ -449,7 +469,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                               setNotingId(null);
                               setNoteDraft('');
                             }}
-                            className="h-8 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
+                            className="h-10 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
                           >
                             Cancel
                           </button>
@@ -458,7 +478,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                               type="button"
                               disabled={isBusy}
                               onClick={() => setNoteDraft('')}
-                              className="h-8 px-2 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer disabled:opacity-50"
+                              className="h-10 px-2 rounded-lg text-[11px] font-bold text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 cursor-pointer disabled:opacity-50"
                             >
                               Clear
                             </button>
@@ -474,7 +494,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                           setNoteDraft(submission.review_note || '');
                           setError('');
                         }}
-                        className="h-8 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-[11px] font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#15222E] cursor-pointer disabled:opacity-50"
+                        className="h-10 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#15222E] cursor-pointer disabled:opacity-50"
                       >
                         {submission.review_note ? 'Edit approval note' : 'Add approval note'}
                       </button>
@@ -488,11 +508,11 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                       <div className="space-y-2">
                         <label
                           htmlFor={`approve-note-${submission.id}`}
-                          className="block text-[11px] font-bold text-slate-700 dark:text-slate-200"
+                          className="block text-xs font-bold text-slate-700 dark:text-slate-200"
                         >
                           Approval note{' '}
                           <span className="font-normal text-slate-500 dark:text-slate-400">
-                            (optional — the merchant sees it on their approved store)
+                            (optional, they read it with the approval)
                           </span>
                         </label>
                         <textarea
@@ -501,7 +521,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                           onChange={(e) => setApproveNote(e.target.value)}
                           rows={2}
                           maxLength={1000}
-                          placeholder="e.g. Welcome aboard — your logo and payout number were verified."
+                          placeholder="For example: welcome to ABU, your shop is live."
                           className="w-full p-2 rounded-lg border border-slate-300 dark:border-[#1E4366] bg-white dark:bg-[#041424] text-xs text-slate-900 dark:text-white focus:border-[#00875A]"
                         />
 
@@ -554,7 +574,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleApprove(submission)}
-                            className="h-8 px-3 rounded-lg bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                            className="h-10 px-3 rounded-lg bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
                             Approve & publish
@@ -566,7 +586,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                               setApprovingId(null);
                               setApproveNote('');
                             }}
-                            className="h-8 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
+                            className="h-10 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer disabled:opacity-50"
                           >
                             Cancel
                           </button>
@@ -590,7 +610,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                             type="button"
                             disabled={isBusy}
                             onClick={() => void handleReject(submission)}
-                            className="h-8 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                            className="h-10 px-3 rounded-lg bg-rose-600 hover:bg-rose-700 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                           >
                             {isBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <XCircle className="w-3.5 h-3.5" />}
                             Confirm rejection
@@ -602,7 +622,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                               setRejectReason('');
                               setRejectError('');
                             }}
-                            className="h-8 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-[11px] font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
+                            className="h-10 px-3 rounded-lg border border-slate-300 dark:border-[#1E2E3D] text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
                           >
                             Cancel
                           </button>
@@ -618,7 +638,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                             setApproveNote('');
                             setRejectingId(null);
                           }}
-                          className="h-8 px-3 rounded-lg bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="h-10 px-3 rounded-lg bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <CheckCircle2 className="w-3.5 h-3.5" />
                           Approve & publish
@@ -632,7 +652,7 @@ export const AdminStoreApprovals: React.FC<AdminStoreApprovalsProps> = ({ isOpen
                             setRejectError('');
                             setApprovingId(null);
                           }}
-                          className="h-8 px-3 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
+                          className="h-10 px-3 rounded-lg border border-rose-300 text-rose-700 hover:bg-rose-50 disabled:opacity-50 text-[11px] font-bold flex items-center gap-1.5 cursor-pointer"
                         >
                           <XCircle className="w-3.5 h-3.5" />
                           Reject

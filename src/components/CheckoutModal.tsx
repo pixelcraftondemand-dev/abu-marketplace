@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { prefillFor, rememberDetails } from '../lib/savedDetails';
+import { loadSavedDetails, prefillFor, rememberDetails } from '../lib/savedDetails';
 import { 
   X, 
   ShieldCheck, 
@@ -14,7 +14,7 @@ import {
   Info
 } from 'lucide-react';
 import { CartItem, LocationNode, MobileMoneyProvider, Order, OrderPaymentView, UserProfile } from '../types';
-import { OnlinePayment } from './OnlinePayment';
+import { AnbarrNumberField, OnlinePayment, looksLikeANumber } from './OnlinePayment';
 import { PaymentMark } from './PaymentMark';
 import { CHECKOUT_METHODS, ONLINE_PAYMENTS, paymentMethodLabel } from '../lib/paymentMethods';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
@@ -47,7 +47,6 @@ interface CheckoutModalProps {
   onClose: () => void;
   cartItems: CartItem[];
   currentLocation: LocationNode;
-  initialPaymentMethod?: MobileMoneyProvider;
   onOrderSuccess: (order: Order) => void;
   /** The order is saved but its online payment is not finished: the basket is now an order. */
   onOrderPlaced?: (order: Order) => void;
@@ -61,7 +60,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   onClose,
   cartItems,
   currentLocation,
-  initialPaymentMethod = 'cash',
   onOrderSuccess,
   onOrderPlaced,
   currentUser,
@@ -106,6 +104,9 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   // Online payment is offered only where Anbarr Pay is configured on the server.
   const [methods, setMethods] = useState<MobileMoneyProvider[]>(['cash']);
   const [payWithAnbarr, setPayWithAnbarr] = useState(false);
+  // Null until they type another one: the number they used last, or the delivery phone.
+  const [typedWallet, setTypedWallet] = useState<string | null>(null);
+  const [walletError, setWalletError] = useState('');
   const [pendingOrder, setPendingOrder] = useState<Order | null>(null);
   const [pendingPayment, setPendingPayment] = useState<OrderPaymentView | null>(null);
 
@@ -119,14 +120,6 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
       live = false;
     };
   }, [isOpen]);
-
-  React.useEffect(() => {
-    if (currentUser) {
-      if (currentUser.name) setRecipientName(currentUser.name);
-      if (currentUser.whatsappNumber) setRawPhone(currentUser.whatsappNumber);
-      if (currentUser.email) setEmail(currentUser.email);
-    }
-  }, [currentUser]);
 
   // Reopening the checkout starts a clean error state, but keeps the in-flight key so
   // the shopper's retry is still the same submission.
@@ -218,6 +211,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const offered = abuDelivers ? CHECKOUT_METHODS.filter((method) => methods.includes(method)) : [];
   // Anbarr Pay or Pay on Delivery: nothing else at checkout.
   const chosenMethod: MobileMoneyProvider = payWithAnbarr ? 'anbarr' : 'cash';
+  const walletPhone = typedWallet ?? (loadSavedDetails(currentUser.id).wallet || rawPhone);
   const detected = abuDelivers ? detectCarrier(rawPhone) : { carrier: null } as ReturnType<typeof detectCarrier>;
 
   const subtotal = cartItems.reduce(
@@ -271,6 +265,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   const completeOrder = async () => {
     // The rendered disabled state can lag a second click by one frame; the ref cannot.
     if (inFlightRef.current) return;
+    if (payWithAnbarr && !looksLikeANumber(walletPhone)) {
+      setWalletError(t('Enter the phone number of your Anbarr Pay account.'));
+      return;
+    }
     inFlightRef.current = true;
     setIsProcessing(true);
     setOrderError('');
@@ -286,19 +284,24 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         email: email.trim() || undefined,
         paymentMethod: abuDelivers ? chosenMethod : 'cash',
         idempotencyKey: idempotencyKey || undefined,
-        paymentPhone: undefined,
+        paymentPhone: abuDelivers && payWithAnbarr ? walletPhone.trim() : undefined,
       });
       setIdempotencyKey(newOrderKey());
-      rememberDetails(currentUser?.id, { name: recipientName, phone: rawPhone, address: streetAddress, landmark });
+      rememberDetails(currentUser?.id, {
+        name: recipientName,
+        phone: rawPhone,
+        address: streetAddress,
+        landmark,
+        ...(payWithAnbarr ? { wallet: walletPhone } : {}),
+      });
       const { payment, ...placed } = backendOrder;
       if (chosenMethod !== 'cash' && payment && payment.status !== 'paid') {
-        // The order is saved; the buyer now approves the payment on their phone, or on
-        // Anbarr Pay's page, which brings them back to this order.
+        // The order is saved and the payment is waiting in the buyer's Anbarr Pay app; the
+        // next screen says so and notices when they approve it.
         setPendingOrder(placed as Order);
         setPendingPayment(payment);
         setStep('awaiting_payment');
         onOrderPlaced?.(placed as Order);
-        if (payment.checkoutUrl) window.location.assign(payment.checkoutUrl);
         return;
       }
       onOrderSuccess(placed as Order);
@@ -407,10 +410,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           {step === 'details' && (
             <div className="space-y-4">
               <div>
-                <h3 className="font-bold text-sm text-[#1A242D] mb-1">
+                <h3 className="font-bold text-sm text-[#1A242D] dark:text-slate-100 mb-1">
                   {t('Recipient & Contact')}
                 </h3>
-                <p className="text-xs text-[#5B6874]">
+                <p className="text-xs text-[#5B6874] dark:text-slate-400">
                   {t('We will call this number to confirm arrival. Delivery details are required before payment.')}
                 </p>
               </div>
@@ -633,10 +636,10 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <div className="space-y-4">
               <div className="flex items-center justify-between">
                 <div>
-                  <h3 className="font-bold text-sm text-[#1A242D] mb-0.5">
+                  <h3 className="font-bold text-sm text-[#1A242D] dark:text-slate-100 mb-0.5">
                     {t('Select Payment Method')}
                   </h3>
-                  <p className="text-xs text-[#5B6874]">
+                  <p className="text-xs text-[#5B6874] dark:text-slate-400">
                     {!abuDelivers
                       ? t('Pay the seller when your order arrives. Mobile money works in Sierra Leone only for now.')
                       : offered.length
@@ -646,7 +649,7 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 </div>
                 <button
                   onClick={() => setStep('details')}
-                  className="text-xs text-[#0B3B60] hover:underline flex items-center gap-1 cursor-pointer"
+                  className="text-xs text-[#0B3B60] dark:text-[#38BDF8] hover:underline flex items-center gap-1 cursor-pointer"
                 >
                   <ArrowLeft className="w-3.5 h-3.5" />
                   {t('Edit Address')}
@@ -722,9 +725,20 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
                 })()}
 
                 {payWithAnbarr && (
-                  <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
-                    {t('Anbarr Pay opens next. Type your phone number and approve the total in your Anbarr Pay app, or sign in there. DealGuard holds the money: the seller is paid only after you receive your order.')}
-                  </p>
+                  <div className="space-y-2 rounded border border-[#DCE1E5] p-3 dark:border-[#1E2E3D]">
+                    <AnbarrNumberField
+                      value={walletPhone}
+                      error={walletError}
+                      onChange={(value) => {
+                        setTypedWallet(value);
+                        setWalletError('');
+                      }}
+                    />
+                    <p className="flex items-start gap-2 text-[11px] text-[#00875A] dark:text-emerald-400">
+                      <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+                      {t('Protected by DealGuard. The seller is paid only after you receive your order. If it doesn’t come, you get your money back.')}
+                    </p>
+                  </div>
                 )}
 
               </div>
@@ -773,11 +787,12 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
             <OnlinePayment
               order={pendingOrder}
               initialPayment={pendingPayment}
-              payerPhone={rawPhone}
+              payerPhone={walletPhone}
+              userId={currentUser.id}
               onDone={(settled) => {
                 setPendingOrder(null);
                 setPendingPayment(null);
-                onOrderSuccess(settled);
+                onOrderSuccess({ ...pendingOrder, ...settled });
               }}
             />
           )}

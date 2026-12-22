@@ -200,11 +200,11 @@ export const LocationPickerModal: React.FC<LocationPickerModalProps> = ({
         </div>
 
         {/* Footer info note */}
-        <div className="p-3 bg-[#F4F6F8] border-t border-[#DCE1E5] text-[11px] text-[#5B6874] flex items-center justify-between">
+        <div className="p-3 bg-[#F4F6F8] border-t border-[#DCE1E5] text-[11px] text-[#5B6874] flex items-center justify-between dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-slate-400">
           <span>{country === 'SL' ? t('All packages insured during provincial transit') : t('Pay on delivery, after you have seen the item')}</span>
           <button
             onClick={onClose}
-            className="font-bold text-[#0B3B60] hover:underline"
+            className="font-bold text-[#0B3B60] hover:underline dark:text-[#38BDF8]"
           >
             {t('Confirm')}
           </button>

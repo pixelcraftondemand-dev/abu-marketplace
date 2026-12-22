@@ -42,6 +42,42 @@ export function installOpsWatch(app: Express): void {
   app.use(ops.middleware((work, label) => afterReply(work, label), authRejectionReason));
 }
 
+/**
+ * Runs `work` after a reply once `everyMs` has passed since any server last ran it. The host's own
+ * schedule runs once a day; between those runs, visits to the shop keep things moving.
+ */
+export function installTrafficJob(app: Express, key: string, everyMs: number, work: () => Promise<unknown>): void {
+  let lastAt = 0;
+  let running: Promise<void> | null = null;
+  const runIfDue = async () => {
+    lastAt = Date.now();
+    const stored = Date.parse((await store.getState(key)) || '') || 0;
+    if (Date.now() - stored < everyMs) {
+      lastAt = stored; // another server ran it; look again when its turn is over
+      return;
+    }
+    await store.setState(key, new Date(lastAt).toISOString());
+    await work();
+  };
+  app.use((_req, res, next) => {
+    if (!running && Date.now() - lastAt >= everyMs) {
+      // Hooked on `end`, not on the finish event: Vercel must know about the work before the
+      // reply has gone, or it stops the function there.
+      const end = res.end.bind(res) as (...args: unknown[]) => Response;
+      res.end = ((...args: unknown[]) => {
+        if (!running) {
+          running = runIfDue().finally(() => {
+            running = null;
+          });
+          afterReply(running, key);
+        }
+        return end(...args);
+      }) as typeof res.end;
+    }
+    next();
+  });
+}
+
 /** Returns the admin's name, or answers 401/403 and returns null. */
 type AdminCheck = (req: Request, res: Response) => Promise<string | null>;
 

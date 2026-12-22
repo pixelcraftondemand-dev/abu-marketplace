@@ -139,7 +139,8 @@ test('the order lifecycle vocabulary maps onto the tracking stages', () => {
   assert.equal(normalizeStatus('handed_to_rider'), 'dispatched');
   assert.equal(normalizeStatus('confirmed'), 'placed');
   assert.equal(normalizeStatus('completed'), 'delivered');
-  assert.equal(normalizeStatus('disputed'), 'delivered');
+  // A report says nothing about where the parcel is; the caller reads that from the lines.
+  assert.equal(normalizeStatus('disputed'), 'placed');
   assert.equal(normalizeStatus('refunded'), 'cancelled');
   assert.equal(normalizeStatus('teleported'), 'placed');
 
@@ -197,4 +198,12 @@ test('deleting a store needs the exact store name typed', () => {
 
   const right = checkStoreDeletion({ storeName: 'Kissy Electronics', confirmation: '  kissy electronics ', openOrders: 0 });
   assert.deepEqual(right, { allowed: true });
+});
+
+test('a store with money still in its wallet cannot be deleted', () => {
+  const store = { storeName: 'Kissy Electronics', confirmation: 'Kissy Electronics', openOrders: 0 };
+  const blocked = checkStoreDeletion({ ...store, walletSLE: 0.5 });
+  assert.equal(blocked.allowed, false);
+  assert.match(blocked.error || '', /Take it all out first/);
+  assert.deepEqual(checkStoreDeletion({ ...store, walletSLE: 0 }), { allowed: true });
 });

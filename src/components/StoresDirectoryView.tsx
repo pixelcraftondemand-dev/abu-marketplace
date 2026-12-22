@@ -131,9 +131,11 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                     )}
                   </div>
 
-                  <p className="text-xs font-semibold text-[#0B3B60] dark:text-[#38BDF8] line-clamp-1">
-                    {store.tagline}
-                  </p>
+                  {store.tagline && (
+                    <p className="text-xs font-semibold text-[#0B3B60] dark:text-[#38BDF8] line-clamp-1">
+                      {store.tagline}
+                    </p>
+                  )}
 
                   <div className="flex items-center gap-2 text-[11px] text-[#5B6874] dark:text-slate-400 mt-1 flex-wrap">
                     <span className="flex items-center gap-0.5">
@@ -146,9 +148,11 @@ export const StoresDirectoryView: React.FC<StoresDirectoryViewProps> = ({
                 </div>
               </div>
 
-              <p className="text-xs text-[#41474d] dark:text-slate-300 leading-relaxed mb-3 line-clamp-2">
-                {store.description}
-              </p>
+              {store.description && (
+                <p className="text-xs text-[#41474d] dark:text-slate-300 leading-relaxed mb-3 line-clamp-2">
+                  {store.description}
+                </p>
+              )}
 
               <div className="bg-[#F5F8FC] dark:bg-[#0A141D] p-3 rounded-xl border border-[#E3E9EF] dark:border-[#1C2C3A] grid grid-cols-3 gap-2 text-center text-xs mb-3.5">
                 <div>

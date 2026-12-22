@@ -63,7 +63,6 @@ export function normalizeStatus(value: unknown): FulfillmentStatus {
       return 'dispatched';
     case 'delivered':
     case 'completed':
-    case 'disputed':
       return 'delivered';
     case 'cancelled':
     case 'refunded':
@@ -320,12 +319,20 @@ export function checkStoreDeletion(input: {
   storeName: string;
   confirmation: string;
   openOrders: number;
+  /** Money in the seller's wallet, held by DealGuard, or on its way out. */
+  walletSLE?: number;
 }): StoreDeletionCheck {
   if (input.openOrders > 0) {
     const orders = input.openOrders === 1 ? '1 order' : `${input.openOrders} orders`;
     return {
       allowed: false,
       error: `This store still has ${orders} that are not delivered or cancelled. Finish those first, then delete the store.`,
+    };
+  }
+  if (input.walletSLE && input.walletSLE > 0) {
+    return {
+      allowed: false,
+      error: 'There is still money in your ABU wallet, or on its way to it. Take it all out first, then delete the store.',
     };
   }
   const typed = String(input.confirmation || '').trim();

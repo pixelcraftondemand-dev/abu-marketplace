@@ -17,25 +17,16 @@ test('rejects unsupported types, mismatched signatures, and oversized files', ()
   assert.equal(getStoreLogoExtension('image/png', new Uint8Array(MAX_STORE_LOGO_BYTES + 1)), null);
 });
 
-test('Store form renders the authenticated logo upload control and preview', () => {
+test('an item for sale can be photographed or picked from the phone', () => {
   const markup = renderToStaticMarkup(
     React.createElement(MerchantHubModal, {
       isOpen: true,
       onClose: () => undefined,
-      onAddProduct: () => undefined,
-      currentUser: {
-        id: 'user_test',
-        name: 'Test Merchant',
-        provider: 'clerk',
-        isVerified: true,
-        role: 'buyer',
-        joinedAt: 'Nov 2026',
-      },
+      onListingChanged: () => undefined,
+      initialTab: 'single_product',
+      currentUser: { id: 'user_test', name: 'Test Merchant', provider: 'clerk', isVerified: true, role: 'buyer', joinedAt: 'Nov 2026' },
     }),
   );
-
-  assert.match(markup, /id="store-logo-upload"/);
-  assert.match(markup, /accept="image\/jpeg,image\/png,image\/webp"/);
-  assert.match(markup, /Large photos are resized automatically/);
-  assert.match(markup, /Upload logo/);
+  assert.match(markup, /type="file" accept="image\/jpeg,image\/png,image\/webp"/);
+  assert.match(markup, /Upload photo/);
 });

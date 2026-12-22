@@ -1,0 +1,517 @@
+import assert from 'node:assert/strict';
+import { beforeEach, mock, test } from 'node:test';
+import { StepRefused, fakeDatabase, supabaseExports, type Row } from './helpers/fakeDatabase.ts';
+
+/**
+ * DealGuard: what happens to an order's money, from the payment arriving to the seller being paid
+ * or the buyer having it back. The stand-in Anbarr Pay below writes down every movement, so a
+ * payment made twice fails these tests. The locked steps are simplified here; the real ones are
+ * SQL (supabase/migrations/20261222090000_order_flow.sql).
+ */
+
+const orderOf = (id: string) => db.tables.orders.find((row) => row.id === id)!;
+const linesOf = (id: string) => db.tables.order_items.filter((row) => row.order_id === id);
+const isOpen = (line: Row) => line.fulfillment_status !== 'cancelled';
+
+function cancelWhole(order: Row, by: string) {
+  const held = order.escrow_status === 'held';
+  const amount = held ? order.total_sle - order.refunded_amount : 0;
+  Object.assign(order, { order_status: 'cancelled', cancelled_by: by });
+  if (held) Object.assign(order, { refunded_amount: order.total_sle, refund_due: true });
+  for (const line of linesOf(order.id)) line.fulfillment_status = 'cancelled';
+  return { refundDue: held, amount };
+}
+
+const db = fakeDatabase(
+  {},
+  {
+    steps: {
+      cancel_order: ({ p_order_id, p_cancelled_by }) => {
+        const order = orderOf(p_order_id);
+        if (order.order_status === 'cancelled') throw new StepRefused('ALREADY_CANCELLED');
+        if (linesOf(p_order_id).some((line) => isOpen(line) && line.fulfillment_status !== 'placed')) throw new StepRefused('ALREADY_PROCESSED');
+        return cancelWhole(order, p_cancelled_by);
+      },
+      decline_order_lines: ({ p_order_id, p_seller_ids }) => {
+        const order = orderOf(p_order_id);
+        const mine = linesOf(p_order_id).filter((line) => p_seller_ids.includes(line.store_id) && isOpen(line));
+        const amount = mine.reduce((sum, line) => sum + line.quantity * line.unit_price_sle, 0);
+        if (mine.length === linesOf(p_order_id).filter(isOpen).length) return { orderCancelled: true, ...cancelWhole(order, 'seller') };
+        for (const line of mine) line.fulfillment_status = 'cancelled';
+        const held = order.escrow_status === 'held';
+        if (held) Object.assign(order, { refunded_amount: order.refunded_amount + amount, refund_due: true });
+        return { orderCancelled: false, refundDue: held, amount };
+      },
+      confirm_delivery: ({ p_order_id, p_confirmed_by, p_used_key }) => {
+        const order = orderOf(p_order_id);
+        const first = order.order_status !== 'delivered';
+        Object.assign(order, { order_status: 'delivered', delivery_confirmed_by: p_confirmed_by });
+        if (first) order.delivered_at = new Date(clock).toISOString();
+        if (p_used_key) order.delivery_key_used_at = new Date(clock).toISOString();
+        return { complete: true, orderStatus: 'delivered', first };
+      },
+      open_dispute: ({ p_order_id, p_buyer_id, p_reason }) => {
+        const order = orderOf(p_order_id);
+        db.tables.disputes.push({ id: `dis-${p_order_id}`, order_id: p_order_id, opened_by: p_buyer_id, reason: p_reason, status: 'open', opened_from: order.order_status });
+        order.order_status = 'disputed';
+      },
+      order_status_from_lines: ({ p_order_id }) => (linesOf(p_order_id).every((line) => line.fulfillment_status === 'delivered') ? 'delivered' : 'in_transit'),
+      close_dispute: ({ p_dispute_id, p_dispute_status, p_order_status, p_escrow_status, p_refund_amount }) => {
+        const dispute = db.tables.disputes.find((row) => row.id === p_dispute_id)!;
+        if (dispute.status !== 'open') throw new StepRefused('DISPUTE_ALREADY_CLOSED');
+        dispute.status = p_dispute_status;
+        Object.assign(orderOf(dispute.order_id), {
+          order_status: p_order_status,
+          ...(p_escrow_status ? { escrow_status: p_escrow_status } : {}),
+          ...(p_refund_amount === null ? {} : { refunded_amount: p_refund_amount }),
+        });
+      },
+    },
+  },
+);
+mock.module(new URL('../server/supabase.ts', import.meta.url).href, { namedExports: supabaseExports(db.client) });
+
+const { AnbarrPayError } = await import('../server/anbarrPay.ts');
+const { memoryPaymentStore } = await import('../server/payments.ts');
+const { OrderFlowError, createOrderFlow } = await import('../server/orderFlow.ts');
+const { AUTO_RELEASE_AFTER_MS } = await import('../server/dealGuard.ts');
+const { findDeliveryKeyInText } = await import('../server/escrow.ts');
+
+const DAY = 24 * 60 * 60 * 1000;
+let clock = 0;
+/** Money at Anbarr Pay, in minor units. */
+let bank: Record<string, { amount: number; refunded: number; status: string; hold: string | null }>;
+let moves: string[];
+/** 'down': nothing gets through. 'lost': the money moves but the answer never comes back. */
+let line: 'up' | 'down' | 'lost';
+
+const say = (id: string) => {
+  const { amount, refunded, status, hold } = bank[id];
+  return { id, status, amount_minor: amount, refunded_minor: refunded, escrow: true, escrow_status: hold };
+};
+async function ask(id: string, work: () => void = () => {}) {
+  const unreachable = () => new AnbarrPayError('unreachable', 503, 'Anbarr Pay is not responding right now.');
+  if (line === 'down') throw unreachable();
+  work();
+  if (line === 'lost') throw unreachable();
+  return say(id);
+}
+const gateway: any = {
+  getCheckout: (id: string) => ask(id),
+  cancelCheckout: (id: string) =>
+    ask(id, () => {
+      if (bank[id].status !== 'created') throw new AnbarrPayError('already paid', 400, 'x');
+      bank[id].status = 'expired';
+    }),
+  releaseCheckout: (id: string) =>
+    ask(id, () => {
+      if (bank[id].hold === 'released') return;
+      assert.equal(bank[id].hold, 'held', 'only held money can be paid out');
+      moves.push(`release ${bank[id].amount - bank[id].refunded}`);
+      bank[id].hold = 'released';
+    }),
+  refundCheckout: (id: string, amount: number, total: number) =>
+    ask(id, () => {
+      if (bank[id].refunded === total) return; // the same request again
+      assert.ok(bank[id].refunded + amount <= bank[id].amount, 'more goes back than was paid');
+      moves.push(`refund ${amount}`);
+      bank[id].refunded += amount;
+      if (bank[id].refunded < bank[id].amount) return;
+      // Once paid out, a refund comes from ABU's own Anbarr Pay balance, and the hold stays released.
+      Object.assign(bank[id], { status: 'refunded', hold: bank[id].hold === 'held' ? 'refunded' : bank[id].hold });
+    }),
+};
+let payments: ReturnType<typeof memoryPaymentStore>;
+let receipts: string[];
+let flow: ReturnType<typeof createOrderFlow>;
+
+const inbox = (user: string) => db.tables.notifications.filter((row) => row.user_id === user);
+const refused = (code: string) => (error: unknown) => error instanceof OrderFlowError && error.code === code;
+const quietErrors = mock.method(console, 'error', () => {});
+
+beforeEach(() => {
+  clock = Date.parse('2026-12-20T10:00:00Z');
+  line = 'up';
+  bank = {};
+  moves = [];
+  receipts = [];
+  payments = memoryPaymentStore((orderId, status) => Object.assign(orderOf(orderId), { payment_status: status }));
+  Object.assign(db.tables, {
+    orders: [], order_items: [], notifications: [], escrow_audit_log: [], disputes: [], seller_wallet_credits: [], order_payments: [],
+    store_submissions: ['a', 'b'].map((name) => ({
+      id: name, kind: 'store', status: 'approved', owner_id: `seller-${name}`, owner_email: `${name}@example.com`, name: `Store ${name}`, created_store_id: `store-${name}`,
+    })),
+  });
+  db.broken.clear();
+  flow = createOrderFlow({ gateway, payments, now: () => clock, sendReceipt: async (id) => receipts.push(id) });
+});
+
+/** An order for 100 from store a and 60 from store b, with 15 delivery. */
+async function placed(overrides: Row = {}) {
+  db.tables.orders.push({
+    id: 'ord', kind: 'goods', buyer_id: 'buyer', tracking_number: 'ABU-SL-ABCD-2345', destination_id: 'freetown-central', order_status: 'placed',
+    payment_method: 'anbarr', payment_status: 'awaiting_payment', subtotal_sle: 160, total_sle: 175, refunded_amount: 0, refund_due: false,
+    escrow_hold_id: null, escrow_status: null, created_at: new Date(clock).toISOString(), ...overrides,
+  });
+  db.tables.order_items.push(
+    { order_id: 'ord', store_id: 'store-a', title: 'Clay pot', quantity: 2, unit_price_sle: 50, fulfillment_status: 'placed' },
+    { order_id: 'ord', store_id: 'store-b', title: 'Lamp', quantity: 1, unit_price_sle: 60, fulfillment_status: 'placed' },
+  );
+  if (orderOf('ord').payment_method === 'cash') return;
+  bank.chk = { amount: 17500, refunded: 0, status: 'created', hold: null };
+  await payments.insert({
+    orderId: 'ord', attempt: 1, checkoutId: 'chk', method: 'anbarr', phone: '', amountMinor: 17500, status: 'awaiting_payment',
+    payerInstruction: null, failureReason: null, updatedAt: new Date(clock).toISOString(),
+  });
+}
+const buyerPays = () => Object.assign(bank.chk, { status: 'succeeded', hold: 'held' });
+async function paid() {
+  await placed();
+  buyerPays();
+  await flow.settle('ord', 0);
+  db.tables.notifications = db.tables.notifications.filter((row) => row.type === 'payment_secured');
+}
+function sent() {
+  orderOf('ord').order_status = 'in_transit';
+  for (const row of linesOf('ord')) row.fulfillment_status = 'dispatched';
+}
+function arrived(by = 'rider') {
+  sent();
+  for (const row of linesOf('ord')) row.fulfillment_status = 'delivered';
+  Object.assign(orderOf('ord'), { order_status: 'delivered', delivered_at: new Date(clock).toISOString(), delivery_confirmed_by: by });
+}
+
+test('a payment that arrives is held once, the buyer gets the key and the sellers pack', async () => {
+  await placed();
+  assert.equal((await flow.settle('ord', 0))?.status, 'awaiting_payment');
+  assert.equal(orderOf('ord').escrow_status, null, 'nothing is held before the money is there');
+  buyerPays();
+  await flow.settle('ord', 0);
+  const order = orderOf('ord');
+  assert.deepEqual([order.escrow_status, order.escrow_hold_id, order.payment_status], ['held', 'anbarr:chk', 'paid']);
+
+  const [message] = inbox('buyer');
+  const key = findDeliveryKeyInText(message.body, order.delivery_key_salt, order.delivery_key_hash);
+  assert.match(String(key), /^[A-Z2-9]{5}$/);
+  assert.equal(JSON.stringify(order).includes(key!), false, 'the order keeps no readable copy');
+  assert.match(message.body, /SLE 175/);
+  assert.deepEqual([...inbox('seller-a'), ...inbox('seller-b')].map((row) => row.title), Array(2).fill('Payment received. Pack the order'));
+  assert.equal(inbox('seller-a')[0].body.includes(key!), false, 'the seller never reads the key');
+  assert.deepEqual(receipts, ['ord']);
+
+  // The same news again (a webhook sent twice, another screen asking) changes nothing.
+  const before = JSON.stringify(db.tables);
+  await flow.secure((await payments.latest('ord'))!);
+  await flow.settle('ord', 0);
+  assert.equal(JSON.stringify(db.tables), before);
+  assert.deepEqual(moves, []);
+});
+
+test('money for an order that is already cancelled goes straight back', async () => {
+  await placed({ order_status: 'cancelled' });
+  buyerPays();
+  await flow.settle('ord', 0);
+  assert.deepEqual(moves, ['refund 17500']);
+  assert.equal(orderOf('ord').escrow_status, 'refunded');
+  assert.match(inbox('buyer').at(-1)!.body, /SLE 175 .* back in your Anbarr Pay wallet/);
+  assert.equal(inbox('seller-a').length, 0, 'no seller is told to pack it');
+});
+
+test('a part turned down while the buyer was paying the old total goes back', async () => {
+  await placed();
+  linesOf('ord')[1].fulfillment_status = 'cancelled';
+  Object.assign(orderOf('ord'), { total_sle: 115, subtotal_sle: 100 });
+  buyerPays();
+  await flow.settle('ord', 0);
+  assert.deepEqual(moves, ['refund 6000']);
+  assert.deepEqual([orderOf('ord').escrow_status, orderOf('ord').refunded_amount, orderOf('ord').refund_due], ['held', 60, false]);
+});
+
+test('a payment marked paid but never recorded as held is repaired, with money that is really held', async () => {
+  await placed();
+  buyerPays();
+  db.broken.add('orders'); // the database failed half way through the first news
+  await assert.rejects(flow.settle('ord', 0));
+  db.broken.clear();
+  assert.deepEqual([orderOf('ord').payment_status, orderOf('ord').escrow_hold_id], ['paid', null]);
+  bank.chk.hold = null;
+  await flow.settle('ord');
+  assert.equal(orderOf('ord').escrow_hold_id, null, 'Anbarr Pay holds nothing, so nothing is written as held');
+  bank.chk.hold = 'held';
+  await flow.settle('ord');
+  assert.equal(orderOf('ord').escrow_status, 'held');
+});
+
+test('only the buyer can cancel, confirm, report or read the key', async () => {
+  await paid();
+  for (const someone of ['seller-a', 'stranger']) {
+    await assert.rejects(flow.cancelOrder('ord', someone), refused('ORDER_NOT_FOUND'));
+    await assert.rejects(flow.confirmDelivery('ord', { by: 'customer', actorId: someone }), refused('ORDER_NOT_FOUND'));
+    await assert.rejects(flow.reportProblem('ord', someone, 'It never came'), refused('ORDER_NOT_FOUND'));
+    await assert.rejects(flow.deliveryKey('ord', someone), refused('NOT_THE_BUYER'));
+  }
+  assert.deepEqual([orderOf('ord').order_status, moves.length], ['placed', 0]);
+});
+
+test('cancelling gives everything back, and only until a seller has started', async () => {
+  await paid();
+  assert.deepEqual(await flow.cancelOrder('ord', 'buyer'), { refund: 'returned', amountSLE: 175, paymentMethod: 'anbarr' });
+  assert.deepEqual(moves, ['refund 17500']);
+  assert.deepEqual([orderOf('ord').order_status, orderOf('ord').payment_status, orderOf('ord').refund_due], ['cancelled', 'refunded', false]);
+  assert.equal(inbox('seller-a').at(-1)!.title, 'Order cancelled');
+  await assert.rejects(flow.cancelOrder('ord', 'buyer'), refused('ALREADY_CANCELLED'));
+
+  db.tables.orders = [];
+  db.tables.order_items = [];
+  payments.records.length = 0;
+  await paid();
+  linesOf('ord')[0].fulfillment_status = 'packed';
+  await assert.rejects(flow.cancelOrder('ord', 'buyer'), refused('ALREADY_PROCESSED'));
+  assert.deepEqual(moves, ['refund 17500'], 'nothing more moved');
+});
+
+test('cancelling an order nobody paid closes its payment, so it can no longer be paid', async () => {
+  await placed();
+  assert.equal((await flow.cancelOrder('ord', 'buyer')).refund, 'none');
+  assert.equal(bank.chk.status, 'expired');
+  assert.match(inbox('buyer')[0].body, /Nothing was charged/);
+});
+
+test('with Anbarr Pay unreachable the refund stays owed, and the sweep gives it back once', async () => {
+  await paid();
+  line = 'down';
+  assert.equal((await flow.cancelOrder('ord', 'buyer')).refund, 'pending');
+  assert.deepEqual([orderOf('ord').order_status, orderOf('ord').refund_due, orderOf('ord').refunded_amount], ['cancelled', true, 175]);
+  assert.equal((await flow.sweep()).refunded, 0);
+
+  // The money moves but the answer is lost: the next try finds it done and moves nothing more.
+  line = 'lost';
+  await flow.sweep();
+  line = 'up';
+  assert.equal((await flow.sweep()).refunded, 1);
+  assert.deepEqual(moves, ['refund 17500']);
+  assert.equal(orderOf('ord').refund_due, false);
+  assert.equal((await flow.sweep()).refunded, 0);
+  assert.equal(inbox('buyer').filter((row) => row.type === 'order_refunded').length, 1);
+});
+
+test('two servers never work on the same refund, and one that stopped half way is taken over', async () => {
+  await paid();
+  Object.assign(orderOf('ord'), { refund_due: true, refunded_amount: 60, refund_started_at: new Date(clock).toISOString() });
+  assert.equal(await flow.payBack('ord'), 'pending');
+  assert.deepEqual(moves, []);
+  clock += 3 * 60 * 1000;
+  assert.equal(await flow.payBack('ord'), 'returned');
+  assert.deepEqual(moves, ['refund 6000']);
+  assert.equal(orderOf('ord').escrow_status, 'held', 'a part refund leaves the rest held');
+});
+
+test('one seller turning down their part gives back that part only', async () => {
+  await paid();
+  const result = await flow.declineOrder('ord', ['store-b'], { id: 'seller-b' }, { reason: 'Broken in the shop' });
+  assert.deepEqual([result.refund, result.amountSLE, result.orderCancelled], ['returned', 60, false]);
+  assert.deepEqual(moves, ['refund 6000']);
+  assert.match(inbox('buyer').find((row) => row.type === 'order_cancelled')!.body, /1 × Lamp: Broken in the shop\. SLE 60 is going back to you/);
+  await assert.rejects(flow.declineOrder('ord', ['store-c'], {}, { reason: 'x' }), refused('ORDER_NOT_FOUND'));
+  assert.deepEqual(await flow.declineOrder('ord', ['store-a'], { id: 'seller-a' }, { reason: 'Sold out' }), {
+    refund: 'returned', amountSLE: 115, paymentMethod: 'anbarr', orderCancelled: true,
+  });
+  assert.equal(bank.chk.refunded, 17500, 'with nothing left, the delivery fee goes back too');
+});
+
+test('the buyer’s word or their key pays the sellers; the rider’s word alone does not', async () => {
+  await paid();
+  sent();
+  assert.equal((await flow.confirmDelivery('ord', { by: 'rider' })).escrow, 'none');
+  assert.deepEqual(moves, []);
+  db.tables.seller_wallet_credits = [
+    { order_id: 'ord', seller_id: 'store-a', amount_sle: 100 },
+    { order_id: 'ord', seller_id: 'store-b', amount_sle: 60 },
+  ];
+  assert.equal((await flow.confirmDelivery('ord', { by: 'customer', actorId: 'buyer' })).escrow, 'released');
+  assert.deepEqual(moves, ['release 17500']);
+  assert.match(inbox('seller-b').at(-1)!.body, /SLE 60 for 1 × Lamp is in your ABU wallet/);
+  assert.equal((await flow.release('ord', {})), 'none', 'it is paid out once');
+
+  Object.assign(orderOf('ord'), { order_status: 'in_transit', escrow_status: 'held', delivery_key_used_at: null });
+  bank.chk.hold = 'held';
+  assert.equal((await flow.confirmDelivery('ord', { by: 'rider', usedKey: true })).escrow, 'released');
+});
+
+test('a parcel nobody confirmed is paid for after three days, and a failed payment is tried again', async () => {
+  await paid();
+  arrived();
+  clock += AUTO_RELEASE_AFTER_MS - 1000;
+  assert.equal((await flow.sweep()).released, 0);
+  assert.equal(orderOf('ord').escrow_status, 'held');
+  clock += 1000;
+  line = 'down';
+  assert.equal((await flow.sweep()).failed > 0, true);
+  assert.equal(orderOf('ord').escrow_status, 'held');
+  line = 'lost';
+  await flow.sweep();
+  line = 'up';
+  assert.equal((await flow.sweep()).released, 1);
+  assert.deepEqual(moves, ['release 17500']);
+  assert.equal(db.tables.escrow_audit_log.at(-1)!.event_type, 'auto_release');
+});
+
+test('what a seller turned down goes back before the rest is paid out', async () => {
+  await paid();
+  arrived('customer');
+  Object.assign(orderOf('ord'), { refund_due: true, refunded_amount: 60 });
+  await flow.sweep();
+  assert.deepEqual(moves, ['refund 6000', 'release 11500']);
+});
+
+async function reported() {
+  await paid();
+  arrived();
+  await flow.reportProblem('ord', 'buyer', 'The pot is broken');
+  assert.equal(orderOf('ord').order_status, 'disputed');
+}
+const decide = (input: Partial<Parameters<typeof flow.closeDispute>[1]>) =>
+  flow.closeDispute('dis-ord', { action: 'resolve', resolution: 'We saw the photos.', refundSLE: null, outsideAbu: false, ...input }, { id: 'staff', role: 'admin' });
+
+test('a report keeps the money where it is until support decides', async () => {
+  await reported();
+  assert.match(inbox('buyer').at(-1)!.body, /not paid until it is settled/);
+  assert.match(inbox('seller-a').at(-1)!.body, /The pot is broken/);
+  clock += 30 * DAY;
+  await flow.sweep();
+  assert.deepEqual(moves, []);
+
+  assert.deepEqual(await decide({}), { orderId: 'ord', refundedSLE: 175, released: false, held: false, orderStatus: 'refunded' });
+  assert.deepEqual(moves, ['refund 17500']);
+  await assert.rejects(decide({}), refused('DISPUTE_CLOSED'));
+});
+
+test('support can give back a part, and the sellers get the rest', async () => {
+  await reported();
+  const closed = await decide({ refundSLE: 25 });
+  assert.deepEqual([closed.refundedSLE, closed.released, closed.orderStatus], [25, true, 'completed']);
+  assert.deepEqual(moves, ['refund 2500', 'release 15000']);
+  assert.match(inbox('seller-a').at(-1)!.body, /SLE 25 went back to the buyer/);
+});
+
+test('closing without a refund pays for a parcel that arrived, and only then', async () => {
+  await reported();
+  assert.equal((await decide({ action: 'dismiss' })).orderStatus, 'completed');
+  assert.deepEqual(moves, ['release 17500']);
+
+  db.tables.orders = [];
+  db.tables.order_items = [];
+  db.tables.disputes = [];
+  payments.records.length = 0;
+  await paid();
+  sent();
+  await flow.reportProblem('ord', 'buyer', 'It is late');
+  const closed = await decide({ action: 'dismiss' });
+  assert.deepEqual([closed.orderStatus, closed.held, closed.released], ['in_transit', true, false]);
+  assert.equal(moves.length, 1, 'the parcel is still on its way, so nobody was paid');
+});
+
+test('a decision that could not move the money leaves the report open, and trying again finishes it', async () => {
+  await reported();
+  line = 'down';
+  await assert.rejects(decide({}));
+  assert.equal(db.tables.disputes[0].status, 'open');
+  line = 'up';
+  db.broken.add('close_dispute'); // the money moved, but the report could not be closed
+  await assert.rejects(decide({ refundSLE: 25 }));
+  db.broken.clear();
+  assert.deepEqual([db.tables.disputes[0].status, orderOf('ord').refunded_amount], ['open', 0]);
+  const closed = await decide({ refundSLE: 25 });
+  assert.deepEqual([closed.refundedSLE, closed.orderStatus], [25, 'completed']);
+  assert.deepEqual(moves, ['refund 2500', 'release 15000'], 'nothing moved a second time');
+  assert.equal(orderOf('ord').refunded_amount, 25);
+});
+
+test('support may change the decision after one that stopped half way', async () => {
+  await reported();
+  db.broken.add('close_dispute');
+  await assert.rejects(decide({ refundSLE: 25 }));
+  db.broken.clear();
+  const closed = await decide({});
+  assert.deepEqual([closed.refundedSLE, closed.orderStatus], [175, 'refunded']);
+  assert.deepEqual(moves, ['refund 2500', 'release 15000', 'refund 15000'], 'only what was missing');
+});
+
+test('money that already went back is counted even when the report is then closed without a refund', async () => {
+  await reported();
+  db.broken.add('close_dispute');
+  await assert.rejects(decide({ refundSLE: 25 }));
+  db.broken.clear();
+  assert.equal((await decide({ action: 'dismiss' })).refundedSLE, 25);
+  assert.equal(orderOf('ord').refunded_amount, 25, 'so the sellers are credited with what is left');
+});
+
+test('the key can be read again, and is replaced only if its message never arrived', async () => {
+  await paid();
+  const { deliveryKey } = await flow.deliveryKey('ord', 'buyer');
+  assert.equal((await flow.deliveryKey('ord', 'buyer')).deliveryKey, deliveryKey);
+  assert.ok(inbox('buyer')[0].body.includes(deliveryKey));
+  db.tables.notifications = [];
+  const replaced = await flow.deliveryKey('ord', 'buyer');
+  assert.notEqual(replaced.deliveryKey, deliveryKey);
+  assert.equal((await flow.deliveryKey('ord', 'buyer')).deliveryKey, replaced.deliveryKey);
+  db.tables.notifications = [];
+  arrived();
+  await assert.rejects(flow.deliveryKey('ord', 'buyer'), refused('NO_DELIVERY_KEY'));
+});
+
+test('an order nobody paid for is closed after a day, but not under a buyer who is paying', async () => {
+  await placed();
+  clock += DAY - 1000;
+  assert.equal((await flow.sweep()).expired, 0);
+  clock += 2000;
+  await payments.update('chk', { updatedAt: new Date(clock).toISOString() });
+  assert.equal((await flow.sweep()).expired, 0, 'they opened the payment a moment ago');
+  clock += 2 * 60 * 60 * 1000;
+  line = 'down';
+  assert.equal((await flow.sweep()).expired, 0, 'Anbarr Pay cannot say whether it was paid');
+  line = 'up';
+  assert.equal((await flow.sweep()).expired, 1);
+  assert.equal(orderOf('ord').cancelled_by, 'system');
+  assert.match(inbox('buyer')[0].body, /not paid for within a day/);
+  assert.match(inbox('seller-a')[0].body, /never paid for/);
+});
+
+test('a payment made in the last second is kept, not closed', async () => {
+  await placed();
+  clock += DAY + 2 * 60 * 60 * 1000;
+  buyerPays();
+  assert.equal((await flow.sweep()).expired, 0);
+  assert.deepEqual([orderOf('ord').order_status, orderOf('ord').escrow_status], ['placed', 'held']);
+});
+
+test('a seller who has not packed is reminded once a day, three times, and then the buyer can choose', async () => {
+  await paid();
+  // The stand-in database stamps messages with the real time, so they are given the test's.
+  const sweepAt = async (days: number) => {
+    clock = Date.parse('2026-12-20T10:00:00Z') + days * DAY;
+    const known = db.tables.notifications.length;
+    const { reminded } = await flow.sweep();
+    for (const row of db.tables.notifications.slice(known)) row.created_at = new Date(clock).toISOString();
+    return reminded;
+  };
+  assert.equal(await sweepAt(0.5), 0);
+  assert.equal(await sweepAt(1.1), 1);
+  assert.equal(await sweepAt(1.5), 0, 'not twice in a day');
+  linesOf('ord')[1].fulfillment_status = 'packed';
+  assert.equal(await sweepAt(2.2), 1);
+  assert.equal(inbox('buyer').some((row) => row.type === 'system'), false);
+  assert.equal(await sweepAt(3.3), 1);
+  assert.match(inbox('buyer').at(-1)!.body, /cancel it and get your money back/);
+  assert.equal(await sweepAt(4.4), 0);
+  assert.equal(inbox('seller-a').length, 3);
+  assert.equal(inbox('seller-b').length, 1, 'a seller who has packed is left alone');
+});
+
+test('a message that cannot be sent never undoes what happened to the order', async () => {
+  await paid();
+  db.broken.add('notifications');
+  assert.equal((await flow.cancelOrder('ord', 'buyer')).refund, 'returned');
+  assert.equal(orderOf('ord').order_status, 'cancelled');
+  assert.ok(quietErrors.mock.callCount() > 0, 'and it is written in the log');
+});

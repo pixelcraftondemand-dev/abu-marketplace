@@ -1,11 +1,13 @@
 import React, { useState, memo } from 'react';
-import { Heart, Plus, CheckCircle2, Sparkles, Sun, Smartphone, Headphones, UtensilsCrossed, ShoppingBag } from 'lucide-react';
+import { Heart, Plus, CheckCircle2 } from 'lucide-react';
 import { Product } from '../types';
 import { useListingPrice, useMarket } from '../lib/market';
 import { CURRENCIES, countryInfo, formatAmount, formatMoney } from '../lib/westAfrica';
 import { countryLabel, t } from '../lib/i18n';
 import { imageSrcSet, sizedImage } from '../lib/imageUrl';
 import { easedFade } from '../lib/easedGradient';
+import { isSoldOut } from '../lib/productOptions';
+import { CategoryIcon } from './ProductPhoto';
 
 /** Navy rising from the bottom of the photo to half its height, on eased stops so it shows no edge. */
 const HOVER_VIGNETTE = easedFade('to top', '0 37 65', 0.2, 0, 0, 50);
@@ -32,6 +34,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
   const mark = CURRENCIES[price.currency];
   // A listing from another country says where it is, since it is delivered there.
   const elsewhere = price.country !== market.country;
+  const soldOut = isSoldOut(product);
   const [currentImgSrc, setCurrentImgSrc] = useState(product.image);
   const [hasTriedAlternativeExt, setHasTriedAlternativeExt] = useState(false);
   const [imageError, setImageError] = useState(false);
@@ -51,25 +54,6 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
     // When failing, render the branded category SVG placeholder specific to this product
     // (Never show a misleading photo of a different product)
     setImageError(true);
-  };
-
-  // Category Icon helper for graceful fallback placeholder
-  const renderCategoryFallbackIcon = () => {
-    switch (product.category) {
-      case 'Fashion & Footwear':
-        return <Sparkles className="w-8 h-8 text-[#0B3B60]/40 dark:text-sky-400/40" />;
-      case 'Solar & Power':
-        return <Sun className="w-8 h-8 text-[#FF6600]/40 dark:text-amber-400/40" />;
-      case 'Phones & Tablets':
-        return <Smartphone className="w-8 h-8 text-[#00875A]/40 dark:text-emerald-400/40" />;
-      case 'Electronics & Audio':
-        return <Headphones className="w-8 h-8 text-[#7A1CAC]/40 dark:text-purple-400/40" />;
-      case 'Home & Living':
-      case 'Appliances & Utensils':
-        return <UtensilsCrossed className="w-8 h-8 text-[#0B3B60]/40 dark:text-orange-400/40" />;
-      default:
-        return <ShoppingBag className="w-8 h-8 text-[#5B6874]/40 dark:text-slate-400/40" />;
-    }
   };
 
   return (
@@ -105,7 +89,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           />
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center bg-gradient-to-br from-[#F8FAFC] to-[#EDF2F7] dark:from-[#091118] dark:to-[#15222E] p-3 text-center select-none">
-            {renderCategoryFallbackIcon()}
+            <CategoryIcon category={product.category} />
             <span className="text-[10px] font-bold text-[#5B6874] dark:text-slate-400 mt-1 line-clamp-1">
               {t(product.category)}
             </span>
@@ -121,6 +105,12 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           className="pointer-events-none absolute inset-0 opacity-0 transition-opacity duration-300 group-hover:opacity-100"
           style={{ backgroundImage: HOVER_VIGNETTE }}
         />
+
+        {soldOut && (
+          <span className="absolute bottom-2 left-2 rounded-full bg-[#1A242D]/90 px-2.5 py-1 text-[11px] font-bold leading-none text-white">
+            {t('Sold out')}
+          </span>
+        )}
 
         {/* Discount Badge if available */}
         {(product.discountPercent ?? 0) > 0 && (
@@ -190,6 +180,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
             )}
           </div>
 
+          {!soldOut && (
           <button
             type="button"
             onClick={(e) => onAddToCart(product, e)}
@@ -199,6 +190,7 @@ export const ProductCard: React.FC<ProductCardProps> = memo(({
           >
             <Plus className="w-5 h-5 sm:w-4 sm:h-4" strokeWidth={2.5} />
           </button>
+          )}
         </div>
       </div>
     </article>

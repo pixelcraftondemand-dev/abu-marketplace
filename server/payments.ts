@@ -20,6 +20,7 @@ import {
   railFor,
   toMinorUnits,
   toSierraLeoneE164,
+  toWalletPhone,
   type AnbarrCheckout,
   type AnbarrClient,
   type OnlineMethod,
@@ -32,7 +33,7 @@ export interface PaymentRecord {
   attempt: number;
   checkoutId: string;
   method: OnlineMethod;
-  /** The phone asked to pay; empty for an Anbarr Pay wallet. */
+  /** The phone asked to pay. For an Anbarr Pay wallet: the account the request was sent to, or empty. */
   phone: string;
   amountMinor: number;
   status: PaymentState;
@@ -62,23 +63,30 @@ export class PaymentRequestError extends Error {
 
 /**
  * What the buyer's screen needs. Never includes the gateway's internal ids beyond the checkout.
- * An open wallet payment carries the link to Anbarr Pay's page, so the buyer can always get back.
+ * An open wallet payment carries the link to Anbarr Pay's page, so the buyer can always get back,
+ * and says which number's app was asked to approve it.
  */
-export function paymentView(record: PaymentRecord | null, gateway?: Pick<AnbarrClient, 'checkoutPage'> | null) {
+export function paymentView(record: PaymentRecord | null, gateway?: Pick<AnbarrClient, 'checkoutPage' | 'appLink'> | null) {
   if (!record) return null;
   const open = !isFinalPaymentState(record.status);
+  const wallet = record.method === 'anbarr' && open;
   return {
     status: record.status,
     method: record.method,
     attempt: record.attempt,
     instruction: record.payerInstruction,
-    checkoutUrl: record.method === 'anbarr' && open && gateway ? gateway.checkoutPage(record.checkoutId) : null,
+    checkoutUrl: wallet && gateway ? gateway.checkoutPage(record.checkoutId) : null,
+    appUrl: wallet && gateway ? gateway.appLink() : null,
+    /** The last digits of the number whose app has the request. */
+    askedOn: wallet && record.phone ? record.phone.slice(-3) : null,
+    /** They turned it down in the app; it can be sent again. */
+    declined: wallet && !record.phone && Boolean(record.failureReason),
     message:
       record.status === 'paid'
         ? 'Payment received.'
         : record.status === 'processing' || record.status === 'awaiting_payment'
           ? record.method === 'anbarr'
-            ? 'Waiting for you to finish the payment in Anbarr Pay.'
+            ? 'Waiting for you to approve the payment in Anbarr Pay.'
             : 'Waiting for you to approve the payment on your phone.'
           : failureMessage(record.status, record.failureReason),
     canRetry: ['failed', 'expired', 'cancelled'].includes(record.status),
@@ -177,13 +185,21 @@ export async function startPayment(
   if (current?.status === 'paid' || current?.status === 'refunded') {
     throw new PaymentRequestError('This order is already paid.', 409, 'ALREADY_PAID');
   }
-  if (current && !isFinalPaymentState(current.status) && current.method === method && current.phone === phone) {
+  const amountMinor = toMinorUnits(input.totalSLE);
+  if (
+    current &&
+    !isFinalPaymentState(current.status) &&
+    current.method === method &&
+    (!rail || current.phone === phone) &&
+    // The total drops when a seller turns down their part; the old checkout then asks too much.
+    current.amountMinor === amountMinor
+  ) {
     return current;
   }
   const attempt = (current?.attempt ?? 0) + 1;
   if (attempt > MAX_ATTEMPTS) {
     throw new PaymentRequestError(
-      'Too many payment attempts for this order. Choose Pay on Delivery or contact support.',
+      'Too many payment attempts. Pay in cash instead, or contact support.',
       429,
       'TOO_MANY_ATTEMPTS',
     );
@@ -192,7 +208,6 @@ export async function startPayment(
   // be payable, or the buyer could pay twice.
   if (current) await closeOpenPayment(current, deps);
 
-  const amountMinor = toMinorUnits(input.totalSLE);
   const checkout = await deps.gateway.createCheckout({
     orderId: input.orderId,
     attempt,
@@ -242,8 +257,59 @@ export async function startPayment(
 }
 
 /**
- * The buyer's screen polls this. When an attempt has waited more than `staleAfterMs`, the
- * gateway is asked directly, so a lost webhook cannot leave the order waiting forever.
+ * Pays from an Anbarr Pay wallet without leaving ABU: opens the order's checkout (or keeps the
+ * one already open) and shows it in the app of the account with this phone number. The buyer
+ * approves it there with their PIN.
+ */
+export async function payInApp(
+  input: Omit<StartPaymentInput, 'method'>,
+  deps: { store: PaymentStore; gateway: AnbarrClient; now?: () => Date },
+): Promise<PaymentRecord> {
+  const phone = toWalletPhone(input.phone);
+  if (!phone) {
+    throw new PaymentRequestError(
+      'Enter the phone number of your Anbarr Pay account, for example 076 123 456.',
+      400,
+      'INVALID_PHONE',
+    );
+  }
+  const record = await startPayment({ ...input, method: 'anbarr', phone: '' }, deps);
+  try {
+    await deps.gateway.requestApproval(record.checkoutId, phone);
+  } catch (error) {
+    if (!(error instanceof AnbarrPayError) || error.status >= 500) throw error;
+    if (error.status === 429) {
+      throw new PaymentRequestError(
+        'This payment can’t be sent to your app again right now. Pay on Anbarr Pay’s page instead.',
+        429,
+        'ASK_ON_PAGE',
+      );
+    }
+    // The checkout has run out, or was paid a moment ago: the caller finds out which.
+    throw new PaymentRequestError(
+      'Anbarr Pay did not take this request. Check the number, or pay on Anbarr Pay’s page instead.',
+      409,
+      'CHECKOUT_CLOSED',
+    );
+  }
+  const patch = { phone, failureReason: null, updatedAt: (deps.now ?? (() => new Date()))().toISOString() };
+  await deps.store.update(record.checkoutId, patch);
+  return { ...record, ...patch };
+}
+
+/** A wallet payment takes seconds, a prompt on a phone longer: when to ask without waiting for news. */
+const ASK_AFTER_MS = { anbarr: 5_000, orange: 15_000, afrimoney: 15_000 } as const;
+/**
+ * One checkout is asked about no more often than this, and less often the longer it waits: Anbarr
+ * Pay counts every question from ABU together, so a screen left open must not hold up other buyers.
+ */
+const ASK_EVERY_MS = 8_000;
+const lastAsked = new WeakMap<object, Map<string, number>>();
+
+/**
+ * The buyer's screen polls this. When no news has come for a while, Anbarr Pay is asked
+ * directly, so a lost webhook cannot leave the order waiting forever. `staleAfterMs` asks as
+ * soon as the attempt is that old, whatever was asked before.
  */
 export async function refreshPayment(
   orderId: string,
@@ -252,13 +318,28 @@ export async function refreshPayment(
   const now = deps.now ?? (() => new Date());
   const record = await deps.store.latest(orderId);
   if (!record || isFinalPaymentState(record.status) || !deps.gateway) return { record, changed: false };
-  const age = now().getTime() - new Date(record.updatedAt).getTime();
-  if (age < (deps.staleAfterMs ?? 15_000)) return { record, changed: false };
+  const t = now().getTime();
+  const age = t - new Date(record.updatedAt).getTime();
+  if (age < (deps.staleAfterMs ?? ASK_AFTER_MS[record.method])) return { record, changed: false };
+  const asked = lastAsked.get(deps.gateway) ?? new Map<string, number>();
+  lastAsked.set(deps.gateway, asked);
+  const every = Math.max(ASK_EVERY_MS, age / 4);
+  if (deps.staleAfterMs === undefined && t - (asked.get(record.checkoutId) ?? -Infinity) < every) {
+    return { record, changed: false };
+  }
+  if (asked.size > 500) asked.clear();
+  asked.set(record.checkoutId, t);
   let checkout: AnbarrCheckout;
   try {
     checkout = await deps.gateway.getCheckout(record.checkoutId);
   } catch {
     return { record, changed: false };
+  }
+  if (record.method === 'anbarr' && record.phone && checkout.approval_declined) {
+    // Turned down in the app. The checkout stays open, so they can send it again or pay another way.
+    const patch = { phone: '', failureReason: 'turned down in the app' };
+    await deps.store.update(record.checkoutId, patch);
+    return { record: { ...record, ...patch }, changed: false };
   }
   const outcome = await applyCheckoutState(record, checkout, deps.store, now);
   return { record: outcome.record, changed: outcome.changed };
@@ -348,8 +429,10 @@ export async function handlePaymentWebhook(
       log('[payments] webhook needs review; order not marked paid', { checkoutId, problem: outcome.problem });
       return { http: 200, result: 'needs_review' };
     }
-    if (!outcome.changed) return { http: 200, result: 'ignored' };
+    // Also when the payment was already known: the first news may have been lost half way,
+    // after the payment was marked and before its money was recorded as held.
     if (outcome.record.status === 'paid') await deps.onPaid?.(outcome.record);
+    if (!outcome.changed) return { http: 200, result: 'ignored' };
     return { http: 200, result: 'applied', record: outcome.record };
   } catch (error) {
     // Let Anbarr Pay redeliver: give the event id back so the retry is not a "duplicate".
@@ -409,6 +492,7 @@ function fromRow(row: Row): PaymentRecord {
 function toRowPatch(patch: Partial<PaymentRecord>): Partial<Row> {
   const row: Partial<Row> = {};
   if (patch.status !== undefined) row.status = patch.status;
+  if (patch.phone !== undefined) row.phone = patch.phone;
   if (patch.payerInstruction !== undefined) row.payer_instruction = patch.payerInstruction;
   if (patch.failureReason !== undefined) row.failure_reason = patch.failureReason?.slice(0, 500) ?? null;
   if (patch.updatedAt !== undefined) row.updated_at = patch.updatedAt;

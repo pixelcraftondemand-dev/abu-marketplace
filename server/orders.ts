@@ -12,7 +12,7 @@
  */
 
 import { createHash, randomInt } from 'node:crypto';
-import type { LocationNode, Order, Product } from '../src/types.js';
+import type { LocationNode, Order, OrderStatus, Product } from '../src/types.js';
 import { hasDeliveryErrors, validateDeliveryDetails } from '../src/lib/checkoutValidation.js';
 import { sanitizeLongText, sanitizeNumber, sanitizePhone, sanitizeText } from './security.js';
 import {
@@ -59,6 +59,12 @@ export interface StoredOrderRow {
   dispatched_at?: string | null;
   delivered_at?: string | null;
   delivery_confirmed_by?: string | null;
+  kind?: string | null;
+  escrow_status?: string | null;
+  refunded_amount?: number | string | null;
+  refund_due?: boolean | null;
+  cancelled_by?: string | null;
+  cancel_reason?: string | null;
   subtotal_sle: number | string;
   delivery_fee_sle: number | string;
   total_sle: number | string;
@@ -73,6 +79,7 @@ export interface StoredOrderItemRow {
   title: string;
   quantity: number | string;
   unit_price_sle: number | string;
+  fulfillment_status?: string | null;
 }
 
 /** One priced line, ready to be persisted. */
@@ -117,12 +124,13 @@ export interface PlaceOrderDeps {
   locations: LocationNode[];
   /** Every sellable product, from every catalog source. */
   loadCatalog: () => Promise<Product[]>;
-  /** Writes the order and its line items; throws a duplicate-marked error on a clash. */
+  /**
+   * Writes the order with its line items and takes the stock, all or nothing. Throws an error
+   * marked `isDuplicate` on a clash, or `soldOut` with the item nothing is left of.
+   */
   saveOrder: (order: PersistedOrder, items: PricedOrderLine[]) => Promise<void>;
   /** Reads back an order previously written with this id, if any. */
   findOrder: (orderId: string) => Promise<Order | null>;
-  /** Best-effort stock decrement; a failure here must not fail the order. */
-  decrementStock?: (lines: Array<{ productId: string; quantity: number }>) => Promise<void>;
   /** Countries ABU has launched in; defaults to the switches in westAfrica.ts. */
   launched?: readonly CountryCode[];
   log?: (message: string, details?: Record<string, unknown>) => void;
@@ -159,6 +167,23 @@ function isDuplicateError(error: unknown): boolean {
 
 function round(value: number): number {
   return Math.round(value * 100) / 100;
+}
+
+/** Older orders used a few words of their own for the same stages. */
+const ORDER_STATUSES: Record<string, OrderStatus> = {
+  placed: 'placed',
+  packed: 'packed',
+  handed_to_rider: 'in_transit',
+  in_transit: 'in_transit',
+  delivered: 'delivered',
+  completed: 'completed',
+  cancelled: 'cancelled',
+  disputed: 'disputed',
+  refunded: 'refunded',
+};
+
+export function orderStatusOf(stored: string): OrderStatus {
+  return ORDER_STATUSES[stored] ?? 'placed';
 }
 
 // No 0/O, 1/I/L: a buyer reads this code to a rider or support over the phone.
@@ -205,6 +230,7 @@ export function toApiOrder(
     currency: currencyOf(country),
     items: itemRows.map((item) => ({
       quantity: Number(item.quantity) || 1,
+      ...(item.fulfillment_status === 'cancelled' ? { cancelled: true } : {}),
       product: {
         id: item.product_id,
         title: item.title,
@@ -243,10 +269,14 @@ export function toApiOrder(
       : 'cash') as Order['paymentMethod'],
     // The stored status is richer than the browser union; pass it through for display.
     paymentStatus: row.payment_status as Order['paymentStatus'],
-    orderStatus: (['placed', 'packed', 'in_transit', 'delivered'].includes(row.order_status)
-      ? row.order_status
-      : 'placed') as Order['orderStatus'],
+    orderStatus: orderStatusOf(row.order_status),
     shipmentStatus: row.order_status,
+    kind: row.kind === 'service' ? 'service' : 'goods',
+    paymentHeld: row.escrow_status === 'held',
+    refundedSLE: Number(row.refunded_amount) || 0,
+    refundPending: Boolean(row.refund_due),
+    cancelledBy: (row.cancelled_by || undefined) as Order['cancelledBy'],
+    cancelReason: row.cancel_reason || undefined,
     riderName: row.rider_name || undefined,
     riderPhone: row.rider_phone || undefined,
     dispatchedAt: row.dispatched_at || undefined,
@@ -415,6 +445,14 @@ export async function placeOrder(
       await deps.saveOrder(persisted, lines);
       saved = true;
     } catch (error) {
+      const soldOut = (error as { soldOut?: string } | null)?.soldOut;
+      if (soldOut) {
+        throw new OrderRequestError(
+          `“${soldOut}” has just sold out. Remove it from your cart and try again.`,
+          409,
+          'SOLD_OUT',
+        );
+      }
       if (!isDuplicateError(error)) {
         log('[orders] could not persist the order', { orderId, error });
         throw new OrderRequestError(
@@ -437,16 +475,6 @@ export async function placeOrder(
       503,
       'ORDER_NOT_SAVED',
     );
-  }
-
-  // Stock is secondary to the order itself: a failed decrement is logged, never turned
-  // into a checkout failure for a shopper whose order is already placed.
-  if (deps.decrementStock) {
-    await deps.decrementStock(
-      lines
-        .filter((line) => line.product.storeId)
-        .map((line) => ({ productId: line.product.id, quantity: line.quantity })),
-    ).catch((error) => log('[orders] could not decrement merchant stock', { orderId, error }));
   }
 
   const order: Order = {

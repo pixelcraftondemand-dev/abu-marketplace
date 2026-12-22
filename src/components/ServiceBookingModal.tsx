@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useCallback, useId, useRef } from 'react';
 import { prefillFor, rememberDetails } from '../lib/savedDetails';
-import { X, Wrench, Banknote, Zap, Phone, AlertCircle, Star, CheckCircle2, MessageCircle } from 'lucide-react';
+import { X, Wrench, Zap, Phone, AlertCircle, CheckCircle2, MessageCircle } from 'lucide-react';
 import { BlueCollarService, UserProfile } from '../types';
 import { detectCarrier } from '../data/mockData';
 import { api, ApiError } from '../services/api';
 import { HOME_COUNTRY, countryInfo, formatMoney, listingCountry, listingCurrency, nationalPhoneDigits } from '../lib/westAfrica';
-import { hasErrors, hasRealRating, internationalPhone, validateBooking, type BookingErrors } from '../lib/serviceForms';
+import { hasErrors, internationalPhone, validateBooking, type BookingErrors } from '../lib/serviceForms';
+import { ONLINE_PAYMENTS } from '../lib/paymentMethods';
 import { t } from '../lib/i18n';
+import { StarSummary } from './ServiceReviews';
 
 interface ServiceBookingModalProps {
   service: BlueCollarService | null;
@@ -15,6 +17,8 @@ interface ServiceBookingModalProps {
   currentUser?: UserProfile | null;
   /** Opens the sign-in dialog when a signed-out visitor tries to book. */
   onOpenAuth?: () => void;
+  /** Opens this person's bookings, at the one they just made. */
+  onOpenBookings?: (bookingId: string) => void;
 }
 
 type SendFailure = { message: string; callArtisan: boolean; signInAgain: boolean };
@@ -39,6 +43,9 @@ function failureFrom(err: unknown): SendFailure {
   if (status === 429) {
     return { message: t('You have sent several requests in a short time. Wait a few minutes, then try again.'), callArtisan: true, signInAgain: false };
   }
+  if (err instanceof ApiError && (status === 400 || status === 409)) {
+    return { message: err.message, callArtisan: false, signInAgain: false };
+  }
   return { message: t('We could not send your request. Check your connection and try again.'), callArtisan: true, signInAgain: false };
 }
 
@@ -55,6 +62,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   onBookingSuccess,
   currentUser,
   onOpenAuth,
+  onOpenBookings,
 }) => {
   // Start completely empty: everything here is the customer's own declaration for this job.
   const [customerName, setCustomerName] = useState('');
@@ -64,7 +72,10 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
   const [issueDescription, setIssueDescription] = useState('');
   const [errors, setErrors] = useState<BookingErrors>({});
   const [failure, setFailure] = useState<SendFailure | null>(null);
-  const [sent, setSent] = useState(false);
+  const [payOnline, setPayOnline] = useState(false);
+  const [onlineOffered, setOnlineOffered] = useState(false);
+  /** The booking's own number once the artisan has it ('' when the shop runs without a database). */
+  const [sent, setSent] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const ids = useId();
@@ -85,9 +96,22 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
     setIssueDescription('');
     setErrors({});
     setFailure(null);
-    setSent(false);
+    setPayOnline(false);
+    setSent(null);
     setIsSubmitting(false);
   }, []);
+
+  const inLeones = service ? listingCurrency(service) === 'SLE' : false;
+  useEffect(() => {
+    if (!inLeones) return setOnlineOffered(false);
+    let live = true;
+    void api.getPaymentOptions().then(({ methods }) => {
+      if (live) setOnlineOffered(methods.includes('anbarr'));
+    });
+    return () => {
+      live = false;
+    };
+  }, [inLeones]);
 
   // Reset only when the service being booked changes (or the modal closes). Depending on
   // currentUser here would wipe what the customer is typing when the profile API resolves.
@@ -206,7 +230,6 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
     onBookingSuccess(t('Request sent to {name}', { name: service.providerName }));
     onClose();
   };
-  const rated = hasRealRating(service);
 
   // A field's message clears as soon as the customer fixes it, not on the next submit.
   const edit = (field: keyof BookingErrors, setter: (v: string) => void) => (value: string) => {
@@ -234,19 +257,20 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
 
     setIsSubmitting(true);
     try {
-      await api.bookService({
+      const booked = await api.bookService({
         serviceId: service.id,
         customerName: customerName.trim(),
         customerPhone: nationalPhoneDigits(rawPhone, country),
         location: location.trim(),
         preferredTime,
         issueDescription: issueDescription.trim(),
+        paymentMethod: payOnline && onlineOffered ? 'anbarr' : 'cash',
       });
       setIsSubmitting(false);
       rememberDetails(currentUser?.id, { name: customerName, phone: rawPhone, address: location });
       // The sent screen confirms it in place, with ways to reach the artisan straight away;
       // the shop's notice follows once it is closed, so it never covers those buttons.
-      setSent(true);
+      setSent(booked.bookingId ?? '');
     } catch (err) {
       // The form stays open with everything the customer typed, and says what went wrong.
       setIsSubmitting(false);
@@ -304,14 +328,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             <div className="text-[11px] text-[#41474d] dark:text-slate-400 flex items-center gap-1 flex-wrap">
               <span>{service.locationHub}</span>
               <span aria-hidden="true">·</span>
-              {rated ? (
-                <span className="inline-flex items-center gap-0.5">
-                  <Star className="w-3 h-3 fill-[#d97706] text-[#d97706]" aria-hidden="true" />
-                  {t('{rating} from {count} jobs', { rating: service.rating.toFixed(1), count: service.completedJobs })}
-                </span>
-              ) : (
-                <span>{t('New on ABU')}</span>
-              )}
+              <StarSummary rating={service.rating} count={service.reviewCount ?? 0} />
             </div>
             {service.certification && (
               <div className="text-[11px] text-[#41474d] dark:text-slate-400 truncate">{service.certification}</div>
@@ -324,7 +341,7 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
           </div>
         </div>
 
-        {sent ? (
+        {sent !== null ? (
           <div role="status" className="p-5 sm:p-6 space-y-4 text-center overflow-y-auto">
             <CheckCircle2 className="w-12 h-12 mx-auto text-[#00875A]" aria-hidden="true" />
             <div className="space-y-1">
@@ -332,9 +349,8 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
                 {t('Request sent to {name}', { name: service.providerName })}
               </h3>
               <p className="text-xs leading-relaxed text-[#5B6773] dark:text-slate-400">
-                {t('They will call you on {phone} to agree a time. Pay the {fee} callout fee in cash when they arrive.', {
+                {t('They may call you on {phone}. We will tell you when they accept, with the price of the job.', {
                   phone: spokenPhone(rawPhone, dialCode, country),
-                  fee,
                 })}
               </p>
             </div>
@@ -367,6 +383,18 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             >
               {t('Done')}
             </button>
+            {sent && onOpenBookings && (
+              <button
+                type="button"
+                onClick={() => {
+                  onClose();
+                  onOpenBookings(sent);
+                }}
+                className="w-full h-9 text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:underline cursor-pointer"
+              >
+                {t('See my bookings')}
+              </button>
+            )}
           </div>
         ) : (
         /* Form Body: scrolls on short screens so the button is never cut off. */
@@ -478,12 +506,37 @@ export const ServiceBookingModal: React.FC<ServiceBookingModalProps> = ({
             />
           </div>
 
-          <div className="p-2.5 bg-[#fafbfc] dark:bg-[#0E1720] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] text-[11px] text-[#5B6773] dark:text-slate-400 flex items-start gap-2">
-            <Banknote className="w-4 h-4 text-[#00875A] shrink-0" aria-hidden="true" />
-            <span>
-              {t('You pay the {fee} consultation fee to the artisan in cash when they arrive. Nothing is charged now.', { fee })}
-            </span>
-          </div>
+          <fieldset className="space-y-1.5">
+            <legend className="mb-1 font-bold text-[#1A242D] dark:text-slate-100">{t('How will you pay?')}</legend>
+            {onlineOffered && (
+              <div className="grid grid-cols-2 gap-2">
+                {[false, true].map((online) => (
+                  <label
+                    key={String(online)}
+                    className={`flex min-h-11 cursor-pointer items-center gap-2 rounded border px-3 font-bold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[#0B3B60] ${
+                      payOnline === online
+                        ? 'border-[#00875A] bg-[#effdf5] text-[#1A242D] dark:bg-emerald-950/40 dark:text-slate-100'
+                        : 'border-[#DCE1E5] text-[#5B6773] dark:border-[#1E2E3D] dark:text-slate-300'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name={id('payment')}
+                      checked={payOnline === online}
+                      onChange={() => setPayOnline(online)}
+                      className="h-4 w-4 accent-[#00875A]"
+                    />
+                    {online ? ONLINE_PAYMENTS.anbarr.name : t('Cash')}
+                  </label>
+                ))}
+              </div>
+            )}
+            <p className="text-[11px] leading-relaxed text-[#5B6773] dark:text-slate-400">
+              {payOnline && onlineOffered
+                ? t('Nothing to pay now. You pay when they accept, and DealGuard holds the money until the job is done.')
+                : t('Nothing to pay now. You pay the artisan in cash when the job is done.')}
+            </p>
+          </fieldset>
 
           {failure && (
             <div role="alert" className="p-3 rounded border border-[#F5C2C0] dark:border-[#7F1D1D] bg-[#FDECEA] dark:bg-[#3B1414] text-[11px] text-[#8A1C1C] dark:text-[#FCA5A5] space-y-2">

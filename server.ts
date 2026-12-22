@@ -10,8 +10,9 @@ import { createClerkClient } from '@clerk/backend';
 import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, LocationNode, Order } from './src/types.js';
 import { afterReply } from './server/background.js';
-import { installOpsRoutes, installOpsWatch, ops } from './server/opsRoutes.js';
-import { notifySellers, notifySellersOfStoredOrder, sellerIdForProduct, sellerIdsForOwner } from './server/sellers.js';
+import { installOpsRoutes, installOpsWatch, installTrafficJob, ops } from './server/opsRoutes.js';
+import { earningIdsForOwner, notifySellers, sellerIdForProduct, sellerIdsForOwner, sellerNames, soldOnOrder } from './server/sellers.js';
+import { ListingError, editListing, takeDownListing } from './server/listingManager.js';
 import {
   WalletError,
   decideWithdrawal,
@@ -26,7 +27,6 @@ import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/c
 import { assistantIntent, paymentSentence, pickArtisans, pickProductMatches, resultsBrief, wantsToSell } from './server/assistant.js';
 import {
   currencyOf,
-  listingCountry,
   sellerDeliveryDestinations,
   toCountryCode,
 } from './src/lib/westAfrica.js';
@@ -53,6 +53,7 @@ import {
   listSubmissions,
   previewApprovalEmail,
   rejectSubmission,
+  ownSubmissions,
   submissionToStore,
   updateApprovalNote,
   warmApprovedCache,
@@ -71,17 +72,9 @@ import {
   notifyBuyerOfMilestone,
   parseNotificationCategory,
 } from './server/notifications.js';
-import {
-  generateDeliveryKey,
-  generateSalt,
-  hashDeliveryKey,
-  verifyDeliveryKey,
-  findDeliveryKeyInText,
-  nextDeliveryKeyAttempt,
-  escrowProvider,
-} from './server/escrow.js';
-import { canTransitionStatus } from './server/orderStatus.js';
-import { planDisputeClose } from './server/disputes.js';
+import { verifyDeliveryKey, nextDeliveryKeyAttempt } from './server/escrow.js';
+import { listDisputes } from './server/disputes.js';
+import { OrderFlowError, createOrderFlow, isDelivered, refusal, type CancelResult } from './server/orderFlow.js';
 import {
   recordRiderPosition,
   getLatestRiderPosition,
@@ -94,7 +87,6 @@ import {
   approvedStoreForOwner,
   approvedStoreMap,
   createMerchantProduct,
-  decrementMerchantStock,
   deleteMerchantProduct,
   findOrderByTracking,
   findStoredOrder,
@@ -113,15 +105,12 @@ import {
   deleteMerchantStore,
   getOrderTracking,
   reportDeliveryIssue,
-  confirmOrderDelivery,
-  assignRider,
   listOrdersForOperations,
-  listRiderRuns,
-  markRiderPickedUp,
   type FulfillmentStatus,
 } from './server/merchant.js';
+import { assignRider, isRunCode, listRiderRuns, pickUpRun, requireRun } from './server/riderRuns.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder, type StoredOrderItemRow, type StoredOrderRow } from './server/orders.js';
-import { honestListing, withProductPreview } from './server/listings.js';
+import { honestListing, shopOrder, withProductPreview } from './server/listings.js';
 import { buildSitemap } from './server/sitemap.js';
 import {
   AnbarrPayError,
@@ -135,16 +124,13 @@ import {
 } from './server/anbarrPay.js';
 import {
   PaymentRequestError,
-  closeOpenPayment,
   defaultPaymentStore,
   handlePaymentWebhook,
+  payInApp,
   paymentView,
-  refreshPayment,
   startPayment,
   switchToCash,
-  type PaymentRecord,
 } from './server/payments.js';
-import { AnbarrEscrowProvider, anbarrHoldId, autoReleaseDecision, cancellationDecision } from './server/dealGuard.js';
 import { buildTrackingTimeline } from './server/fulfillment.js';
 import {
   assertOrderSchemaComplete,
@@ -160,19 +146,15 @@ import {
 } from './server/mailer.js';
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
-import {
-  bookingReachedArtisan,
-  findBookableService,
-  notifyArtisanOfBooking,
-  recordBookingDelivery,
-  saveBooking,
-} from './server/serviceBookings.js';
-import { MAX_EXPERIENCE_YEARS, TRADE_CATEGORIES, validateArtisan, validateBooking } from './src/lib/serviceForms.js';
+import { installBookingRoutes } from './server/bookingRoutes.js';
+import { createServiceJobs, tellJob } from './server/serviceJobs.js';
+import { honestService, serviceScores } from './server/serviceReviews.js';
+import { validateItem } from './src/lib/itemForm.js';
+import { MAX_EXPERIENCE_YEARS, TRADE_CATEGORIES, internationalPhone, validateArtisan } from './src/lib/serviceForms.js';
 import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
 import {
   AiToolsError,
   PRO_PLAN,
-  activatePro,
   generateDescription,
   generateProductImage,
   readEntitlement,
@@ -366,9 +348,6 @@ const anbarrGateway = anbarrSetup.config ? createAnbarrClient(anbarrSetup.config
 if (!anbarrGateway) {
   console.warn(`[payments] ${anbarrSetup.problem} Online payment is off; checkout offers Pay on Delivery only.`);
 }
-// DealGuard: holds named `anbarr:<checkout>` move real money through Anbarr Pay.
-escrowProvider.useAnbarr(anbarrGateway ? new AnbarrEscrowProvider(anbarrGateway) : null);
-
 const paymentStore = defaultPaymentStore((orderId, status, method) => {
   const local = orders.find((order) => order.id === orderId);
   if (local) {
@@ -379,6 +358,30 @@ const paymentStore = defaultPaymentStore((orderId, status, method) => {
 
 /** The online payment methods this deployment offers (ANBARR_PAY_METHODS). */
 const onlineMethods: OnlineMethod[] = anbarrSetup.config?.methods ?? [];
+
+/** Everything that happens to an order after checkout, and to the money DealGuard holds for it. */
+const orderFlow = createOrderFlow({
+  gateway: anbarrGateway,
+  payments: paymentStore,
+  sendReceipt: sendStoredOrderReceipt,
+  sendDelivered: (orderId) => notifyBuyerOfOrderStatus(orderId, 'delivered'),
+  tellJob,
+});
+
+/** Artisans' jobs: an accepted booking has an order, and its money goes through `orderFlow` too. */
+const serviceJobs = createServiceJobs({ flow: orderFlow, onlineAllowed: () => onlineMethods.includes('anbarr') });
+
+/**
+ * Finishes refunds, releases and payments that could not be completed at the time. The host's own
+ * schedule runs once a day; between those runs, visits to the shop keep this moving.
+ */
+async function sweepOrders() {
+  const summary = { ...(await orderFlow.sweep()), jobs: await serviceJobs.sweep() };
+  const { jobs, ...rest } = summary;
+  if ([...Object.values(rest), ...Object.values(jobs)].some(Boolean)) console.log('[orders] sweep:', JSON.stringify(summary));
+  return summary;
+}
+if (isSupabaseConfigured()) installTrafficJob(app, 'orders_sweep', 15 * 60 * 1000, sweepOrders);
 
 function methodUnavailable(res: Response, method: OnlineMethod) {
   return res.status(503).json({
@@ -393,13 +396,14 @@ async function loadOrderForBuyer(orderId: string, buyerId: string) {
   if (isSupabaseConfigured()) {
     const { data, error } = await supabaseAdmin
       .from('orders')
-      .select('id, buyer_id, buyer_email, phone, tracking_number, total_sle, payment_method, payment_status, order_status')
+      .select('id, kind, buyer_id, buyer_email, phone, tracking_number, total_sle, payment_method, order_status')
       .eq('id', orderId)
       .maybeSingle();
     if (error) throw new Error(`Could not load the order: ${error.message}`);
     if (!data || data.buyer_id !== buyerId) return null;
     return {
       id: data.id as string,
+      kind: data.kind as 'goods' | 'service',
       buyerEmail: (data.buyer_email as string | null) || '',
       phone: (data.phone as string) || '',
       trackingNumber: data.tracking_number as string,
@@ -421,6 +425,20 @@ async function loadOrderForBuyer(orderId: string, buyerId: string) {
   };
 }
 
+/** Sends a new order's payment to the buyer's app. Null when that did not work; they can send it again. */
+async function askInApp(order: { id: string; trackingNumber: string; totalSLE: number }, phone: string, buyerEmail: string) {
+  if (!anbarrGateway) return null;
+  try {
+    return await payInApp(
+      { orderId: order.id, trackingNumber: order.trackingNumber, phone: phone.slice(0, 40), totalSLE: order.totalSLE, buyerEmail },
+      { store: paymentStore, gateway: anbarrGateway },
+    );
+  } catch (error) {
+    if (!(error instanceof PaymentRequestError)) console.error('[payments] could not send the payment to the app:', error);
+    return null;
+  }
+}
+
 /** Anbarr Pay needs a buyer email; an account without one gets an order-scoped address. */
 function payerEmail(orderId: string, ...candidates: Array<string | null | undefined>): string {
   for (const candidate of candidates) {
@@ -430,11 +448,6 @@ function payerEmail(orderId: string, ...candidates: Array<string | null | undefi
   return `orders+${orderId.replace(/[^a-z0-9-]/gi, '').slice(0, 60)}@abumarketplace.shop`;
 }
 
-/**
- * DealGuard: the payment is in, held at Anbarr Pay. Record the hold on the order, issue
- * the buyer's delivery key (the rider needs it at the door to complete the handover, and
- * that is what releases the money), and tell the buyer. Runs once per order.
- */
 /**
  * The "order confirmed" email for an order read back from the database. Mobile-money
  * orders get it only once the money has arrived (or the buyer switched to cash), so nobody
@@ -447,7 +460,7 @@ async function sendStoredOrderReceipt(orderId: string): Promise<void> {
     .select('*')
     .eq('id', orderId)
     .maybeSingle();
-  if (error || !row) return;
+  if (error || !row || row.kind === 'service') return; // a job has its own emails (server/serviceJobs.ts)
   const to = String(row.buyer_email || '').trim().toLowerCase();
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(to) || to.length > 254) return;
   const { data: items } = await supabaseAdmin.from('order_items').select('*').eq('order_id', orderId);
@@ -465,146 +478,17 @@ async function sendStoredOrderReceipt(orderId: string): Promise<void> {
   });
 }
 
-async function secureOrderWithDealGuard(record: PaymentRecord) {
-  if (!isSupabaseConfigured()) return;
-  const key = generateDeliveryKey();
-  const salt = generateSalt();
-  const holdId = anbarrHoldId(record.checkoutId);
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .update({
-      escrow_hold_id: holdId,
-      escrow_status: 'held',
-      delivery_key_hash: hashDeliveryKey(key, salt),
-      delivery_key_salt: salt,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', record.orderId)
-    .is('escrow_hold_id', null)
-    .select('buyer_id, tracking_number');
-  if (error) {
-    console.error('[dealguard] could not record the hold:', error.message);
-    return;
+/** Answers a refusal the person can act on; anything else is logged and answered with `fallback`. */
+function orderErrorResponse(res: Response, error: unknown, fallback: string) {
+  if (error instanceof OrderFlowError) {
+    return res.status(error.status).json({ success: false, error: error.message, code: error.code });
   }
-  const order = data?.[0];
-  if (!order) return; // already secured by an earlier delivery of the same news
-  await supabaseAdmin.from('escrow_audit_log').insert({
-    event_type: 'hold',
-    order_id: record.orderId,
-    hold_id: holdId,
-    actor_id: null,
-    actor_role: 'system',
-    metadata: { status: 'held', provider: 'anbarr_pay', amount_minor: record.amountMinor },
-  });
-  await notifySellersOfStoredOrder('paid', record.orderId).catch((err) =>
-    console.error('[dealguard] could not tell the seller:', err?.message || err),
-  );
-  // The payment is in: now the buyer gets the "order confirmed" email.
-  await sendStoredOrderReceipt(record.orderId).catch((err) =>
-    console.error('[orders] paid-order receipt failed:', err?.message || err),
-  );
-  if (!order.buyer_id) return;
-  const amount = new Intl.NumberFormat('en-US').format(record.amountMinor / 100);
-  await createNotification(
-    order.buyer_id,
-    'payment_secured',
-    'Payment secured in escrow',
-    `We received SLE ${amount} for order ${order.tracking_number} and DealGuard is holding it until your order arrives. ` +
-      `Your delivery key is: ${key}. Keep this safe and share it only with the delivery person.`,
-    { link: `/order/${record.orderId}`, entityType: 'order', entityId: record.orderId },
-  ).catch((err) => console.error('[dealguard] could not notify the buyer:', err?.message || err));
-}
-
-/** DealGuard: delivery is confirmed, so the seller gets the held money. Safe to repeat. */
-async function releaseDealGuard(
-  orderId: string,
-  actor: { id?: string | null; role?: string | null },
-  eventType: 'release' | 'auto_release' = 'release',
-) {
-  if (!isSupabaseConfigured()) return 'none';
-  const { data: order } = await supabaseAdmin
-    .from('orders')
-    .select('escrow_hold_id, escrow_status')
-    .eq('id', orderId)
-    .maybeSingle();
-  if (!order?.escrow_hold_id || order.escrow_status !== 'held') return 'none';
-  if (!String(order.escrow_hold_id).startsWith('anbarr:')) return 'none';
-  try {
-    const { transactionId } = await escrowProvider.release(order.escrow_hold_id, 'vendor');
-    await supabaseAdmin.from('orders').update({ escrow_status: 'released' }).eq('id', orderId);
-    await supabaseAdmin.from('escrow_audit_log').insert({
-      event_type: eventType,
-      order_id: orderId,
-      hold_id: order.escrow_hold_id,
-      actor_id: actor.id || null,
-      actor_role: actor.role || 'system',
-      metadata: { transactionId, provider: 'anbarr_pay' },
-    });
-    return 'released';
-  } catch (err) {
-    // The delivery stands; the release is retried by support (or the next confirmation).
-    console.error('[dealguard] release failed; still held:', err instanceof Error ? err.message : err);
-    return 'release_pending';
-  }
-}
-
-/**
- * DealGuard sweeper: pays sellers whose delivery is settled. It retries releases that failed
- * after the buyer confirmed, and releases unconfirmed deliveries once the buyer's report window
- * (3 days) has passed with no dispute. Safe to run on several instances: the release is
- * idempotent in Anbarr Pay and only a still-held order is touched.
- */
-async function sweepDealGuard(now: number = Date.now()): Promise<{ released: number; failed: number }> {
-  const summary = { released: 0, failed: 0 };
-  if (!isSupabaseConfigured() || !anbarrGateway) return summary;
-  const { data: orders, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, order_status, escrow_status, escrow_hold_id, delivered_at, delivery_confirmed_by, delivery_key_used_at')
-    .eq('escrow_status', 'held')
-    .eq('order_status', 'delivered')
-    .like('escrow_hold_id', 'anbarr:%')
-    .limit(200);
-  if (error) {
-    console.error('[dealguard] sweep could not list held orders:', error.message);
-    return summary;
-  }
-  if (!orders?.length) return summary;
-  const { data: disputes } = await supabaseAdmin
-    .from('disputes')
-    .select('order_id')
-    .eq('status', 'open')
-    .in('order_id', orders.map((order) => order.id));
-  const disputed = new Set((disputes || []).map((row) => row.order_id));
-  for (const order of orders) {
-    const buyerConfirmed = order.delivery_confirmed_by === 'customer' || Boolean(order.delivery_key_used_at);
-    const decision = autoReleaseDecision(
-      {
-        orderStatus: order.order_status,
-        escrowStatus: order.escrow_status,
-        escrowHoldId: order.escrow_hold_id,
-        deliveredAt: order.delivered_at,
-        buyerConfirmed,
-        hasOpenDispute: disputed.has(order.id),
-      },
-      now,
-    );
-    if (decision !== 'release') continue;
-    const outcome = await releaseDealGuard(
-      order.id,
-      { id: null, role: 'system' },
-      buyerConfirmed ? 'release' : 'auto_release',
-    );
-    if (outcome === 'released') summary.released += 1;
-    else if (outcome === 'release_pending') summary.failed += 1;
-  }
-  if (summary.released || summary.failed) {
-    console.log(`[dealguard] sweep released ${summary.released}, still pending ${summary.failed}`);
-  }
-  return summary;
+  console.error('[orders]', error);
+  return res.status(500).json({ success: false, error: fallback });
 }
 
 function paymentErrorResponse(res: Response, error: unknown) {
-  if (error instanceof PaymentRequestError) {
+  if (error instanceof PaymentRequestError || error instanceof OrderFlowError) {
     return res.status(error.status).json({ success: false, error: error.message, code: error.code });
   }
   if (error instanceof AnbarrPayError) {
@@ -816,7 +700,7 @@ app.get('/api/products', async (req: Request, res: Response) => {
     merchantCatalog(),
     productRatings(),
   ]);
-  let result = [...merchant, ...approved, ...products];
+  let result = shopOrder([...merchant, ...approved, ...products]);
 
   if (category && category !== 'All') {
     result = result.filter((p) => p.category === category);
@@ -918,56 +802,56 @@ app.get('/sitemap.xml', async (_req: Request, res: Response) => {
   }
 });
 
-// Add new product (Merchant Hub)
+/** Someone without a store lists one item. Only what they typed is kept; ABU adds no claims of its own. */
 app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'products-write', 30, 10 * 60 * 1000)) return;
   const actor = await currentActor(req);
   if (!actor) {
     return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to list a product' }));
   }
-  const { title, category, priceSLE, stockCount, description, sellerName, sellerLocation } = req.body;
-
-  const cleanTitle = sanitizeText(title, 200);
-  const price = sanitizeNumber(priceSLE, 0);
-  if (!cleanTitle || !price) {
-    return res.status(400).json({ success: false, error: 'Title and a valid price are required' });
-  }
-  const cleanDescription = sanitizeLongText(description, 2000) || 'Authentic merchandise listed via Abu Merchant Hub.';
+  const body = req.body || {};
+  const country = toCountryCode(body.country);
+  const title = sanitizeText(body.title, 200);
+  const price = Math.round(sanitizeNumber(body.priceSLE, 0) * 100) / 100;
+  const image = sanitizeImageAsset(body.image, '');
+  const phone = sanitizeText(body.sellerPhone, 40);
+  const sellerName = sanitizeText(body.sellerName, 120) || sanitizeText(actor.name, 120);
+  const sellerLocation = sanitizeText(body.sellerLocation, 80);
+  // The same checks the form runs, so an item that skips the screen is held to them too.
+  const errors = validateItem(
+    { title, image, price: String(price), stock: String(body.stockCount ?? 1), sellerName, phone, place: sellerLocation },
+    country,
+  );
+  const firstError = Object.values(errors)[0];
+  if (firstError) return res.status(400).json({ success: false, error: firstError, fields: errors });
+  const description = sanitizeLongText(body.description, 2000);
+  const condition = (['brand_new', 'like_new', 'used'] as const).find((value) => value === body.condition);
 
   const newProduct: Product = {
-    id: `prod-merchant-${Date.now()}`,
-    title: cleanTitle,
+    id: `prod-merchant-${crypto.randomUUID().slice(0, 13)}`,
+    title,
+    country,
     // The seller's own choice wins; without one the wording decides the shelf.
-    category: categorizeProduct({
-      category: sanitizeText(category, 80),
-      title: cleanTitle,
-      description: cleanDescription,
-    }) as Product['category'],
+    category: categorizeProduct({ category: sanitizeText(body.category, 80), title, description }) as Product['category'],
     priceSLE: price,
     originalPriceSLE: price,
     discountPercent: 0,
     rating: 0,
     reviewCount: 0,
     soldCount: 0,
-    stockCount: sanitizeNumber(stockCount, 5, 100000),
-    // Never attach a stock photo of a different product; the UI shows a category
-    // placeholder until the seller supplies a real picture.
-    image: sanitizeImageAsset(req.body.image, ''),
-    sellerName: sanitizeText(sellerName, 120) || 'Verified Sierra Leone Merchant',
-    sellerLocation: sellerLocation || 'Freetown Verified',
-    isVerifiedSeller: true,
-    sellerRating: 5.0,
+    stockCount: Math.max(1, Math.floor(sanitizeNumber(body.stockCount, 1, 100000))),
+    image,
+    sellerName,
+    sellerLocation,
+    sellerPhone: internationalPhone(phone, country),
+    sellerType: 'individual',
+    isVerifiedSeller: false,
+    sellerRating: 0,
     isFlashDeal: false,
-    description: cleanDescription,
-    specifications: {
-      'Source': 'Authorized Stock',
-      'Warranty': '1 Year Merchant Replacement',
-      'Fulfillment': 'Abu Provincial Logistics',
-    },
-    features: [
-      'Inspected for authentic quality standards',
-      'Delivery arranged through ABU provincial logistics',
-    ],
+    description,
+    ...(condition ? { condition } : {}),
+    specifications: {},
+    features: [],
   };
 
   try {
@@ -984,116 +868,35 @@ app.post('/api/products', requireSupabaseForBearer, async (req: Request, res: Re
   }
 });
 
-// ----------------------------------------------------
-// CMS & CATALOG MANAGEMENT ENDPOINTS
-// ----------------------------------------------------
+/** Answers a refused change to a listing in words; anything else is logged. */
+function listingErrorResponse(res: Response, err: unknown) {
+  if (err instanceof ListingError) return res.status(err.status).json({ success: false, error: err.message });
+  console.error('[listings]', err);
+  return res.status(503).json({ success: false, error: 'Could not change this listing just now. Please try again.' });
+}
 
-// Update an existing product
-app.put('/api/products/:id', requireSupabaseForBearer, async (req: Request, res: Response) => {
+/** The owner of a single item or service changes it; ABU staff can correct any listing. */
+app.patch('/api/listings/:id', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'products-write', 30, 10 * 60 * 1000)) return;
   const actor = await currentActor(req);
-  if (!actor) {
-    return res.status(401).json({ success: false, error: 'Please sign in to update a product' });
-  }
-
-  const index = products.findIndex((p) => p.id === req.params.id);
-  if (index === -1) {
-    return res.status(404).json({ success: false, error: 'Product not found' });
-  }
-
-  // Allow-list the patchable fields so clients cannot tamper with internal or
-  // computed ones (mass-assignment / field-tampering defence).
-  const patch = pickAllowed(req.body, [
-    'title', 'category', 'priceSLE', 'originalPriceSLE', 'discountPercent',
-    'stockCount', 'image', 'description', 'isFlashDeal', 'specifications',
-    'features', 'sellerName', 'sellerLocation',
-  ]);
-  const updated: Product = {
-    ...products[index],
-    ...patch,
-    id: req.params.id,
-    title: sanitizeText(patch.title, 200) || products[index].title,
-    priceSLE: sanitizeNumber(patch.priceSLE, 0) || products[index].priceSLE,
-    stockCount: sanitizeNumber(patch.stockCount ?? products[index].stockCount, products[index].stockCount, 100000),
-    image: sanitizeImageAsset(patch.image, products[index].image),
-    description: sanitizeLongText(patch.description, 2000) || products[index].description,
-  };
-  products[index] = updated;
-  res.json({ success: true, data: updated });
-});
-
-// Delete a product
-app.delete('/api/products/:id', requireSupabaseForBearer, async (req: Request, res: Response) => {
-  const actor = await currentActor(req);
-  if (!allowAdmin(actor, res)) return;
-  const index = products.findIndex((p) => p.id === req.params.id);
-  if (index === -1) {
-    return res.status(404).json({ success: false, error: 'Product not found' });
-  }
-
-  const [deleted] = products.splice(index, 1);
-  res.json({ success: true, data: deleted, message: 'Product removed from catalog' });
-});
-
-// Duplicate a product
-app.post('/api/products/:id/duplicate', requireSupabaseForBearer, async (req: Request, res: Response) => {
-  const actor = await currentActor(req);
-  if (!actor) {
-    return res.status(401).json({ success: false, error: 'Please sign in first' });
-  }
-  const source = products.find((p) => p.id === req.params.id);
-  if (!source) {
-    return res.status(404).json({ success: false, error: 'Source product not found' });
-  }
-
-  const duplicated: Product = {
-    ...source,
-    id: `prod-copy-${Date.now()}-${Math.floor(Math.random() * 1000)}`,
-    title: `${source.title} (Copy)`,
-    soldCount: 0,
-    reviewCount: 0,
-    rating: 5.0,
-  };
-
-  products.unshift(duplicated);
-  res.status(201).json({ success: true, data: duplicated });
-});
-
-// CMS Factory Reset: clears locally created products, leaving merchant and approved
-// listings untouched.
-app.post('/api/cms/reset', requireSupabaseForBearer, async (req: Request, res: Response) => {
-  if (!rateLimit(req, res, 'cms', 10, 10 * 60 * 1000)) return;
-  const actor = await currentActor(req);
-  if (!allowAdmin(actor, res)) return;
-  products = [];
-  res.json({ success: true, count: 0, message: 'Local catalog cleared; merchant listings remain live' });
-});
-
-// CMS Media Assets: List verified local product assets
-app.get('/api/cms/media', requireSupabaseForBearer, async (req: Request, res: Response) => {
-  const actor = await currentActor(req);
-  if (!allowAdmin(actor, res)) return;
+  if (!actor) return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in first' }));
   try {
-    const productsDir = path.resolve(__dirname, 'public', 'products');
-    if (!fs.existsSync(productsDir)) {
-      return res.json({ success: true, files: [] });
-    }
+    res.json({ success: true, data: await editListing(req.params.id, req.body || {}, { id: actor.id, isAdmin: isAdmin(actor) }) });
+  } catch (err) {
+    listingErrorResponse(res, err);
+  }
+});
 
-    const files = fs.readdirSync(productsDir)
-      .filter((f) => f.endsWith('.webp') || f.endsWith('.jpg') || f.endsWith('.png'))
-      .map((fileName) => {
-        const url = `/products/${fileName}`;
-        const matched = products.find((p) => p.image === url || p.image.endsWith(fileName));
-        return {
-          fileName,
-          url,
-          usedBy: matched ? { id: matched.id, title: matched.title, category: matched.category } : null,
-        };
-      });
-
-    res.json({ success: true, count: files.length, data: files });
-  } catch (err: any) {
-    res.status(500).json({ success: false, error: err.message });
+/** Takes a listing off ABU: by its owner, or by staff, who say why. */
+app.delete('/api/listings/:id', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'products-write', 30, 10 * 60 * 1000)) return;
+  const actor = await currentActor(req);
+  if (!actor) return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in first' }));
+  try {
+    const result = await takeDownListing(req.params.id, { id: actor.id, isAdmin: isAdmin(actor) }, req.body?.reason);
+    res.json({ success: true, message: `"${result.title}" is no longer on ABU.`, data: result });
+  } catch (err) {
+    listingErrorResponse(res, err);
   }
 });
 
@@ -1113,60 +916,19 @@ app.get('/api/locations', (req: Request, res: Response) => {
   res.json({ success: true, data: LOCATIONS });
 });
 
-// 4. Orders API (Secured with Row-Level Security via Better Auth)
+// 4. Orders API
+/** The signed-in shopper's own orders. Identity comes only from the verified session. */
 app.get('/api/orders', requireSupabaseForBearer, async (req: Request, res: Response) => {
-  // Extract Better Auth session context if available
-  const authUser: any = await getSessionUser(req);
-
-  // Extract caller security context from session or fallback headers/query
-  // Role comes only from the verified session, never from a request header
-  const callerRole = authUser?.role || 'buyer';
-  // Identity comes exclusively from the verified session - request-supplied
-  // identity headers/query params would let anyone read other users' orders.
-  const callerPhone = authUser?.phoneNumber || null;
-  const callerUserId = authUser?.id || null;
-
-  // Persisted history comes first: the in-memory array is empty after every cold start,
-  // so a paid order placed yesterday used to disappear from the shopper's account.
-  const persistedOrders: any[] = [];
-  const storedIds = new Set<string>();
-  if (callerUserId) {
-    const { orders: storedRows, items: storedItems } = await listBuyerOrders(callerUserId);
-    for (const row of storedRows) {
-      persistedOrders.push(
-        toApiOrder(row, storedItems.filter((item) => item.order_id === row.id), ORDER_DESTINATIONS),
-      );
-      storedIds.add(row.id);
-    }
+  const buyer = await currentActor(req);
+  let data: Order[] = [];
+  if (buyer && isSupabaseConfigured()) {
+    const { orders: rows, items } = await listBuyerOrders(buyer.id);
+    data = rows.map((row) => toApiOrder(row, items.filter((item) => item.order_id === row.id), ORDER_DESTINATIONS));
+  } else if (buyer) {
+    data = orders.filter((order) => order.buyerId === buyer.id);
   }
-
-  // Row-Level Security (RLS) enforcement
-  if (callerRole === 'admin' || callerRole === 'logistics_agent') {
-    return res.json({ success: true, count: orders.length, data: orders, rlsEnforced: true, scope: 'admin' });
-  }
-
-  // Filter orders where caller is the verified buyer
-  const sanitizedOrders = orders.filter((o) => {
-    if (storedIds.has(o.id)) return false;
-    if (callerUserId && o.buyerId === callerUserId) return true;
-    if (callerPhone) {
-      const clean1 = String(callerPhone).replace(/\D/g, '');
-      const clean2 = String(o.phone || '').replace(/\D/g, '');
-      if (clean1 && clean2 && (clean1.endsWith(clean2) || clean2.endsWith(clean1))) {
-        return true;
-      }
-    }
-    return false;
-  });
-
-  const visibleOrders = [...persistedOrders, ...sanitizedOrders];
-  res.json({ 
-    success: true, 
-    count: visibleOrders.length, 
-    data: visibleOrders,
-    rlsEnforced: true,
-    scope: 'user_restricted',
-  });
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({ success: true, count: data.length, data });
 });
 
 /**
@@ -1187,6 +949,8 @@ function publicOrderView(order: Order) {
       hubName: order.destination?.hubName || 'Provincial Logistics Hub',
     },
     itemCount: order.items?.length || 1,
+    kind: order.kind,
+    shipmentStatus: order.shipmentStatus,
     paymentStatus: order.paymentStatus,
     paymentMethod: order.paymentMethod,
     // The courier is part of the handover the buyer is tracking; unlike the delivery
@@ -1194,6 +958,7 @@ function publicOrderView(order: Order) {
     riderName: order.riderName,
     riderPhone: order.riderPhone,
     dispatchedAt: order.dispatchedAt,
+    deliveredAt: order.deliveredAt,
   };
 }
 
@@ -1241,30 +1006,19 @@ app.get('/api/orders/:trackingNumber', async (req: Request, res: Response) => {
   // A shipment status is live data; a cached reply would show yesterday's step.
   res.set('Cache-Control', 'no-store');
 
-  const inMemory = orders.find((o) => o.trackingNumber.toUpperCase() === trackingNumber);
-  if (inMemory) {
-    const tracking = await trackingViewFor(inMemory.id, inMemory.destinationId, {
-      placedAt: inMemory.placedAt,
-      status: inMemory.orderStatus,
-    });
-    return res.json({
-      success: true,
-      data: { ...publicOrderView(inMemory), ...tracking },
-      rlsEnforced: true,
-    });
-  }
-
-  // The in-memory list is empty after every cold start, so a guest checking yesterday's
-  // receipt is answered from the persisted order rather than a false 404.
   try {
     const stored = await findOrderByTracking(trackingNumber);
-    if (stored) {
-      const view = publicOrderView(toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS));
-      const tracking = await trackingViewFor(stored.order.id, stored.order.destination_id, {
-        placedAt: stored.order.created_at,
-        status: stored.order.order_status,
+    const local = isSupabaseConfigured() ? undefined : orders.find((o) => o.trackingNumber.toUpperCase() === trackingNumber);
+    const order: Order | undefined = stored ? toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS) : local;
+    if (order) {
+      // The buyer sees their own order in full; anyone else with the number sees where it is.
+      const viewer = req.headers.authorization ? await currentActor(req).catch(() => null) : null;
+      const own = Boolean(viewer && viewer.id === (stored ? stored.order.buyer_id : local?.buyerId));
+      const tracking = await trackingViewFor(order.id, stored?.order.destination_id ?? order.destination?.id, {
+        placedAt: stored?.order.created_at ?? order.placedAt,
+        status: order.orderStatus,
       });
-      return res.json({ success: true, data: { ...view, ...tracking }, rlsEnforced: true });
+      return res.json({ success: true, data: { ...(own ? order : publicOrderView(order)), ...tracking } });
     }
   } catch (err) {
     // A database outage is not the same as a bogus tracking number, and telling a paying
@@ -1428,6 +1182,8 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
         // listings were missing here, so any product that reached the catalog through
         // the approval queue was rejected as "unavailable" at the final step.
         loadCatalog: async () => {
+          // Read fresh: a price or stock changed a minute ago counts here, not a remembered one.
+          invalidateApprovedCache('product');
           const [merchant, approved] = await Promise.all([
             merchantCatalog(),
             approvedListings<Product>('product'),
@@ -1435,43 +1191,34 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           return sellableCatalog(merchant, approved, products);
         },
         saveOrder: async (order, lines) => {
-          await recordOrder(
-            { ...order, buyerEmail: receiptEmail(buyer.email, body.email) },
-            lines.map((line) => ({
-              orderId: order.id,
-              productId: line.product.id,
-              storeId: sellerIdForProduct(line.product),
-              title: line.product.title,
-              quantity: line.quantity,
-              unitPriceSLE: line.product.priceSLE,
-            })),
-          );
+          try {
+            await recordOrder(
+              { ...order, buyerEmail: receiptEmail(buyer.email, body.email) },
+              lines.map((line) => ({
+                orderId: order.id,
+                productId: line.product.id,
+                storeId: sellerIdForProduct(line.product),
+                title: line.product.title,
+                quantity: line.quantity,
+                unitPriceSLE: line.product.priceSLE,
+              })),
+            );
+          } finally {
+            // Sold, or just sold out: either way the stock this server remembers is old.
+            invalidateApprovedCache('product');
+          }
         },
         findOrder: async (orderId) => {
-          const inMemory = orders.find((order) => order.id === orderId);
-          if (inMemory) return inMemory;
           const stored = await findStoredOrder(orderId);
-          return stored ? toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS) : null;
+          if (stored) return toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS);
+          return orders.find((order) => order.id === orderId) ?? null;
         },
-        decrementStock: decrementMerchantStock,
         log: (message, details) => console.info(message, details ?? ''),
       },
     );
 
-    if (!result.duplicate) {
-      // The in-memory copy drives this process's order list; buyerId lets the RLS
-      // filter above still match it when Supabase is not configured.
-      orders.unshift({ ...result.order, buyerId: buyer.id });
-      // Legacy catalog stock lives in process memory; merchant stock is decremented in
-      // the database by decrementMerchantStock above.
-      for (const line of result.order.items) {
-        const prod = products.find((p) => p.id === line.product.id);
-        if (prod) {
-          prod.stockCount = Math.max(0, prod.stockCount - line.quantity);
-          prod.soldCount += line.quantity;
-        }
-      }
-    }
+    // Without a database (a developer's machine) this process keeps the order itself.
+    if (!result.duplicate && !isSupabaseConfigured()) orders.unshift({ ...result.order, buyerId: buyer.id });
 
     // Paying online: open the checkout at Anbarr Pay now, and for mobile money ask the buyer's
     // network to collect it. The order is saved either way; a payment that cannot start is
@@ -1492,6 +1239,12 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           { store: paymentStore, gateway: anbarrGateway },
         );
         payment = paymentView(record, anbarrGateway);
+        if (record.method === 'anbarr' && body.paymentPhone && record.status !== 'paid') {
+          // The buyer gave their Anbarr Pay number: the payment is waiting in their app by the
+          // time this reply lands. If that fails they can send it again from the next screen.
+          const asked = await askInApp(result.order, String(body.paymentPhone), payerEmail(result.order.id, body.email, buyer.email));
+          if (asked) payment = paymentView(asked, anbarrGateway);
+        }
       } catch (error) {
         paymentError =
           error instanceof PaymentRequestError
@@ -1527,7 +1280,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     // already committed, so a missing Resend key, provider outage or bad address can
     // only lose the email, never the sale or the confirmation screen.
     // A mobile-money order is not confirmed until the money arrives: its email is sent
-    // then (secureOrderWithDealGuard), or when the buyer switches to Pay on Delivery.
+    // then (orderFlow.secure), or when the buyer switches to Pay on Delivery.
     const awaitingOnlinePayment = Boolean(payment) && !(payment && 'status' in payment && payment.status === 'paid');
     if (!result.duplicate && !awaitingOnlinePayment) {
       const receiptTo = String(body.email || buyer.email || '').trim().toLowerCase();
@@ -1647,7 +1400,7 @@ async function canViewOrder(
   order: { buyer_id?: string | null },
   orderId: string,
 ): Promise<boolean> {
-  if (actor.role === 'admin' || actor.role === 'logistics_agent') return true;
+  if (isAdmin(actor) || actor.role === 'logistics_agent') return true;
   if (order.buyer_id && order.buyer_id === actor.id) return true;
   const { data: items } = await supabaseAdmin
     .from('order_items')
@@ -1685,37 +1438,10 @@ app.get('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: Req
     return res.status(404).json({ success: false, error: 'Order not found' });
   }
   
-  // Authorization: only buyer, vendor (store owner), or admin can view
-  const actor = authUser;
-  const isAdminUser = actor.role === 'admin' || actor.role === 'logistics_agent';
-  const isBuyer = order.buyer_id === actor.id;
-  // For vendor check, we need to see if the order contains items from their store
-  // This is simplified - in production, we'd check store ownership
-  if (!isAdminUser && !isBuyer) {
-    // Check if user is a vendor for this order's store
-    const { data: items } = await supabaseAdmin
-      .from('order_items')
-      .select('store_id')
-      .eq('order_id', orderId);
-    if (items && items.length > 0) {
-      const storeIds = items.map((i: any) => i.store_id).filter(Boolean);
-      if (storeIds.length > 0) {
-        const { data: stores } = await supabaseAdmin
-          .from('store_submissions')
-          .select('id')
-          .in('created_store_id', storeIds)
-          .eq('owner_id', actor.id);
-        if (!stores || stores.length === 0) {
-          return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
-        }
-      } else {
-        return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
-      }
-    } else {
-      return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
-    }
+  if (!(await canViewOrder(authUser, order, orderId))) {
+    return res.status(403).json({ success: false, error: 'Not authorized to view this order' });
   }
-  
+
   // Get status history
   const { data: history } = await supabaseAdmin
     .from('order_status_history')
@@ -1782,223 +1508,27 @@ app.get('/api/orders/:orderId/rider-location', requireSupabaseForBearer, async (
   });
 });
 
-// Update order status (vendor/merchant action)
-app.patch('/api/orders/:orderId/status', requireSupabaseForBearer, async (req: Request, res: Response) => {
-  if (!rateLimit(req, res, 'order-status-update', 30, 60 * 1000)) return;
-  const authUser: any = await getSessionUser(req);
-  if (!authUser) {
-    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
-  }
-  
-  const orderId = req.params.orderId;
-  const { status, rider } = req.body;
-  
-  if (!status || typeof status !== 'string') {
-    return res.status(400).json({ success: false, error: 'Status is required' });
-  }
-  
-  // Get current order
-  const { data: order, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, buyer_id, order_status, buyer_email, rider_name, rider_phone')
-    .eq('id', orderId)
-    .maybeSingle();
-  
-  if (error || !order) {
-    return res.status(404).json({ success: false, error: 'Order not found' });
-  }
-  
-  // Validate transition
-  if (!canTransitionStatus(order.order_status, status)) {
-    return res.status(400).json({ 
-      success: false, 
-      error: `Cannot transition from ${order.order_status} to ${status}`,
-    });
-  }
-  
-  // Authorization check: only vendor/admin can update status
-  const isAdminUser = authUser.role === 'admin' || authUser.role === 'logistics_agent';
-  const isVendor = authUser.role === 'merchant';
-  
-  if (!isAdminUser && !isVendor) {
-    return res.status(403).json({ success: false, error: 'Not authorized to update order status' });
-  }
-  
-  const now = new Date().toISOString();
-  const updateData: Record<string, any> = {
-    order_status: status,
-    updated_at: now,
-  };
-  
-  // Handle rider assignment for handed_to_rider status
-  if (status === 'handed_to_rider' && rider) {
-    updateData.rider_name = rider.name;
-    updateData.rider_phone = rider.phone;
-    if (rider.vehiclePlate) {
-      updateData.rider_vehicle_plate = rider.vehiclePlate;
-    }
-    updateData.dispatched_at = now;
-  }
-  
-  // Generate delivery key and hold funds when payment is secured in escrow
-  if (status === 'paid_in_escrow') {
-    const { generateDeliveryKey, generateSalt, hashDeliveryKey } = await import('./server/escrow.js');
-    const { escrowProvider } = await import('./server/escrow.js');
-    const key = generateDeliveryKey();
-    const salt = generateSalt();
-    const hash = hashDeliveryKey(key, salt);
-    
-    updateData.delivery_key_hash = hash;
-    updateData.delivery_key_salt = salt;
-    updateData.escrow_status = 'held';
-    
-    // Hold funds in escrow
-    const { holdId } = await escrowProvider.hold(orderId, 0, order.buyer_id || 'unknown');
-    updateData.escrow_hold_id = holdId;
-    
-    // Write escrow audit log
-    await supabaseAdmin.from('escrow_audit_log').insert({
-      event_type: 'hold',
-      order_id: orderId,
-      hold_id: holdId,
-      actor_id: authUser.id,
-      actor_role: authUser.role,
-      metadata: { status: 'held' },
-    });
-    
-    // Notify the buyer with the delivery key (only the buyer gets this)
-    if (order.buyer_id) {
-      const { createNotification } = await import('./server/notifications.js');
-      await createNotification(
-        order.buyer_id,
-        'payment_secured',
-        'Payment secured in escrow',
-        `Your payment has been secured. Your delivery key is: ${key}. Keep this safe and share it only with the delivery person.`,
-        { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
-      );
-    }
-  }
-  
-  // Update order status
-  const { error: updateError } = await supabaseAdmin
-    .from('orders')
-    .update(updateData)
-    .eq('id', orderId);
-  
-  if (updateError) {
-    return res.status(500).json({ success: false, error: 'Could not update order status' });
-  }
-  
-  // A delivery that ended without arriving keeps no courier trail: the fixes were only
-  // collected to follow a parcel that never reached the buyer.
-  await clearRiderPositionsForStatus(orderId, status);
-
-  // Log status change
-  await supabaseAdmin.from('order_status_history').insert({
-    order_id: orderId,
-    from_status: order.order_status,
-    to_status: status,
-    actor_id: authUser.id,
-    actor_role: authUser.role,
-  });
-  
-  // Create buyer notification for status change
-  const notificationMessages: Record<string, { title: string; body: string; type: string }> = {
-    confirmed: { title: 'Order confirmed', body: 'Your order has been confirmed by the vendor.', type: 'order_confirmed' },
-    packed: { title: 'Order packed', body: 'Your order has been packed and is ready for dispatch.', type: 'order_packed' },
-    handed_to_rider: { title: 'Handed to rider', body: 'Your order has been handed to the delivery rider.', type: 'order_handed_to_rider' },
-    in_transit: { title: 'Rider on the way', body: 'Your rider is on the way to you.', type: 'order_in_transit' },
-    delivered: { title: 'Delivered', body: 'Your order has been delivered.', type: 'order_delivered' },
-  };
-  
-  const msg = notificationMessages[status];
-  if (msg && order.buyer_id) {
-    await createNotification(
-      order.buyer_id,
-      msg.type as any,
-      msg.title,
-      msg.body,
-      { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
-    );
-  }
-  
-  res.json({ success: true, status });
-});
-
-// The buyer's delivery key. The raw key is deliberately never stored on the order, so it
-// is recovered from the payment notification that was sent with it and checked against
-// the stored hash before being returned.
+/** The buyer's delivery key (server/orderFlow.ts reads it back from the message that carried it). */
 app.get('/api/orders/:orderId/delivery-key', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'delivery-key-read', 30, 60 * 1000)) return;
-  const authUser: any = await getSessionUser(req);
-  if (!authUser) {
-    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  if (!isSupabaseConfigured()) return supabaseUnavailable(res);
+  try {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: await orderFlow.deliveryKey(req.params.orderId, buyer.id) });
+  } catch (err) {
+    orderErrorResponse(res, err, 'Could not load the delivery key');
   }
-
-  const orderId = req.params.orderId;
-  const { data: order, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, buyer_id, order_status, delivery_key_hash, delivery_key_salt, delivery_key_used_at')
-    .eq('id', orderId)
-    .maybeSingle();
-  if (error) {
-    return res.status(500).json({ success: false, error: 'Could not load the delivery key' });
-  }
-  if (!order) {
-    return res.status(404).json({ success: false, error: 'Order not found' });
-  }
-  if (!order.buyer_id || order.buyer_id !== authUser.id) {
-    return res.status(403).json({ success: false, error: 'Only the buyer can view this delivery key' });
-  }
-  if (!order.delivery_key_hash || !order.delivery_key_salt) {
-    return res.status(404).json({ success: false, error: 'No delivery key has been generated for this order' });
-  }
-
-  const { data: notifications, error: notificationError } = await supabaseAdmin
-    .from('notifications')
-    .select('body')
-    .eq('user_id', authUser.id)
-    .eq('type', 'payment_secured')
-    .eq('entity_id', orderId)
-    .order('created_at', { ascending: false })
-    .limit(5);
-  if (notificationError) {
-    return res.status(500).json({ success: false, error: 'Could not load the delivery key' });
-  }
-
-  let deliveryKey: string | null = null;
-  for (const notification of notifications || []) {
-    deliveryKey = findDeliveryKeyInText(
-      notification.body || '',
-      order.delivery_key_salt,
-      order.delivery_key_hash,
-    );
-    if (deliveryKey) break;
-  }
-  if (!deliveryKey) {
-    return res.status(404).json({
-      success: false,
-      error: 'The delivery key is no longer available. Contact ABU support.',
-    });
-  }
-
-  res.json({
-    success: true,
-    data: {
-      deliveryKey,
-      used: Boolean(order.delivery_key_used_at),
-      orderStatus: order.order_status,
-    },
-  });
 });
 
-// Verify delivery key and mark order as delivered/completed.
-// The buyer can confirm their own handover, and the assigned rider can enter the key the
-// buyer reads out; both are checked here rather than trusting the client.
+// The delivery key closes a handover and pays the seller. The buyer may enter it themselves, or
+// read it out to whoever brought the parcel: the assigned rider, or the seller in person.
 app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'delivery-key-verify', 10, 15 * 60 * 1000)) return;
+  if (!isSupabaseConfigured()) return supabaseUnavailable(res);
   const authUser = await currentActor(req);
-  
+
   const orderId = req.params.orderId;
   const rawKey = req.body?.key;
   
@@ -2012,30 +1542,35 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
   
   const { data: order, error } = await supabaseAdmin
     .from('orders')
-    .select('id, buyer_id, rider_phone, order_status, delivery_key_hash, delivery_key_salt, delivery_key_attempts, delivery_key_locked_until, delivery_key_used_at, escrow_hold_id, escrow_status')
+    .select('id, buyer_id, rider_phone, order_status, delivery_confirmed_by, delivery_key_hash, delivery_key_salt, delivery_key_attempts, delivery_key_locked_until, delivery_key_used_at')
     .eq('id', orderId)
     .maybeSingle();
-  
-  if (error || !order) {
+
+  if (error) {
+    return res.status(503).json({ success: false, error: 'Could not check the key just now. Please try again.' });
+  }
+  if (!order) {
     return res.status(404).json({ success: false, error: 'Order not found' });
   }
 
-  const onlyDigits = (value: unknown) => (typeof value === 'string' ? value.replace(/\D/g, '') : '');
-  const riderPhone = sanitizePhone(req.body?.riderPhone);
   const isBuyer = Boolean(authUser && order.buyer_id && order.buyer_id === authUser.id);
-  const isRider = Boolean(riderPhone && onlyDigits(riderPhone) === onlyDigits(order.rider_phone));
-  if (!isBuyer && !isRider) {
-    return res.status(authUser || riderPhone ? 403 : 401).json({
+  const isRider = !isBuyer && isRunCode(orderId, req.body?.riderCode);
+  let isSeller = false;
+  if (!isBuyer && !isRider && authUser) {
+    try {
+      isSeller = await soldOnOrder(authUser.id, orderId);
+    } catch (err) {
+      return orderErrorResponse(res, err, 'Could not check the key just now. Please try again.');
+    }
+  }
+  if (!isBuyer && !isRider && !isSeller) {
+    return res.status(authUser ? 403 : 401).json({
       success: false,
-      error:
-        authUser || riderPhone
-          ? 'This account or phone number cannot confirm that delivery'
-          : 'Sign in or enter the phone number assigned to this delivery',
+      error: authUser
+        ? 'This account cannot confirm that delivery'
+        : 'Sign in, or open this delivery from the link you were sent.',
     });
   }
-  const actorId = authUser?.id ?? null;
-  const actorRole = isBuyer ? authUser?.role || 'customer' : 'rider';
-  
   // Check if key is locked
   if (order.delivery_key_locked_until) {
     const lockUntil = new Date(order.delivery_key_locked_until);
@@ -2053,16 +1588,19 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
     return res.status(400).json({ success: false, error: 'This delivery key has already been used' });
   }
 
-  if (!['in_transit', 'handed_to_rider'].includes(order.order_status)) {
-    return res.status(400).json({
-      success: false,
-      error:
-        order.order_status === 'delivered'
-          ? 'This delivery has already been confirmed'
-          : 'This parcel is not out for delivery yet',
-    });
+  // The seller may already have marked it delivered; the key then settles it at once.
+  const confirmed = isDelivered(order.order_status) && order.delivery_confirmed_by === 'customer';
+  if (confirmed || !['packed', 'in_transit', 'handed_to_rider', 'delivered'].includes(order.order_status)) {
+    const why = confirmed
+      ? 'ALREADY_DELIVERED'
+      : order.order_status === 'disputed'
+        ? 'IN_DISPUTE'
+        : ['cancelled', 'refunded'].includes(order.order_status)
+          ? 'ALREADY_CANCELLED'
+          : 'NOT_ON_ITS_WAY';
+    return orderErrorResponse(res, refusal(why), 'Could not check the key');
   }
-  
+
   // Check if key hash exists
   if (!order.delivery_key_hash || !order.delivery_key_salt) {
     return res.status(400).json({ success: false, error: 'No delivery key has been generated for this order' });
@@ -2110,85 +1648,30 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
     });
   }
   
-  // Correct key - mark as delivered and completed
-  const now = new Date().toISOString();
-  
-  // Mark key as used
-  await supabaseAdmin
-    .from('orders')
-    .update({
-      delivery_key_used_at: now,
-      order_status: 'delivered',
-      delivered_at: now,
-      delivery_confirmed_by: isBuyer ? 'customer' : 'rider',
-      delivery_confirmed_at: now,
-      updated_at: now,
-    })
-    .eq('id', orderId);
-  
-  // Log status change
-  await supabaseAdmin.from('order_status_history').insert({
-    order_id: orderId,
-    from_status: order.order_status,
-    to_status: 'delivered',
-    actor_id: actorId,
-    actor_role: actorRole,
-  });
-  
-  await Promise.allSettled([
-    notifyBuyerOfMilestone(orderId, 'delivered', { buyerId: order.buyer_id }),
-    notifySellersOfStoredOrder('delivered', orderId),
-  ]);
-
-  // Idempotent release: check if already released
-  if (order.escrow_hold_id && order.escrow_status !== 'released') {
-    const { transactionId } = await escrowProvider.release(order.escrow_hold_id, 'vendor');
-    
-    // Update escrow status
-    await supabaseAdmin
-      .from('orders')
-      .update({ escrow_status: 'released' })
-      .eq('id', orderId);
-    
-    // Write audit log
-    await supabaseAdmin.from('escrow_audit_log').insert({
-      event_type: 'release',
-      order_id: orderId,
-      hold_id: order.escrow_hold_id,
-      actor_id: actorId,
-      actor_role: actorRole,
-      metadata: { transactionId },
+  try {
+    const result = await orderFlow.confirmDelivery(orderId, {
+      by: isBuyer ? 'customer' : isRider ? 'rider' : 'merchant',
+      actorId: authUser?.id ?? null,
+      usedKey: true,
     });
-    
-    // Update to completed status
-    await supabaseAdmin
-          .from('orders')
-    .update({ order_status: 'completed', updated_at: now })
-    .eq('id', orderId);
-
-  // Create notifications
-  if (order.buyer_id) {
-    await createNotification(
-      order.buyer_id,
-      'order_funds_released',
-      'Funds released',
-      'Your delivery was confirmed and funds have been released to the vendor.',
-      { link: `/order/${orderId}`, entityType: 'order', entityId: orderId },
-    );
+    res.json({
+      success: true,
+      message: result.complete ? 'Delivery confirmed successfully' : 'This parcel is confirmed. The rest of the order is still coming.',
+      data: result,
+    });
+  } catch (err) {
+    orderErrorResponse(res, err, 'Could not confirm the delivery. Please try again.');
   }
-  }
-
-  res.json({ success: true, message: 'Delivery confirmed successfully' });
 });
 
-// Rider position upload endpoint. Riders are identified by the phone number assigned to
-// the run, matching pickup and handover, so no signed-in session is required on the road.
+// The rider's position while a parcel is on its way. The delivery's own code is what lets them
+// send it, as for collecting and handing over, so nobody signs in on the road.
 app.post('/api/rider/positions', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'rider-position', 120, 60 * 1000)) return;
   try {
     await recordRiderPosition({
       orderId: req.body?.orderId,
-      riderPhone: req.body?.riderPhone,
+      code: req.body?.code,
       latitude: req.body?.latitude,
       longitude: req.body?.longitude,
       accuracy: req.body?.accuracy,
@@ -2202,129 +1685,42 @@ app.post('/api/rider/positions', async (req: Request, res: Response) => {
   }
 });
 
-// Report a problem (buyer moves order to disputed)
+/** The buyer reports a problem: DealGuard keeps the money where it is until support decides. */
 app.post('/api/orders/:orderId/report-problem', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'report-problem', 10, 60 * 1000)) return;
-  const authUser: any = await getSessionUser(req);
-  if (!authUser) {
-    return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  if (!isSupabaseConfigured()) return supabaseUnavailable(res);
+  const reason = sanitizeLongText(req.body?.reason, 1000);
+  if (reason.length < 10) {
+    return res.status(400).json({ success: false, error: 'Tell us what went wrong in at least 10 characters' });
   }
-  
-  const orderId = req.params.orderId;
-  const { reason } = req.body;
-  
-  if (!reason || typeof reason !== 'string' || reason.trim().length === 0) {
-    return res.status(400).json({ success: false, error: 'Reason is required' });
+  try {
+    await orderFlow.reportProblem(req.params.orderId, buyer.id, reason);
+    res.json({ success: true, message: 'Problem reported successfully' });
+  } catch (err) {
+    orderErrorResponse(res, err, 'Could not report the problem right now. Please try again.');
   }
-  
-  const { data: order, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, buyer_id, order_status, escrow_hold_id')
-    .eq('id', orderId)
-    .maybeSingle();
-  
-  if (error || !order) {
-    return res.status(404).json({ success: false, error: 'Order not found' });
-  }
-  
-  // Only buyer can report a problem
-  if (order.buyer_id !== authUser.id) {
-    return res.status(403).json({ success: false, error: 'Only the buyer can report a problem' });
-  }
-
-  // One open case per order: a second report while support is already reviewing the
-  // first would duplicate the queue and the audit trail.
-  const { data: openDispute, error: openDisputeError } = await supabaseAdmin
-    .from('disputes')
-    .select('id')
-    .eq('order_id', orderId)
-    .eq('status', 'open')
-    .limit(1)
-    .maybeSingle();
-  if (openDisputeError) {
-    console.error('[disputes] could not check for an open dispute:', openDisputeError.message);
-    return res.status(500).json({ success: false, error: 'Could not open a dispute right now' });
-  }
-  if (openDispute) {
-    return res.status(409).json({
-      success: false,
-      error: 'This order already has an open dispute. ABU support is reviewing it.',
-    });
-  }
-  
-  // Move to disputed status
-  const now = new Date().toISOString();
-  await supabaseAdmin
-    .from('orders')
-    .update({
-      order_status: 'disputed',
-      updated_at: now,
-    })
-    .eq('id', orderId);
-  
-  // Create dispute record
-  await supabaseAdmin.from('disputes').insert({
-    order_id: orderId,
-    opened_by: authUser.id,
-    opened_by_role: authUser.role,
-    reason: reason.trim(),
-  });
-  
-  // Log status change
-  await supabaseAdmin.from('order_status_history').insert({
-    order_id: orderId,
-    from_status: order.order_status,
-    to_status: 'disputed',
-    actor_id: authUser.id,
-    actor_role: authUser.role,
-  });
-  
-  // Write escrow audit log
-  if (order.escrow_hold_id) {
-    await supabaseAdmin.from('escrow_audit_log').insert({
-      event_type: 'dispute',
-      order_id: orderId,
-      hold_id: order.escrow_hold_id,
-      actor_id: authUser.id,
-      actor_role: authUser.role,
-      metadata: { reason: reason.trim() },
-    });
-  }
-  
-  // Create notification for vendor
-  // (vendor notification would be created here if we had vendor user_id mapping)
-  
-  res.json({ success: true, message: 'Problem reported successfully' });
 });
 
-// Admin disputes view
+/** Admin: reports from buyers, each with what support needs to decide. */
 app.get('/api/admin/disputes', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'admin-disputes', 30, 60 * 1000)) return;
-  const authUser: any = await getSessionUser(req);
-  if (!authUser || (authUser.role !== 'admin' && authUser.role !== 'logistics_agent')) {
-    return res.status(403).json({ success: false, error: 'Admin access required' });
+  if (!allowAdmin(await currentActor(req), res)) return;
+  try {
+    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
+    res.json({ success: true, data: await listDisputes(status) });
+  } catch (err) {
+    orderErrorResponse(res, err, 'Could not load disputes');
   }
-  
-  const status = req.query.status as string | undefined;
-  let query = supabaseAdmin
-    .from('disputes')
-    .select('*')
-    .order('created_at', { ascending: false });
-  
-  if (status) {
-    query = query.eq('status', status);
-  }
-  
-  const { data, error } = await query;
-  if (error) {
-    return res.status(500).json({ success: false, error: 'Could not load disputes' });
-  }
-  
-  res.json({ success: true, data: data || [] });
 });
 
-// Admin: close a dispute. Resolving upholds the buyer and refunds the escrow hold;
-// dismissing rejects the report and releases the funds to the vendor.
+/**
+ * Admin: close a report. Resolving upholds the buyer: all or part of the money DealGuard holds
+ * goes back, and any rest goes to the seller. Dismissing rejects it: a delivered order pays the
+ * seller, an undelivered one carries on with its money still held. `settleInEscrow: false` closes
+ * a case whose money was settled outside ABU.
+ */
 app.patch('/api/admin/disputes/:id', requireSupabaseForBearer, async (req: Request, res: Response) => {
   const actor = await currentActor(req);
   if (!allowAdmin(actor, res)) return;
@@ -2335,137 +1731,42 @@ app.patch('/api/admin/disputes/:id', requireSupabaseForBearer, async (req: Reque
   }
   const resolution = sanitizeText(req.body?.resolution, 1000);
   if (action === 'resolve' && resolution.length < 5) {
-    return res.status(400).json({
-      success: false,
-      error: 'Add a short resolution note before refunding the buyer',
-    });
+    return res.status(400).json({ success: false, error: 'Add a short resolution note before refunding the buyer' });
   }
-
-  const { data: dispute, error: disputeError } = await supabaseAdmin
-    .from('disputes')
-    .select('*')
-    .eq('id', req.params.id)
-    .maybeSingle();
-  if (disputeError) {
-    return res.status(500).json({ success: false, error: 'Could not load the dispute' });
-  }
-  if (!dispute) {
-    return res.status(404).json({ success: false, error: 'Dispute not found' });
-  }
-  if (dispute.status !== 'open') {
-    return res.status(409).json({ success: false, error: 'This dispute is already closed' });
-  }
-
-  const { data: order, error: orderError } = await supabaseAdmin
-    .from('orders')
-    .select('id, buyer_id, order_status, escrow_hold_id, escrow_status, total_sle, refunded_amount')
-    .eq('id', dispute.order_id)
-    .maybeSingle();
-  if (orderError || !order) {
-    return res.status(404).json({ success: false, error: 'The disputed order no longer exists' });
-  }
-  // `settleInEscrow: false` closes a case whose money was already handled outside ABU.
-  const settleInEscrow = req.body?.settleInEscrow !== false;
-  let plan;
-  try {
-    plan = planDisputeClose(action, order, settleInEscrow ? 'escrow' : 'manual');
-  } catch (err) {
-    return res.status(409).json({
-      success: false,
-      error: err instanceof Error ? err.message : 'This dispute cannot be closed that way',
-    });
-  }
-
-  // A blank amount means a full refund of whatever is still held.
-  const requestedRefund = sanitizeNumber(req.body?.refundAmount, 0);
-  const orderTotal = Number(order.total_sle) || 0;
-  const alreadyRefunded = Number(order.refunded_amount) || 0;
-  let refundAmount: number | null = null;
-  if (action === 'resolve' && plan.moneyMovement === 'refund') {
-    const remaining = orderTotal > 0 ? Math.max(0, orderTotal - alreadyRefunded) : 0;
-    if (requestedRefund > 0) {
-      if (remaining > 0 && requestedRefund > remaining) {
-        return res.status(400).json({
-          success: false,
-          error: `The refund cannot exceed the remaining SLE ${Math.round(remaining)}`,
-        });
-      }
-      refundAmount = requestedRefund;
-    } else if (remaining > 0) {
-      refundAmount = remaining;
-    }
+  // A blank amount means everything that has not gone back yet.
+  const typed = req.body?.refundAmount;
+  const refundSLE = typed === undefined || typed === null || typed === '' ? null : Number(typed);
+  if (refundSLE !== null && !(Number.isFinite(refundSLE) && refundSLE > 0)) {
+    return res.status(400).json({ success: false, error: 'Enter how much to give back, or leave it empty for all of it' });
   }
 
   try {
-    // Move the money first: if the provider fails, the dispute stays open so the admin
-    // can retry instead of the order looking settled without a payout.
-    if (plan.moneyMovement && order.escrow_hold_id) {
-      if (plan.moneyMovement === 'refund') {
-        await escrowProvider.refund(
-          order.escrow_hold_id,
-          resolution || 'Dispute resolved by ABU support',
-          refundAmount ?? undefined,
-        );
-      } else {
-        await escrowProvider.release(order.escrow_hold_id, 'vendor');
-      }
-    }
-
-    const notificationTitle = action === 'resolve' ? 'Dispute resolved' : 'Dispute closed';
-    const notificationBody =
-      action === 'resolve'
-        ? `ABU support resolved your dispute for order ${order.id}.${resolution ? ` ${resolution}` : ''}`
-        : `ABU support reviewed your report for order ${order.id} and closed it.${resolution ? ` ${resolution}` : ''}`;
-
-    // One function call commits the dispute, order, history, audit entry and buyer notice
-    // together; a failed notice cannot leave the case closed without it.
-    const { error: closeError } = await supabaseAdmin.rpc('close_dispute', {
-      p_dispute_id: dispute.id,
-      p_dispute_status: action === 'resolve' ? 'resolved' : 'dismissed',
-      p_order_status: plan.nextOrderStatus,
-      p_escrow_status: plan.nextEscrowStatus,
-      p_resolution: resolution,
-      p_actor_id: actor?.id || null,
-      p_actor_role: actor?.role || 'admin',
-      p_escrow_event: plan.moneyMovement,
-      p_hold_id: order.escrow_hold_id,
-      p_notification_title: notificationTitle,
-      p_notification_body: notificationBody,
-      p_refund_amount: refundAmount,
-    });
-    if (closeError) {
-      console.error('[disputes] close_dispute failed:', closeError.message);
-      const alreadyClosed = closeError.message.includes('DISPUTE_ALREADY_CLOSED');
-      return res.status(alreadyClosed ? 409 : 500).json({
-        success: false,
-        error: alreadyClosed
-          ? 'This dispute is already closed'
-          : 'Could not close the dispute',
-      });
-    }
-
+    const result = await orderFlow.closeDispute(
+      req.params.id,
+      { action, resolution, refundSLE, outsideAbu: req.body?.settleInEscrow === false },
+      { id: actor!.id, role: 'admin' },
+    );
+    if (result.orderStatus === 'refunded') await clearRiderPositionsForStatus(result.orderId, 'refunded');
+    const parts = [
+      result.refundedSLE ? 'the buyer has been refunded' : '',
+      result.released ? 'the seller has been paid' : '',
+      !result.refundedSLE && !result.released && result.held ? 'the order carries on and its payment stays held' : '',
+    ].filter(Boolean);
     res.json({
       success: true,
-      message: settleInEscrow
-        ? action === 'resolve'
-          ? 'Dispute resolved and buyer refunded'
-          : 'Dispute dismissed and vendor paid'
-        : 'Dispute closed as settled outside ABU',
+      message: `Report closed${parts.length ? `: ${parts.join(' and ')}` : ''}.`,
+      data: result,
     });
   } catch (err) {
-    console.error('[disputes] could not close dispute:', err instanceof Error ? err.message : err);
-    res.status(500).json({
-      success: false,
-      error: err instanceof Error ? err.message : 'Could not close the dispute',
-    });
+    paymentErrorResponse(res, err);
   }
 });
 
 // 6. Payments through Anbarr Pay
 
 /**
- * DealGuard sweep for hosts without a long-running process (Vercel Cron calls this hourly
- * with `Authorization: Bearer $CRON_SECRET`). Without CRON_SECRET the route does not exist.
+ * The daily run for hosts without a long-running process (Vercel Cron calls it with
+ * `Authorization: Bearer $CRON_SECRET`). Without CRON_SECRET the route does not exist.
  */
 app.get('/api/cron/dealguard', async (req: Request, res: Response) => {
   const secret = process.env.CRON_SECRET;
@@ -2477,7 +1778,7 @@ app.get('/api/cron/dealguard', async (req: Request, res: Response) => {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     return res.status(401).json({ success: false, error: 'Unauthorized' });
   }
-  const summary = await sweepDealGuard();
+  const summary = await sweepOrders();
   // The daily run also makes sure the operations watch checks in at least once a day.
   await ops.sweep(true).catch((err) => console.error('[ops] daily check failed:', err?.message || err));
   const emptyStores = await sweepEmptyStores();
@@ -2548,8 +1849,7 @@ app.get('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: Re
   try {
     const order = await loadOrderForBuyer(req.params.orderId, buyer.id);
     if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
-    const { record, changed } = await refreshPayment(order.id, { store: paymentStore, gateway: anbarrGateway });
-    if (changed && record?.status === 'paid') afterReply(secureOrderWithDealGuard(record), 'holding a payment');
+    const record = await orderFlow.settle(order.id);
     res.json({ success: true, data: { paymentMethod: order.paymentMethod, payment: paymentView(record, anbarrGateway) } });
   } catch (error) {
     paymentErrorResponse(res, error);
@@ -2568,12 +1868,14 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
   try {
     const order = await loadOrderForBuyer(req.params.orderId, buyer.id);
     if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
-    if (['cancelled', 'canceled', 'delivered', 'completed'].includes(String(order.orderStatus))) {
-      return res.status(409).json({ success: false, error: 'This order can no longer be paid.', code: 'ORDER_CLOSED' });
+    // Once a seller has prepared it, how it is paid is settled.
+    if (order.orderStatus !== 'placed') {
+      return res.status(409).json({ success: false, error: 'The payment for this order can no longer be changed.', code: 'ORDER_CLOSED' });
     }
     if (method === 'cash') {
       await switchToCash(order.id, { store: paymentStore, gateway: anbarrGateway });
-      afterReply(sendStoredOrderReceipt(order.id), 'order receipt email');
+      if (order.kind === 'service') await serviceJobs.paidInCash(order.id);
+      else afterReply(sendStoredOrderReceipt(order.id), 'order receipt email');
       return res.json({ success: true, data: { paymentMethod: 'cash', payment: null } });
     }
     if (!isOnlineMethod(method)) {
@@ -2598,106 +1900,70 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
 });
 
 /**
- * The buyer cancels their order. DealGuard allows it, with a full refund of anything held,
- * only until a seller starts preparing the order (server/dealGuard.ts).
+ * Pay from an Anbarr Pay wallet without signing in anywhere: the payment appears in the app of the
+ * account with this phone number, and the buyer approves it there with their PIN.
+ */
+app.post('/api/orders/:orderId/payment/approval', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'payment-approval', 10, 10 * 60 * 1000)) return;
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  try {
+    const order = await loadOrderForBuyer(req.params.orderId, buyer.id);
+    if (!order) return res.status(404).json({ success: false, error: 'Order not found' });
+    if (order.orderStatus !== 'placed') {
+      return res.status(409).json({ success: false, error: 'The payment for this order can no longer be changed.', code: 'ORDER_CLOSED' });
+    }
+    const gateway = anbarrGateway;
+    if (!gateway || !onlineMethods.includes('anbarr')) return methodUnavailable(res, 'anbarr');
+    const ask = () =>
+      payInApp(
+        {
+          orderId: order.id,
+          trackingNumber: order.trackingNumber,
+          phone: String(req.body?.phone || '').slice(0, 40),
+          totalSLE: order.totalSLE,
+          buyerEmail: payerEmail(order.id, order.buyerEmail, buyer.email),
+        },
+        { store: paymentStore, gateway },
+      );
+    const record = await ask().catch(async (error) => {
+      if (!(error instanceof PaymentRequestError) || error.code !== 'CHECKOUT_CLOSED') throw error;
+      // Learn what became of the old checkout, then ask again on a new one.
+      await orderFlow.settle(order.id, 0);
+      return ask();
+    });
+    res.json({ success: true, data: { paymentMethod: 'anbarr', payment: paymentView(record, anbarrGateway) } });
+  } catch (error) {
+    paymentErrorResponse(res, error);
+  }
+});
+
+/** What someone reads after an order is cancelled: the outcome, then where the money is. */
+function cancelledText(outcome: string, result: CancelResult, reader: 'buyer' | 'seller'): string {
+  if (result.refund === 'none') return outcome;
+  const wallet = result.paymentMethod === 'anbarr';
+  const where =
+    reader === 'buyer'
+      ? wallet ? 'your Anbarr Pay wallet' : 'the mobile money number you paid with'
+      : wallet ? 'their Anbarr Pay wallet' : 'the mobile money number they paid with';
+  return `${outcome} The money is ${result.refund === 'returned' ? 'back in' : 'on its way back to'} ${where}.`;
+}
+
+/**
+ * The buyer cancels their order, which they may do until a seller starts preparing it. Anything
+ * DealGuard holds comes back in full.
  */
 app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'order-cancel', 10, 10 * 60 * 1000)) return;
   const buyer = await currentActor(req);
   if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
   if (!isSupabaseConfigured()) return supabaseUnavailable(res);
-  const orderId = req.params.orderId;
   try {
-    const { data: order, error } = await supabaseAdmin
-      .from('orders')
-      .select('id, buyer_id, order_status, payment_method, payment_status, escrow_status, escrow_hold_id')
-      .eq('id', orderId)
-      .maybeSingle();
-    if (error) throw new Error(error.message);
-    if (!order || order.buyer_id !== buyer.id) return res.status(404).json({ success: false, error: 'Order not found' });
-    const { data: items, error: itemsError } = await supabaseAdmin
-      .from('order_items')
-      .select('product_id, store_id, quantity, fulfillment_status')
-      .eq('order_id', orderId);
-    if (itemsError) throw new Error(itemsError.message);
-
-    const decision = cancellationDecision({
-      orderStatus: order.order_status,
-      itemStatuses: (items || []).map((item: any) => item.fulfillment_status || 'placed'),
-      paymentMethod: order.payment_method || 'cash',
-      paymentStatus: order.payment_status || '',
-      escrowStatus: order.escrow_status,
-      escrowHoldId: order.escrow_hold_id,
-    });
-    if (!decision.allowed) {
-      return res.status(409).json({ success: false, error: decision.reason, code: decision.code });
-    }
-
-    // Money first: if the refund fails the order stays open and the buyer can try again.
-    let refunded = false;
-    if (decision.refund && order.escrow_hold_id) {
-      const { transactionId } = await escrowProvider.refund(order.escrow_hold_id, 'Cancelled by the buyer before processing');
-      refunded = true;
-      await supabaseAdmin.from('escrow_audit_log').insert({
-        event_type: 'refund',
-        order_id: orderId,
-        hold_id: order.escrow_hold_id,
-        actor_id: buyer.id,
-        actor_role: 'buyer',
-        metadata: { transactionId, provider: 'anbarr_pay', reason: 'buyer_cancelled' },
-      });
-    }
-    if (decision.closePayment) {
-      // Refuses when the buyer has just paid: the order then stays open with its money secured.
-      const latest = await paymentStore.latest(orderId);
-      if (latest) await closeOpenPayment(latest, { store: paymentStore, gateway: anbarrGateway });
-    }
-
-    const now = new Date().toISOString();
-    const { error: updateError } = await supabaseAdmin
-      .from('orders')
-      .update({
-        order_status: 'cancelled',
-        updated_at: now,
-        ...(refunded ? { escrow_status: 'refunded', payment_status: 'refunded' } : {}),
-        ...(decision.closePayment ? { payment_status: 'cancelled' } : {}),
-      })
-      .eq('id', orderId);
-    if (updateError) throw new Error(updateError.message);
-    await supabaseAdmin.from('order_items').update({ fulfillment_status: 'cancelled' }).eq('order_id', orderId);
-    await supabaseAdmin.from('order_status_history').insert({
-      order_id: orderId,
-      from_status: order.order_status,
-      to_status: 'cancelled',
-      actor_id: buyer.id,
-      actor_role: 'buyer',
-      message: refunded ? 'Cancelled by the buyer; DealGuard refunded the payment.' : 'Cancelled by the buyer.',
-    });
-    // Put the units back on sale.
-    for (const item of (items || []) as Array<{ product_id: string; store_id: string | null; quantity: number }>) {
-      if (!item.store_id) continue;
-      const { data: product } = await supabaseAdmin.from('products').select('stock_count').eq('id', item.product_id).maybeSingle();
-      if (product) {
-        await supabaseAdmin
-          .from('products')
-          .update({ stock_count: Number(product.stock_count || 0) + Number(item.quantity || 0), updated_at: now })
-          .eq('id', item.product_id);
-      }
-    }
-    const local = orders.find((o) => o.id === orderId);
-    if (local) local.orderStatus = 'cancelled';
-    await Promise.allSettled([
-      notifyBuyerOfMilestone(orderId, 'cancelled', { buyerId: buyer.id }),
-      notifySellersOfStoredOrder('cancelled', orderId),
-    ]);
+    const result = await orderFlow.cancelOrder(req.params.orderId, buyer.id);
     res.json({
       success: true,
-      message: refunded
-        ? order.payment_method === 'anbarr'
-          ? 'Order cancelled and refunded. The money is back in your Anbarr Pay wallet.'
-          : 'Order cancelled and refunded. The money is on its way back to the mobile-money number you paid with.'
-        : 'Order cancelled.',
-      data: { orderStatus: 'cancelled', refunded },
+      message: cancelledText('Order cancelled.', result, 'buyer'),
+      data: { orderStatus: 'cancelled', refunded: result.refund === 'returned', refund: result.refund },
     });
   } catch (err) {
     paymentErrorResponse(res, err);
@@ -2719,7 +1985,7 @@ app.post('/api/payments/anbarr/webhook', async (req: Request, res: Response) => 
   const outcome = await handlePaymentWebhook(event, {
     store: paymentStore,
     log: (message, details) => console.warn(message, details ?? ''),
-    onPaid: (record) => secureOrderWithDealGuard(record),
+    onPaid: orderFlow.secure,
   });
   res.status(outcome.http).json({ success: outcome.http === 200, result: outcome.result });
 });
@@ -2825,49 +2091,6 @@ app.get('/api/stores/:idOrSlug/reviews', async (req: Request, res: Response) => 
   }
 });
 
-app.post('/api/stores', requireSupabase, async (req: Request, res: Response) => {
-  if (!rateLimit(req, res, 'stores-write', 10, 10 * 60 * 1000)) return;
-  const actor = await currentActor(req);
-  if (!actor) {
-    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to open a store' }));
-  }
-  const body = pickAllowed(req.body, [
-    'name', 'tagline', 'description', 'locationHub', 'province',
-    'streetAddress', 'phone', 'payoutProvider', 'payoutPhone', 'logo',
-  ]);
-  const { name, tagline, description, locationHub, streetAddress, phone, payoutProvider, payoutPhone } = body;
-  // (fields are spread from the sanitized pickAllowed set above)
-
-  if (!name || !phone) {
-    return res.status(400).json({ success: false, error: 'Store name and phone are required' });
-  }
-
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-  const newStore: VendorStore = {
-    id: `store-${Date.now()}`,
-    name: name.trim(),
-    slug,
-    tagline: tagline || 'Verified Sierra Leone Merchant Store',
-    description: description || 'Authorized storefront on Abu Marketplace.',
-    locationHub: locationHub || 'Freetown Central',
-    province: req.body.province || 'Western Area',
-    streetAddress: streetAddress || 'Freetown',
-    phone: phone.trim(),
-    payoutProvider: payoutProvider || 'orange',
-    payoutPhone: payoutPhone || phone,
-    isVerified: true,
-    rating: 5.0,
-    reviewsCount: 1,
-    totalSales: 0,
-    establishedYear: new Date().getFullYear(),
-    logo: req.body.logo || '/products/flagship_smartphone_device_1791485459581.jpg',
-    productCount: 0,
-  };
-
-  stores.unshift(newStore);
-  res.status(201).json({ success: true, data: newStore });
-});
-
 // ----------------------------------------------------
 // STORE SUBMISSIONS (merchant applies, admin approves)
 // ----------------------------------------------------
@@ -2876,9 +2099,11 @@ app.post(
   '/api/stores/logo',
   express.raw({ type: ['image/jpeg', 'image/png', 'image/webp'], limit: '4.5mb' }),
   async (req: Request, res: Response) => {
-    // User is already signed in (create-store button is login-gated)
-    // Proceed directly to logo upload without auth check
-    if (!rateLimit(req, res, 'store-logo', 8, 10 * 60 * 1000)) return;
+    // Also the photos of a seller filling their shelves, and phones on one network share an address.
+    if (!rateLimit(req, res, 'store-logo', 60, 10 * 60 * 1000)) return;
+    if (!(await currentActor(req))) {
+      return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to upload a store logo' }));
+    }
 
     const privateKey = process.env.IMAGEKIT_PRIVATE_KEY?.trim();
     const imageKitEndpoint = process.env.IMAGEKIT_URL_ENDPOINT?.trim();
@@ -2978,7 +2203,7 @@ app.get(
   '/api/stores/submissions/mine',
   ...merchantApplicationsHandler({
     actorFor: currentActor,
-    listSubmissions: () => listSubmissions(),
+    listSubmissions: (owner) => ownSubmissions(owner),
     requireSupabase,
   }),
 );
@@ -3085,17 +2310,29 @@ async function requireSeller(req: Request, res: Response) {
   return { actor, sellerIds: await sellerIdsForOwner(actor.id) };
 }
 
+/** Anyone who sells or works on ABU: the ids their earnings are filed under. */
+async function requireEarner(req: Request, res: Response) {
+  const actor = await currentActor(req);
+  if (!actor) {
+    res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to see your wallet' }));
+    return null;
+  }
+  return { actor, sellerIds: await earningIdsForOwner(actor.id) };
+}
+
+/** Orders keep the id of the place they go to; whoever carries one needs its name. */
+const withPlaceName = <T extends { destinationId: string }>(order: T) => ({
+  ...order,
+  destinationName: ORDER_DESTINATIONS.find((place) => place.id === order.destinationId)?.name || order.destinationId,
+});
+
 /** Seller: recent orders for the header inbox, so a new sale is visible while browsing. */
 app.get('/api/merchant/order-inbox', async (req: Request, res: Response) => {
   try {
     const seller = await requireSeller(req, res);
     if (!seller) return;
     const orders = seller.sellerIds.length ? await merchantOrderInbox(seller.sellerIds) : [];
-    const data = orders.map((order) => ({
-      ...order,
-      destinationName: ORDER_DESTINATIONS.find((place) => place.id === order.destinationId)?.name || order.destinationId,
-    }));
-    res.json({ success: true, count: data.length, data });
+    res.json({ success: true, count: orders.length, data: orders.map(withPlaceName) });
   } catch (err) {
     console.error('[merchant] order inbox failed:', err);
     res.status(503).json({ success: false, error: 'Could not load your orders just now. Please try again.' });
@@ -3109,7 +2346,18 @@ app.get('/api/merchant/overview', async (req: Request, res: Response) => {
     if (!actor) {
       return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to manage your store' }));
     }
-    res.json({ success: true, data: await merchantOverview(actor.id) });
+    const { sales, ...store } = await merchantOverview(actor.id);
+    res.json({
+      success: true,
+      data: {
+        ...store,
+        sales: {
+          ...sales,
+          recentOrders: sales.recentOrders.map(withPlaceName),
+          awaitingDispatch: sales.awaitingDispatch.map(withPlaceName),
+        },
+      },
+    });
   } catch (err) {
     console.error('[merchant] overview failed:', err);
     res.status(503).json({ success: false, error: 'Could not load your store just now. Please try again.' });
@@ -3227,7 +2475,7 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
       req.params.orderId,
       status,
       riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
-      { id: live.actor.id, role: live.actor.role },
+      { id: live.actor.id },
     );
     if (result.changed && (status === 'dispatched' || status === 'delivered')) {
       afterReply(
@@ -3257,6 +2505,7 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
       data: result,
     });
   } catch (err) {
+    if (err instanceof OrderFlowError) return orderErrorResponse(res, err, 'Could not update the order');
     console.error('[merchant] order status update failed:', err);
     res.status(400).json({
       success: false,
@@ -3265,6 +2514,28 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
   }
 });
 
+/** Seller: they cannot send their part of an order. The buyer gets that part of their money back. */
+app.post('/api/merchant/orders/:orderId/decline', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
+  try {
+    const seller = await requireSeller(req, res);
+    if (!seller) return;
+    if (!isSupabaseConfigured()) return supabaseUnavailable(res);
+    const outOfStock = req.body?.outOfStock === true;
+    const reason = sanitizeText(req.body?.reason, 300) || (outOfStock ? 'It is out of stock' : '');
+    if (reason.length < 5) return res.status(400).json({ success: false, error: 'Tell the buyer why you cannot send it' });
+    const result = await orderFlow.declineOrder(
+      req.params.orderId,
+      seller.sellerIds,
+      { id: seller.actor.id, role: 'merchant' },
+      { reason, outOfStock },
+    );
+    if (outOfStock) invalidateApprovedCache('product');
+    res.json({ success: true, message: cancelledText('The buyer has been told.', result, 'seller'), data: result });
+  } catch (err) {
+    paymentErrorResponse(res, err);
+  }
+});
 
 // Merchant: record that a courier could not complete the delivery. The parcel stays in
 // transit so it can be retried, and the reason lands on the buyer's timeline.
@@ -3277,7 +2548,7 @@ app.post('/api/merchant/orders/:orderId/delivery-issue', async (req: Request, re
       live.sellerIds,
       req.params.orderId,
       String(req.body?.reason || ''),
-      { id: live.actor.id, role: live.actor.role },
+      { id: live.actor.id, role: 'merchant' },
     );
     res.json({ success: true, message: 'Delivery problem recorded', data: result });
   } catch (err) {
@@ -3302,23 +2573,17 @@ app.post('/api/orders/:orderId/confirm-delivery', async (req: Request, res: Resp
   if (!actor) {
     return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to confirm delivery' }));
   }
+  if (!isSupabaseConfigured()) return supabaseUnavailable(res);
   try {
-    const result = await confirmOrderDelivery(req.params.orderId, {
-      by: 'customer',
-      buyerId: actor.id,
+    // The buyer has the goods, so DealGuard pays the seller.
+    const result = await orderFlow.confirmDelivery(req.params.orderId, { by: 'customer', actorId: actor.id });
+    res.json({
+      success: true,
+      message: result.complete ? 'Delivery confirmed. Thank you!' : 'Thank you! The rest of your order is still coming.',
+      data: result,
     });
-    await Promise.allSettled([
-      notifyBuyerOfMilestone(req.params.orderId, 'delivered', { buyerId: actor.id }),
-      notifySellersOfStoredOrder('delivered', req.params.orderId),
-    ]);
-    // The buyer has the goods: DealGuard pays the seller.
-    const escrow = await releaseDealGuard(req.params.orderId, { id: actor.id, role: 'buyer' });
-    res.json({ success: true, message: 'Delivery confirmed. Thank you!', data: { ...result, escrow } });
   } catch (err) {
-    res.status(400).json({
-      success: false,
-      error: err instanceof Error ? err.message : 'Could not confirm the delivery',
-    });
+    orderErrorResponse(res, err, 'Could not confirm the delivery. Please try again.');
   }
 });
 
@@ -3349,52 +2614,29 @@ app.post('/api/orders/:orderId/review', async (req: Request, res: Response) => {
   }
 });
 
-/**
- * The rider's run queue.
- *
- * In this phase a rider is identified by the phone number the merchant or admin assigned
- * to the delivery, so the queue is read by that number rather than a session. Knowing the
- * number shows the runs assigned to it; it still cannot confirm anyone else's delivery.
- */
-app.get('/api/rider/orders', async (req: Request, res: Response) => {
+/** The deliveries this rider was sent. Their codes travel in the body, never in an address. */
+app.post('/api/rider/runs', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'rider-runs', 60, 10 * 60 * 1000)) return;
-  const phone = sanitizePhone(req.query.phone);
-  if (!phone || phone.replace(/\D/g, '').length < 6) {
-    return res.status(400).json({
-      success: false,
-      error: 'Enter the phone number your dispatcher assigned to your deliveries',
-    });
-  }
   try {
-    const runs = await listRiderRuns(phone);
-    res.json({ success: true, count: runs.length, data: runs });
+    const runs = await listRiderRuns(req.body?.runs);
+    res.json({ success: true, count: runs.length, data: runs.map(withPlaceName) });
   } catch (err) {
-    res.status(400).json({
-      success: false,
-      error: err instanceof Error ? err.message : 'Could not load your runs',
-    });
+    console.error('[rider] could not load the deliveries:', err);
+    res.status(503).json({ success: false, error: 'Could not load your deliveries. Please try again.' });
   }
 });
 
-/** The assigned rider collects a packed parcel, putting the order in transit. */
+/** The rider collects a packed parcel, putting the order on its way. */
 app.post('/api/rider/orders/:orderId/pickup', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'rider-pickup', 30, 10 * 60 * 1000)) return;
-  const riderPhone = sanitizePhone(req.body?.riderPhone);
-  if (!riderPhone) {
-    return res.status(400).json({ success: false, error: 'Enter the phone number assigned to this delivery' });
-  }
   try {
-    const result = await markRiderPickedUp(req.params.orderId, riderPhone);
-    if (result.changed) {
+    if (await pickUpRun(req.params.orderId, req.body?.code)) {
       await notifyBuyerOfMilestone(req.params.orderId, 'dispatched').catch(() => null);
       afterReply(notifyBuyerOfOrderStatus(req.params.orderId, 'dispatched'), 'buyer dispatch email');
     }
-    res.json({
-      success: true,
-      message: result.changed ? 'Run picked up. The buyer can now follow it.' : 'This run is already in transit',
-      data: result,
-    });
+    res.json({ success: true });
   } catch (err) {
+    if (err instanceof OrderFlowError) return orderErrorResponse(res, err, 'Could not start the delivery');
     res.status(400).json({
       success: false,
       error: err instanceof Error ? err.message : 'Could not start the delivery',
@@ -3402,38 +2644,23 @@ app.post('/api/rider/orders/:orderId/pickup', async (req: Request, res: Response
   }
 });
 
-/** The assigned rider confirms the handover using the phone number on the delivery. */
+/** The rider hands over an order that is paid in cash. */
 app.post('/api/rider/orders/:orderId/confirm', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'rider-confirm', 20, 10 * 60 * 1000)) return;
-  const riderPhone = sanitizePhone(req.body?.riderPhone);
-  if (!riderPhone) {
-    return res.status(400).json({ success: false, error: 'Enter the phone number assigned to this delivery' });
-  }
-  // A DealGuard order is closed only with the buyer's key: a phone number alone is not proof
-  // the buyer has the goods, and it would leave the held money with no one to release it.
-  if (isSupabaseConfigured()) {
-    const { data: keyed } = await supabaseAdmin
-      .from('orders')
-      .select('delivery_key_hash')
-      .eq('id', req.params.orderId)
-      .maybeSingle();
-    if (keyed?.delivery_key_hash) {
+  try {
+    // A DealGuard order is closed only with the buyer's key: the rider's word alone is not proof
+    // the buyer has the goods, and it would leave the held money with no one to release it.
+    if ((await requireRun(req.params.orderId, req.body?.code)).needsKey) {
       return res.status(409).json({
         success: false,
         code: 'DELIVERY_KEY_REQUIRED',
-        error: "This order is protected by DealGuard. Ask the buyer for their 5-character delivery key and enter it instead.",
+        error: 'This order is protected by DealGuard. Ask the buyer for their 5-character delivery key and type it in.',
       });
     }
-  }
-  try {
-    const result = await confirmOrderDelivery(req.params.orderId, { by: 'rider', riderPhone });
-    await Promise.allSettled([
-      notifyBuyerOfMilestone(req.params.orderId, 'delivered'),
-      notifySellersOfStoredOrder('delivered', req.params.orderId),
-    ]);
-    afterReply(notifyBuyerOfOrderStatus(req.params.orderId, 'delivered'), 'buyer delivery email');
+    const result = await orderFlow.confirmDelivery(req.params.orderId, { by: 'rider' });
     res.json({ success: true, message: 'Handover confirmed.', data: result });
   } catch (err) {
+    if (err instanceof OrderFlowError) return orderErrorResponse(res, err, 'Could not confirm the handover');
     res.status(400).json({
       success: false,
       error: err instanceof Error ? err.message : 'Could not confirm the handover',
@@ -3466,9 +2693,9 @@ app.get('/api/admin/orders', async (req: Request, res: Response) => {
   const actor = await currentActor(req);
   if (!allowAdmin(actor, res)) return;
   try {
-    const status = typeof req.query.status === 'string' ? req.query.status : undefined;
-    const orders = await listOrdersForOperations(status);
-    res.json({ success: true, count: orders.length, data: orders });
+    const group = typeof req.query.status === 'string' ? req.query.status : undefined;
+    const orders = await listOrdersForOperations(group);
+    res.json({ success: true, count: orders.length, data: orders.map(withPlaceName) });
   } catch (err) {
     res.status(400).json({
       success: false,
@@ -3495,6 +2722,12 @@ function aiErrorResponse(res: Response, err: unknown) {
   });
 }
 
+/** What a merchant has paid for. ABU's own staff have the tools without a plan. */
+async function proFor(actor: NonNullable<Awaited<ReturnType<typeof currentActor>>>) {
+  if (isAdmin(actor)) return { active: true, plan: PRO_PLAN.id, activeUntil: null };
+  return readEntitlement(actor.id);
+}
+
 /** The signed-in merchant, or null after answering 401/402. */
 async function requirePro(
   req: Request,
@@ -3505,7 +2738,7 @@ async function requirePro(
     res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to use AI tools' }));
     return null;
   }
-  const pro = await readEntitlement(actor.id);
+  const pro = await proFor(actor);
   if (!pro.active) {
     res.status(402).json({
       success: false,
@@ -3525,7 +2758,7 @@ app.get('/api/ai/status', async (req: Request, res: Response) => {
   if (!actor) {
     return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to use AI tools' }));
   }
-  res.json({ success: true, plan: PRO_PLAN, pro: await readEntitlement(actor.id) });
+  res.json({ success: true, plan: PRO_PLAN, pro: await proFor(actor) });
 });
 
 // Writes a product description for the merchant to edit before publishing.
@@ -3574,47 +2807,13 @@ app.post('/api/ai/product-image', async (req: Request, res: Response) => {
   }
 });
 
-/**
- * Starts the Abu Merchant Pro subscription from the merchant's mobile-money wallet.
- *
- * PAYMENT SEAM: this marketplace's mobile-money gateway is the simulated USSD push used
- * by checkout, so a prompt is reported and the plan activates. Before charging real
- * money, replace the activation below with the provider's collect call and call
- * `activatePro()` from its signed webhook instead of from the browser's request.
- */
+/** Abu Merchant Pro is not on sale until it can be paid for; the plan starts only once money is in. */
 app.post('/api/ai/upgrade', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'ai-upgrade', 5, 10 * 60 * 1000)) return;
-  const actor = await currentActor(req);
-  if (!actor) {
+  if (!(await currentActor(req))) {
     return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to subscribe' }));
   }
-
-  const phone = sanitizePhone(req.body?.phone);
-  const provider = req.body?.provider === 'afrimoney' ? 'afrimoney' : 'orange';
-  if (!phone) {
-    return res.status(400).json({ success: false, error: 'Enter the mobile money number to charge.' });
-  }
-
-  try {
-    const reference = `TXN-AI-${Date.now().toString().slice(-6)}`;
-    const pro = await activatePro(actor.id, { provider, reference, phone });
-    res.status(201).json({
-      success: true,
-      message: `${PRO_PLAN.name} is active for ${PRO_PLAN.days} days.`,
-      data: {
-        pro,
-        payment: {
-          reference,
-          provider,
-          phone,
-          status: 'prompt_dispatched',
-          ussdCode: provider === 'afrimoney' ? '*161#' : '*144#',
-        },
-      },
-    });
-  } catch (err) {
-    aiErrorResponse(res, err);
-  }
+  res.status(503).json({ success: false, code: 'PRO_COMING_SOON', error: `${PRO_PLAN.name} is coming soon. You will be able to pay for it with Anbarr Pay.` });
 });
 
 // Admin: recent outbound mail, so the notification flow is inspectable in dev.
@@ -3627,8 +2826,9 @@ app.get('/api/admin/mail', requireSupabaseForBearer, async (req: Request, res: R
 // 7. Blue-Collar Services API
 app.get('/api/services', async (req: Request, res: Response) => {
   const { tradeCategory, location } = req.query;
-  const approved = await approvedListings<BlueCollarService>('service');
-  let result = [...approved, ...services];
+  const [approved, scores] = await Promise.all([approvedListings<BlueCollarService>('service'), serviceScores()]);
+  // Stars and jobs done come only from customers who booked through ABU.
+  let result = [...approved, ...services].map((service) => honestService(service, scores.get(service.id)));
 
   if (tradeCategory && tradeCategory !== 'All') {
     result = result.filter((s) => s.tradeCategory === tradeCategory);
@@ -3695,7 +2895,7 @@ app.post('/api/services', requireSupabaseForBearer, async (req: Request, res: Re
     coverageAreas: [sanitizeText(locationHub, 80) || 'Freetown CBD'],
     calloutFeeSLE: Number(calloutFeeSLE),
     pricingModel: 'flat_callout',
-    // A new artisan has no jobs and no rating yet; the page says "New on ABU" instead of stars.
+    // A new artisan has no jobs and no reviews yet. Both are counted, never typed in.
     rating: 0,
     completedJobs: 0,
     isAvailableNow: true,
@@ -3719,55 +2919,12 @@ app.post('/api/services', requireSupabaseForBearer, async (req: Request, res: Re
   }
 });
 
-app.post('/api/services/book', async (req: Request, res: Response) => {
-  if (!rateLimit(req, res, 'book', 15, 10 * 60 * 1000)) return;
-  // A booking shares the customer's number and address with the artisan; it needs an account.
-  const actor = await currentActor(req);
-  if (!actor) {
-    return res.status(401).json(withAuthCode(req, { success: false, error: 'Please sign in to book a service' }));
-  }
-  const body = pickAllowed(req.body, ['serviceId', 'customerName', 'customerPhone', 'location', 'preferredTime', 'issueDescription']);
-  const request = {
-    customerName: sanitizeText(body.customerName, 120),
-    customerPhone: sanitizePhone(body.customerPhone),
-    location: sanitizeText(body.location, 160),
-    preferredTime: sanitizeText(body.preferredTime, 80),
-    issueDescription: sanitizeLongText(body.issueDescription, 1000),
-  };
-
-  try {
-    const found = await findBookableService(String(body.serviceId || ''), services);
-    if (!found) return res.status(404).json({ success: false, error: 'This artisan is no longer listed.' });
-    const errors = validateBooking(request, listingCountry(found.service));
-    const firstError = Object.values(errors)[0];
-    if (firstError) return res.status(400).json({ success: false, error: firstError, fields: errors });
-
-    // Saved first, so a booking never exists only in a message; a failed save stops here.
-    const saved = await saveBooking(found, request, actor.id);
-    const delivery = await notifyArtisanOfBooking(found, request, saved?.id ?? null);
-    await recordBookingDelivery(saved?.id ?? null, delivery);
-    if (!bookingReachedArtisan(delivery)) {
-      console.error('[services] booking reached nobody:', found.service.id, delivery);
-      return res.status(503).json({
-        success: false,
-        error: 'We could not pass your request to this artisan just now. Call them directly, or try again later.',
-        code: 'ARTISAN_UNREACHABLE',
-      });
-    }
-    res.status(201).json({
-      success: true,
-      data: {
-        bookingId: saved?.id ?? null,
-        serviceId: found.service.id,
-        providerName: found.service.providerName,
-        providerPhone: found.service.phone,
-        delivery,
-      },
-    });
-  } catch (err) {
-    console.error('[services] booking failed:', err);
-    res.status(500).json({ success: false, error: 'We could not send your request. Please try again.' });
-  }
+/** Booking an artisan, the job that follows, and its review (server/bookingRoutes.ts). */
+installBookingRoutes(app, {
+  jobs: serviceJobs,
+  actorOf: currentActor,
+  onlineAllowed: () => onlineMethods.includes('anbarr'),
+  unlisted: () => services,
 });
 
 // ----------------------------------------------------
@@ -3783,7 +2940,7 @@ function walletErrorResponse(res: Response, err: unknown, fallback: string) {
 /** Seller: wallet balance, money still held by DealGuard, earnings and withdrawals. */
 app.get('/api/merchant/wallet', async (req: Request, res: Response) => {
   try {
-    const seller = await requireSeller(req, res);
+    const seller = await requireEarner(req, res);
     if (!seller) return;
     res.json({ success: true, data: await walletSummary(defaultWalletStore(), seller.actor.id, seller.sellerIds) });
   } catch (err) {
@@ -3795,7 +2952,7 @@ app.get('/api/merchant/wallet', async (req: Request, res: Response) => {
 app.post('/api/merchant/wallet/withdrawals', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'wallet-withdraw', 10, 10 * 60 * 1000)) return;
   try {
-    const seller = await requireSeller(req, res);
+    const seller = await requireEarner(req, res);
     if (!seller) return;
     const store = defaultWalletStore();
     const withdrawal = await requestWithdrawal(store, seller.actor.id, seller.sellerIds, req.body);
@@ -3816,7 +2973,9 @@ app.get('/api/admin/withdrawals', async (req: Request, res: Response) => {
   try {
     const status = String(req.query.status || 'pending');
     const filter = ['pending', 'paid', 'rejected'].includes(status) ? (status as WithdrawalStatus) : undefined;
-    const data = await defaultWalletStore().listAllWithdrawals(filter);
+    const requests = await defaultWalletStore().listAllWithdrawals(filter);
+    const names = await sellerNames(requests.map((request) => request.ownerId));
+    const data = requests.map((request) => ({ ...request, sellerName: names.get(request.ownerId) || '' }));
     res.json({ success: true, count: data.length, data });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not load withdrawals just now.');
@@ -3878,7 +3037,10 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
     cards.products = picked.products.map((p) =>
       honestListing(p, ratings.get(p.id)),
     );
-    if (intent.wantsArtisans) cards.artisans = pickArtisans([...approvedServices, ...services], message);
+    if (intent.wantsArtisans) {
+      const scores = await serviceScores();
+      cards.artisans = pickArtisans([...approvedServices, ...services], message).map((service) => honestService(service, scores.get(service.id)));
+    }
     if (user?.id) {
       signedIn = true;
       const { orders: rows, items } = await listBuyerOrders(user.id);
@@ -4144,12 +3306,10 @@ async function startServer() {
     assertOrderSchemaComplete(await schemaCheck);
   }
 
-  // DealGuard: pay sellers whose deliveries are settled, hourly (and once shortly after boot).
-  if (anbarrGateway) {
-    const runSweep = () => void sweepDealGuard().catch((err) => console.error('[dealguard] sweep failed:', err));
-    setTimeout(runSweep, 60_000).unref();
-    setInterval(runSweep, 60 * 60 * 1000).unref();
-  }
+  // Refunds, releases and payments left unfinished: hourly, and once shortly after boot.
+  const runSweep = () => void sweepOrders().catch((err) => console.error('[orders] sweep failed:', err));
+  setTimeout(runSweep, 60_000).unref();
+  setInterval(runSweep, 60 * 60 * 1000).unref();
 
   if (process.env.NODE_ENV === 'production') {
     // Vite emits content-hashed filenames under /assets, so those files can be cached

@@ -81,7 +81,8 @@ export function hasErrors(errors: object): boolean {
   return Object.keys(errors).length > 0;
 }
 
-function phoneError(raw: string, country: CountryCode): string | null {
+/** What is wrong with a phone number, or null when it can be called. */
+export function phoneError(raw: string, country: CountryCode): string | null {
   if (!nationalPhoneDigits(raw, country)) return t('Enter a mobile number.');
   if (isValidMobileNumber(raw, country)) return null;
   return country === HOME_COUNTRY
@@ -95,7 +96,3 @@ export function internationalPhone(raw: string, country: CountryCode = HOME_COUN
   return digits ? `+${countryInfo(country).dialCode}${digits}` : '';
 }
 
-/** A listing that has never had a job done through ABU has no real rating yet. */
-export function hasRealRating(service: { completedJobs?: number; rating?: number }): boolean {
-  return (service.completedJobs ?? 0) > 0 && (service.rating ?? 0) > 0;
-}

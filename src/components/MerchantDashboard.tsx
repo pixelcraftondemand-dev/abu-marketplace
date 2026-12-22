@@ -4,11 +4,10 @@ import {
   BarChart3,
   Box,
   Check,
+  ChevronRight,
   Copy,
   ExternalLink,
-  ImagePlus,
   Loader2,
-  Lock,
   MapPin,
   Package,
   Pencil,
@@ -26,9 +25,6 @@ import {
 } from 'lucide-react';
 import {
   api,
-  ApiError,
-  type AiProEntitlement,
-  type AiProPlan,
   type MerchantOverview,
   type MerchantProduct,
   type MerchantProductInput,
@@ -36,7 +32,7 @@ import {
   type SellerWallet,
   type TrackingTimeline,
 } from '../services/api';
-import { prepareStoreLogo, STORE_LOGO_MAX_BYTES } from '../lib/logoImage';
+import { describeFailure } from '../lib/describeFailure';
 import { PRODUCT_CATEGORIES } from '../lib/categories';
 import { suggestCategory } from '../lib/autoCategory';
 import {
@@ -46,45 +42,16 @@ import {
   storeShareMessage,
   whatsappShareUrl,
 } from '../lib/share';
+import { ImageField } from './ImageField';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
+import { SaleStatus, SaleTracking, type SaleChanged } from './SaleTracking';
 import { SellerWalletPanel } from './SellerWalletPanel';
 import { JobsStrip, SetupChecklist, WalletCard, setupSteps } from './StoreHomeCards';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
 import { i18nKey, t } from '../lib/i18n';
 
-/** A failed dashboard call said this to the merchant, with sign-in kept separate from outages. */
-function describeFailure(error: unknown, action: string): string {
-  const status = error instanceof ApiError ? error.status : null;
-  const message = error instanceof Error ? error.message : '';
-  if (status === 401 || /sign in|token/i.test(message)) {
-    return t('The marketplace could not verify this request, so we could not {action}. Refresh the page and try again.', { action: t(action) });
-  }
-  if (status === null || status >= 500) {
-    return t('The marketplace is temporarily unavailable, so we could not {action}. Please try again in a moment.', { action: t(action) });
-  }
-  return message || t('Could not {action}.', { action: t(action) });
-}
-
 /** An amount in the store's own currency (Leones for a Sierra Leone store). */
 const moneyIn = (value: number, currency: CurrencyCode = 'SLE') => formatMoney(Number(value || 0), currency);
-
-/** Colour per fulfilment stage, so a parcel's progress reads at a glance. */
-const FULFILMENT_STYLES: Record<string, string> = {
-  placed: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200',
-  packed: 'border-violet-300 bg-violet-50 text-violet-800 dark:border-violet-700 dark:bg-violet-950/40 dark:text-violet-200',
-  dispatched: 'border-sky-300 bg-sky-50 text-sky-800 dark:border-sky-700 dark:bg-sky-950/40 dark:text-sky-200',
-  delivered: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200',
-  cancelled: 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300',
-};
-
-/** Friendly names for the fulfilment codes the API returns. */
-const FULFILMENT_LABELS: Record<string, string> = {
-  placed: i18nKey('Placed'),
-  packed: i18nKey('Packed'),
-  dispatched: i18nKey('With courier'),
-  delivered: i18nKey('Delivered'),
-  cancelled: i18nKey('Cancelled'),
-};
 
 /** The editable profile fields, so "has anything changed?" is one comparison. */
 const profileSnapshot = (profile: MerchantStoreProfile) => ({
@@ -99,8 +66,9 @@ const profileSnapshot = (profile: MerchantStoreProfile) => ({
   logo: profile.logo,
 });
 
-/** Mobile-money wallets Abu pays merchant earnings into. */
+/** Where a seller can move the money in their ABU wallet to. */
 const PAYOUT_PROVIDERS = [
+  { value: 'anbarr', label: 'Anbarr Pay' },
   { value: 'orange', label: 'Orange Money' },
   { value: 'afrimoney', label: 'Afrimoney' },
 ];
@@ -124,6 +92,8 @@ interface MerchantDashboardProps {
   startAdding?: boolean;
   /** Reports how many products the store has whenever the dashboard reads them. */
   onProductCount?: (count: number) => void;
+  /** Goes to what this person sells outside the store: single items and services. */
+  onOpenListings?: () => void;
 }
 
 /**
@@ -135,6 +105,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   onOpenStorefront,
   startAdding = false,
   onProductCount,
+  onOpenListings,
 }) => {
   const [tab, setTab] = useState<DashboardTab>(startAdding ? 'products' : 'overview');
   // Asks the products tab to open a new product form once, then clears.
@@ -151,20 +122,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const [state, setState] = useState<'loading' | 'ready' | 'error'>('loading');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [orderBusy, setOrderBusy] = useState<string | null>(null);
-  const [orderError, setOrderError] = useState('');
-  const [orderFilter, setOrderFilter] = useState<'recent' | 'awaiting' | 'placed'>('recent');
-  // Courier details are collected at handover, so the buyer's tracker names the rider.
-  const [handoverFor, setHandoverFor] = useState<string | null>(null);
-  const [riderName, setRiderName] = useState('');
-  const [riderPhone, setRiderPhone] = useState('');
+  const [orderFilter, setOrderFilter] = useState<'recent' | 'awaiting'>('recent');
   // Which row has its tracking timeline open, and whether the store was just deleted.
   const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
   const [storeDeleted, setStoreDeleted] = useState(false);
-  // A failed delivery attempt is recorded with its reason, not just a status flip.
-  const [issueFor, setIssueFor] = useState<string | null>(null);
-  const [issueReason, setIssueReason] = useState('');
-  const [issueBusy, setIssueBusy] = useState(false);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -188,67 +149,10 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
     window.setTimeout(() => setNotice(''), 4000);
   };
 
-  /** Moves one order to its next stage: placed → packed → dispatched → delivered. */
-  const advanceOrder = async (
-    orderId: string,
-    next: 'placed' | 'packed' | 'dispatched' | 'delivered',
-    rider?: { name: string; phone: string },
-  ): Promise<boolean> => {
-    setOrderBusy(orderId);
-    setOrderError('');
-    try {
-      await api.updateMerchantOrderStatus(orderId, next, rider);
-      await load();
-      flash(
-        next === 'delivered'
-          ? t('Order marked as delivered')
-          : next === 'packed'
-            ? t('Order packed and ready for the courier')
-            : next === 'dispatched'
-              ? t('Order handed to the courier')
-              : t('Order status updated'),
-      );
-      return true;
-    } catch (err) {
-      setOrderError(describeFailure(err, i18nKey('update the order')));
-      return false;
-    } finally {
-      setOrderBusy(null);
-    }
-  };
-
-  const confirmHandover = async (event: React.FormEvent, orderId: string) => {
-    event.preventDefault();
-    if (!riderName.trim() || !riderPhone.trim()) {
-      setOrderError(t('Enter the courier name and phone number before handing over.'));
-      return;
-    }
-    const handedOver = await advanceOrder(orderId, 'dispatched', {
-      name: riderName.trim(),
-      phone: riderPhone.trim(),
-    });
-    if (handedOver) {
-      setHandoverFor(null);
-      setRiderName('');
-      setRiderPhone('');
-    }
-  };
-
-  const reportIssue = async (event: React.FormEvent, orderId: string) => {
-    event.preventDefault();
-    setOrderError('');
-    setIssueBusy(true);
-    try {
-      await api.reportDeliveryIssue(orderId, issueReason.trim());
-      setIssueFor(null);
-      setIssueReason('');
-      await load();
-      flash(t('Delivery problem recorded — the buyer sees it on their tracker'));
-    } catch (err) {
-      setOrderError(describeFailure(err, i18nKey('record the delivery problem')));
-    } finally {
-      setIssueBusy(false);
-    }
+  /** An order moved on, which changes the figures, the stock and the wallet too. */
+  const handleSaleChanged: SaleChanged = (_orderId, _change, message) => {
+    if (message) flash(message);
+    void load();
   };
 
   const store = overview?.store ?? null;
@@ -493,13 +397,6 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             </div>
           )}
 
-          {orderError && (
-            <p className="flex items-center gap-1.5 rounded border border-rose-300 bg-rose-50 p-2 font-bold text-rose-800 dark:border-rose-800 dark:bg-rose-950/40 dark:text-rose-200">
-              <AlertCircle className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              {orderError}
-            </p>
-          )}
-
           {/* One click narrows the list to parcels that still need handing over. */}
           <div ref={ordersRef} className="flex scroll-mt-4 flex-wrap items-center gap-1.5">
             <button
@@ -558,173 +455,36 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             ) : (
               <ul className="divide-y divide-[#DCE1E5] dark:divide-[#1E2E3D]">
                 {shownOrders.map((sale) => (
-                  <li key={sale.orderId} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
-                    <div className="min-w-0 flex-1">
-                      <p className="truncate font-bold text-[#1A242D] dark:text-slate-100">
-                        {sale.itemsSummary} × {sale.quantity}
-                      </p>
-                      <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                        {sale.trackingNumber || sale.orderId} · {sale.recipientName || t('Buyer')} ·{' '}
-                        {new Date(sale.createdAt).toLocaleDateString()}
-                      </p>
-                    </div>
-                    {/* On a phone the controls take their own line, so the item keeps its full width. */}
-                    <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
-                      <span
-                        className={`rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase ${FULFILMENT_STYLES[sale.status] || FULFILMENT_STYLES.placed}`}
-                      >
-                        {FULFILMENT_LABELS[sale.status] ? t(FULFILMENT_LABELS[sale.status]) : sale.status}
-                      </span>
-                      <p className="font-bold text-[#00875A]">{money(sale.totalSLE)}</p>
-                      {sale.status !== 'delivered' && sale.status !== 'cancelled' && (
-                        <button
-                          type="button"
-                          disabled={orderBusy === sale.orderId}
-                          onClick={() => {
-                            if (sale.status === 'packed') {
-                              setOrderError('');
-                              setRiderName('');
-                              setRiderPhone('');
-                              setHandoverFor(sale.orderId);
-                              return;
-                            }
-                            void advanceOrder(
-                              sale.orderId,
-                              sale.status === 'placed' ? 'packed' : 'delivered',
-                            );
-                          }}
-                          className="inline-flex h-7 items-center gap-1 rounded border border-[#0B3B60] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-                        >
-                          {orderBusy === sale.orderId ? (
-                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                          ) : sale.status === 'placed' ? (
-                            <Package className="h-3 w-3" aria-hidden="true" />
-                          ) : sale.status === 'packed' ? (
-                            <Truck className="h-3 w-3" aria-hidden="true" />
-                          ) : (
-                            <Check className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          {sale.status === 'placed'
-                            ? t('Mark packed')
-                            : sale.status === 'packed'
-                              ? t('Hand to courier')
-                              : t('Mark delivered')}
-                        </button>
-                      )}
-                      {sale.status === 'dispatched' && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setOrderError('');
-                            setIssueReason('');
-                            setIssueFor(sale.orderId);
-                          }}
-                          className="inline-flex h-7 items-center gap-1 rounded border border-rose-300 px-2 text-[10px] font-bold text-rose-700 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                        >
-                          <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                          {t('Delivery failed')}
-                        </button>
-                      )}
-                      <button
-                        type="button"
-                        onClick={() => setTrackedOrder(trackedOrder === sale.orderId ? null : sale.orderId)}
-                        aria-expanded={trackedOrder === sale.orderId}
-                        className="inline-flex h-7 items-center gap-1 rounded border border-[#DCE1E5] px-2 text-[10px] font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                      >
-                        <MapPin className="h-3 w-3" aria-hidden="true" />
-                        {trackedOrder === sale.orderId ? t('Hide track') : t('Track')}
-                      </button>
+                  <li key={sale.orderId} className="px-3 py-3">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="break-words font-bold text-[#1A242D] dark:text-slate-100">
+                          {sale.itemsSummary} × {sale.quantity}
+                        </p>
+                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                          {sale.recipientName || t('Buyer')} · {new Date(sale.createdAt).toLocaleDateString()}
+                          {sale.trackingNumber ? ` · ${sale.trackingNumber}` : ''}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 flex-col items-end gap-1">
+                        <p className="font-bold text-[#00875A] dark:text-[#8df7c1]">{money(sale.totalSLE)}</p>
+                        <SaleStatus sale={sale} />
+                      </div>
                     </div>
 
+                    <SaleTracking sale={sale} onChanged={handleSaleChanged} />
+
+                    <button
+                      type="button"
+                      onClick={() => setTrackedOrder(trackedOrder === sale.orderId ? null : sale.orderId)}
+                      aria-expanded={trackedOrder === sale.orderId}
+                      className="mt-1 inline-flex h-9 items-center gap-1 text-[11px] font-bold text-[#0B3B60] hover:underline dark:text-[#38BDF8]"
+                    >
+                      <MapPin className="h-3 w-3" aria-hidden="true" />
+                      {trackedOrder === sale.orderId ? t('Hide track') : t('Track')}
+                    </button>
                     {/* The same milestone list the buyer sees, so both sides read one story. */}
-                    {trackedOrder === sale.orderId && sale.timeline && (
-                      <OrderTimeline timeline={sale.timeline} />
-                    )}
-
-                    {issueFor === sale.orderId && (
-                      <form
-                        onSubmit={(event) => void reportIssue(event, sale.orderId)}
-                        className="mt-1 flex w-full flex-wrap items-end gap-1.5 rounded border border-rose-300 bg-white p-2 dark:border-rose-800 dark:bg-[#0E1720]"
-                      >
-                        <input
-                          value={issueReason}
-                          onChange={(event) => setIssueReason(event.target.value)}
-                          maxLength={300}
-                          aria-label={t('What went wrong with the delivery')}
-                          placeholder={t('What went wrong? e.g. Buyer\'s phone was unreachable')}
-                          className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
-                        />
-                        <button
-                          type="submit"
-                          disabled={issueBusy || issueReason.trim().length < 5}
-                          className="inline-flex h-8 items-center gap-1 rounded bg-rose-600 px-2.5 text-[10px] font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-                        >
-                          {issueBusy ? (
-                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <AlertCircle className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          {t('Record problem')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setIssueFor(null)}
-                          className="h-8 rounded px-2 text-[10px] font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          {t('Cancel')}
-                        </button>
-                      </form>
-                    )}
-
-                    {/* Courier details are captured at the moment of handover, so the
-                        buyer's tracker names the person carrying the parcel. */}
-                    {handoverFor === sale.orderId && (
-                      <form
-                        onSubmit={(event) => void confirmHandover(event, sale.orderId)}
-                        className="mt-1 flex w-full flex-wrap items-end gap-1.5 rounded border border-[#DCE1E5] bg-white p-2 dark:border-slate-700 dark:bg-[#0E1720]"
-                      >
-                        <input
-                          value={riderName}
-                          onChange={(event) => setRiderName(event.target.value)}
-                          maxLength={120}
-                          aria-label={t('Courier name')}
-                          placeholder={t('Courier name')}
-                          className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
-                        />
-                        <input
-                          value={riderPhone}
-                          onChange={(event) => setRiderPhone(event.target.value)}
-                          maxLength={40}
-                          inputMode="tel"
-                          aria-label={t('Courier phone')}
-                          placeholder={t('Courier phone')}
-                          className="h-8 min-w-0 flex-1 rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
-                        />
-                        <button
-                          type="submit"
-                          disabled={
-                            orderBusy === sale.orderId ||
-                            !riderName.trim() ||
-                            !riderPhone.trim()
-                          }
-                          className="inline-flex h-8 items-center gap-1 rounded bg-[#0B3B60] px-2.5 text-[10px] font-bold text-white hover:bg-[#002541] disabled:opacity-50 dark:bg-[#00875A]"
-                        >
-                          {orderBusy === sale.orderId ? (
-                            <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                          ) : (
-                            <Truck className="h-3 w-3" aria-hidden="true" />
-                          )}
-                          {t('Confirm handover')}
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setHandoverFor(null)}
-                          className="h-8 rounded px-2 text-[10px] font-bold text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800"
-                        >
-                          {t('Cancel')}
-                        </button>
-                      </form>
-                    )}
+                    {trackedOrder === sale.orderId && sale.timeline && <OrderTimeline timeline={sale.timeline} />}
                   </li>
                 ))}
               </ul>
@@ -744,6 +504,16 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             await load();
           }}
         />
+      )}
+      {tab === 'products' && onOpenListings && (
+        <button
+          type="button"
+          onClick={onOpenListings}
+          className="flex h-11 w-full cursor-pointer items-center justify-between rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] hover:bg-slate-50 dark:border-[#1E2E3D] dark:text-[#8df7c1] dark:hover:bg-slate-800"
+        >
+          {t('Your single items and services')}
+          <ChevronRight className="h-4 w-4" aria-hidden="true" />
+        </button>
       )}
 
       {tab === 'wallet' && (
@@ -856,76 +626,6 @@ const Metric: React.FC<{ label: string; value: string; icon: React.ReactNode }> 
   </div>
 );
 
-/** Uploads one image, reusing the store logo pipeline for both products and the logo. */
-const ImageField: React.FC<{
-  value: string;
-  onChange: (url: string) => void;
-  label?: string;
-  noun?: string;
-}> = ({ value, onChange, label = i18nKey('Product photo'), noun = 'photo' }) => {
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-
-  const upload = async (file: File) => {
-    setError('');
-    setBusy(true);
-    try {
-      const prepared = await prepareStoreLogo(file);
-      if (prepared.size > STORE_LOGO_MAX_BYTES) {
-        setError(t('That image is still over 4 MB after resizing. Choose a smaller image.'));
-        return;
-      }
-      onChange(await api.uploadStoreLogo(prepared));
-    } catch (err) {
-      setError(describeFailure(err, i18nKey('upload the image')));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div>
-      <label className="mb-1 block font-bold text-[#1A242D] dark:text-slate-200">{t(label)}</label>
-      <div className="flex items-center gap-3">
-        <div className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
-          {value ? <img src={value} alt="" className="h-full w-full object-cover" /> : <ImagePlus className="h-5 w-5 text-slate-400" aria-hidden="true" />}
-        </div>
-        <div className="min-w-0 flex-1 space-y-1">
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/jpeg,image/png,image/webp"
-            className="sr-only"
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              if (file) void upload(file);
-            }}
-          />
-          <button
-            type="button"
-            onClick={() => inputRef.current?.click()}
-            disabled={busy}
-            className="inline-flex h-8 items-center gap-1.5 rounded border border-[#0B3B60] px-2.5 font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-slate-200 dark:hover:bg-slate-800"
-          >
-            {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ImagePlus className="h-3.5 w-3.5" />}
-            {busy ? t('Uploading…') : noun === 'logo' ? (value ? t('Change logo') : t('Upload logo')) : value ? t('Change photo') : t('Upload photo')}
-          </button>
-          <input
-            type="url"
-            value={value}
-            onChange={(event) => onChange(event.target.value)}
-            placeholder={t('Or paste an image URL')}
-            className="h-8 w-full rounded border border-[#DCE1E5] px-2 text-[11px] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100"
-          />
-          {error && <p className="text-[10px] font-semibold text-rose-700 dark:text-rose-300">{error}</p>}
-        </div>
-      </div>
-    </div>
-  );
-};
-
 const fieldClass =
   'h-9 w-full rounded border border-[#DCE1E5] bg-white px-3 text-xs focus:border-[#0B3B60] dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100';
 
@@ -955,29 +655,20 @@ const ProductsPanel: React.FC<{
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
 
-  // Abu Merchant Pro: the paid gate in front of the AI description writer and photo maker.
-  const [aiPlan, setAiPlan] = useState<AiProPlan | null>(null);
-  const [aiPro, setAiPro] = useState<AiProEntitlement | null>(null);
+  // The AI writer and photo maker come with Abu Merchant Pro, which cannot be bought yet; ABU's
+  // own staff have them already.
+  const [hasPro, setHasPro] = useState(false);
   const [aiBusy, setAiBusy] = useState<'description' | 'image' | null>(null);
   const [aiError, setAiError] = useState('');
-  const [paywallOpen, setPaywallOpen] = useState(false);
-  const [payPhone, setPayPhone] = useState('');
-  const [payProvider, setPayProvider] = useState<'orange' | 'afrimoney'>('orange');
-  const [paying, setPaying] = useState(false);
-  const [payError, setPayError] = useState('');
 
   useEffect(() => {
     let cancelled = false;
-    void api.getAiStatus()
-      .then(({ plan, pro }) => {
-        if (cancelled) return;
-        setAiPlan(plan);
-        setAiPro(pro);
+    api
+      .getAiStatus()
+      .then(({ pro }) => {
+        if (!cancelled) setHasPro(pro.active);
       })
-      .catch(() => {
-        // A failed check shows the locked state; only the server can actually unlock.
-        if (!cancelled) setAiPro({ active: false, plan: null, activeUntil: null });
-      });
+      .catch(() => undefined);
     return () => {
       cancelled = true;
     };
@@ -986,10 +677,6 @@ const ProductsPanel: React.FC<{
   const runAi = async (kind: 'description' | 'image') => {
     if (!draft.title.trim()) {
       setAiError(t('Add a product name first, then let AI write around it.'));
-      return;
-    }
-    if (!aiPro?.active) {
-      setPaywallOpen(true);
       return;
     }
     setAiError('');
@@ -1008,33 +695,28 @@ const ProductsPanel: React.FC<{
         setDraft((current) => ({ ...current, image: hostedUrl }));
       }
     } catch (err) {
-      if (err instanceof ApiError && err.status === 402) {
-        setPaywallOpen(true);
-        return;
-      }
       setAiError(describeFailure(err, kind === 'description' ? i18nKey('write a description') : i18nKey('generate a photo')));
     } finally {
       setAiBusy(null);
     }
   };
 
-  const unlockPro = async () => {
-    if (!payPhone.trim()) {
-      setPayError(t('Enter the mobile money number to charge.'));
-      return;
-    }
-    setPayError('');
-    setPaying(true);
-    try {
-      setAiPro(await api.startAiUpgrade({ provider: payProvider, phone: payPhone.trim() }));
-      setPaywallOpen(false);
-      await onSaved(t('{plan} is active — AI tools unlocked.', { plan: aiPlan?.name ?? 'Abu Merchant Pro' }));
-    } catch (err) {
-      setPayError(describeFailure(err, i18nKey('start the subscription')));
-    } finally {
-      setPaying(false);
-    }
-  };
+  const aiButton = (kind: 'description' | 'image', label: string, working: string) => (
+    <button
+      type="button"
+      onClick={() => void runAi(kind)}
+      disabled={!hasPro || aiBusy === kind}
+      className="inline-flex min-h-8 items-center gap-1 rounded border border-[#0B3B60] px-2 text-[11px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:cursor-default disabled:border-[#DCE1E5] disabled:bg-transparent disabled:text-slate-500 dark:border-slate-600 dark:text-[#8df7c1] dark:hover:bg-slate-800 dark:disabled:text-slate-400"
+    >
+      {aiBusy === kind ? (
+        <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
+      ) : (
+        <Sparkles className="h-3 w-3" aria-hidden="true" />
+      )}
+      {aiBusy === kind ? working : label}
+      {!hasPro && ` · ${t('Coming soon')}`}
+    </button>
+  );
 
   // The wording the seller already wrote is the best hint about where the item belongs.
   const categorySuggestion = useMemo(() => {
@@ -1129,7 +811,7 @@ const ProductsPanel: React.FC<{
         <form onSubmit={save} className="space-y-2.5 rounded border border-[#DCE1E5] bg-[#f8fbff] p-3 dark:border-[#1E2E3D] dark:bg-[#152738]">
           <div className="flex items-center justify-between">
             <h5 className="font-bold text-[#0B3B60] dark:text-white">
-              {editing === 'new' ? t('New product') : `Edit ${editing.title}`}
+              {editing === 'new' ? t('New product') : `${t('Edit')}: ${editing.title}`}
             </h5>
             <button type="button" onClick={() => setEditing(null)} className="text-slate-500 hover:text-slate-800 dark:text-slate-400" aria-label={t('Close product form')}>
               <X className="h-4 w-4" />
@@ -1138,8 +820,9 @@ const ProductsPanel: React.FC<{
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <div>
-              <label className="mb-1 block font-bold">{t('Product name *')}</label>
+              <label htmlFor="product-title" className="mb-1 block font-bold">{t('Product name *')}</label>
               <input
+                id="product-title"
                 required
                 maxLength={200}
                 value={draft.title}
@@ -1149,8 +832,9 @@ const ProductsPanel: React.FC<{
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold">{t('Category *')}</label>
+              <label htmlFor="product-category" className="mb-1 block font-bold">{t('Category *')}</label>
               <select
+                id="product-category"
                 value={draft.category}
                 onChange={(event) => setDraft({ ...draft, category: event.target.value })}
                 className={fieldClass}
@@ -1178,8 +862,9 @@ const ProductsPanel: React.FC<{
               )}
             </div>
             <div>
-              <label className="mb-1 block font-bold">{t('Price (')}{currency}) *</label>
+              <label htmlFor="product-price" className="mb-1 block font-bold">{t('Price (')}{currency}) *</label>
               <input
+                id="product-price"
                 required
                 type="number"
                 min="1"
@@ -1190,8 +875,9 @@ const ProductsPanel: React.FC<{
               />
             </div>
             <div>
-              <label className="mb-1 block font-bold">{t('Stock available *')}</label>
+              <label htmlFor="product-stock" className="mb-1 block font-bold">{t('Stock available *')}</label>
               <input
+                id="product-stock"
                 required
                 type="number"
                 min="0"
@@ -1203,78 +889,13 @@ const ProductsPanel: React.FC<{
             </div>
           </div>
 
-          {paywallOpen && (
-            <div className="space-y-2 rounded border border-amber-300 bg-amber-50 p-3 text-[11px] dark:border-amber-700 dark:bg-amber-950/40">
-              <div className="flex items-start justify-between gap-2">
-                <div>
-                  <p className="font-bold text-[#0B3B60] dark:text-amber-100">
-                    {aiPlan?.name ?? t('Abu Merchant Pro')} — SLE {aiPlan?.priceSLE ?? 149} / {t('{count} days', { count: aiPlan?.days ?? 30 })}
-                  </p>
-                  <p className="text-amber-800 dark:text-amber-200">
-                    {t('Unlocks the AI description writer and product photo generator. Pay from your mobile money wallet.')}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setPaywallOpen(false)}
-                  aria-label={t('Close subscription panel')}
-                  className="text-amber-800 hover:text-amber-950 dark:text-amber-200"
-                >
-                  <X className="h-4 w-4" />
-                </button>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <input
-                  type="tel"
-                  value={payPhone}
-                  onChange={(event) => setPayPhone(event.target.value)}
-                  placeholder="076 123 456"
-                  aria-label={t('Mobile money number')}
-                  className="h-9 w-40 rounded border border-amber-300 bg-white px-3 text-xs focus:border-[#0B3B60] dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
-                />
-                <select
-                  value={payProvider}
-                  onChange={(event) => setPayProvider(event.target.value === 'afrimoney' ? 'afrimoney' : 'orange')}
-                  aria-label={t('Mobile money provider')}
-                  className="h-9 rounded border border-amber-300 bg-white px-2 text-xs focus:border-[#0B3B60] dark:border-amber-700 dark:bg-[#0E1720] dark:text-slate-100"
-                >
-                  <option value="orange">{t('Orange Money')}</option>
-                  <option value="afrimoney">{t('Afrimoney')}</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => void unlockPro()}
-                  disabled={paying}
-                  className="inline-flex h-9 items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white hover:bg-[#002541] disabled:opacity-50 dark:bg-[#00875A]"
-                >
-                  {paying ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Lock className="h-3.5 w-3.5" />}
-                  {t('Pay & unlock')}
-                </button>
-              </div>
-              {payError && <p className="font-bold text-rose-700 dark:text-rose-300">{payError}</p>}
-            </div>
-          )}
-
           <div>
             <div className="mb-1 flex items-center justify-between gap-2">
-              <label className="block font-bold">{t('Description')}</label>
-              <button
-                type="button"
-                onClick={() => void runAi('description')}
-                disabled={aiBusy === 'description'}
-                className="inline-flex items-center gap-1 rounded border border-[#0B3B60] px-2 py-0.5 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-[#8df7c1] dark:hover:bg-slate-800"
-              >
-                {aiBusy === 'description' ? (
-                  <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-                ) : aiPro?.active ? (
-                  <Sparkles className="h-3 w-3" aria-hidden="true" />
-                ) : (
-                  <Lock className="h-3 w-3" aria-hidden="true" />
-                )}
-                {aiBusy === 'description' ? t('Writing…') : t('Write with AI')}
-              </button>
+              <label htmlFor="product-description" className="block font-bold">{t('Description')}</label>
+              {aiButton('description', t('Write with AI'), t('Writing…'))}
             </div>
             <textarea
+              id="product-description"
               rows={2}
               maxLength={2000}
               value={draft.description}
@@ -1287,21 +908,7 @@ const ProductsPanel: React.FC<{
 
           <div className="space-y-1">
             <ImageField value={draft.image} onChange={(image) => setDraft({ ...draft, image })} />
-            <button
-              type="button"
-              onClick={() => void runAi('image')}
-              disabled={aiBusy === 'image'}
-              className="inline-flex items-center gap-1 rounded border border-[#0B3B60] px-2 py-0.5 text-[10px] font-bold text-[#0B3B60] hover:bg-[#eaf5ff] disabled:opacity-50 dark:border-slate-600 dark:text-[#8df7c1] dark:hover:bg-slate-800"
-            >
-              {aiBusy === 'image' ? (
-                <Loader2 className="h-3 w-3 animate-spin" aria-hidden="true" />
-              ) : aiPro?.active ? (
-                <Sparkles className="h-3 w-3" aria-hidden="true" />
-              ) : (
-                <Lock className="h-3 w-3" aria-hidden="true" />
-              )}
-              {aiBusy === 'image' ? t('Generating…') : t('Generate photo with AI')}
-            </button>
+            {aiButton('image', t('Generate photo with AI'), t('Generating…'))}
           </div>
 
           <label className="flex items-center gap-2 font-bold">
@@ -1336,7 +943,7 @@ const ProductsPanel: React.FC<{
               <div className="h-10 w-10 shrink-0 overflow-hidden rounded bg-slate-100 dark:bg-slate-800">
                 {product.image ? <img src={product.image} alt="" className="h-full w-full object-cover" /> : <Package className="m-2 h-6 w-6 text-slate-400" />}
               </div>
-              <div className="min-w-0 flex-1">
+              <div className="min-w-0 flex-1 basis-[calc(100%-3.5rem)] sm:basis-0">
                 <p className="truncate font-bold text-[#1A242D] dark:text-slate-100">{product.title}</p>
                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
                   {t(product.category)} · {money(product.priceSLE)} ·{' '}
@@ -1501,28 +1108,29 @@ const StoreSettingsPanel: React.FC<{
 
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
         <div>
-          <label className="mb-1 block font-bold">{t('Tagline')}</label>
-          <input maxLength={160} value={draft.tagline} onChange={(event) => setDraft({ ...draft, tagline: event.target.value })} className={fieldClass} />
+          <label htmlFor="settings-tagline" className="mb-1 block font-bold">{t('Tagline')}</label>
+          <input id="settings-tagline" maxLength={160} value={draft.tagline} onChange={(event) => setDraft({ ...draft, tagline: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">{t('Contact phone')}</label>
-          <input maxLength={40} value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} className={fieldClass} />
+          <label htmlFor="settings-phone" className="mb-1 block font-bold">{t('Contact phone')}</label>
+          <input id="settings-phone" maxLength={40} value={draft.phone} onChange={(event) => setDraft({ ...draft, phone: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">{t('Fulfilment hub')}</label>
-          <input maxLength={120} value={draft.locationHub} onChange={(event) => setDraft({ ...draft, locationHub: event.target.value })} className={fieldClass} />
+          <label htmlFor="settings-hub" className="mb-1 block font-bold">{t('Fulfilment hub')}</label>
+          <input id="settings-hub" maxLength={120} value={draft.locationHub} onChange={(event) => setDraft({ ...draft, locationHub: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">{t('Province')}</label>
-          <input maxLength={80} value={draft.province} onChange={(event) => setDraft({ ...draft, province: event.target.value })} className={fieldClass} />
+          <label htmlFor="settings-province" className="mb-1 block font-bold">{t('Province')}</label>
+          <input id="settings-province" maxLength={80} value={draft.province} onChange={(event) => setDraft({ ...draft, province: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">{t('Showroom address')}</label>
-          <input maxLength={240} value={draft.streetAddress} onChange={(event) => setDraft({ ...draft, streetAddress: event.target.value })} className={fieldClass} />
+          <label htmlFor="settings-address" className="mb-1 block font-bold">{t('Showroom address')}</label>
+          <input id="settings-address" maxLength={240} value={draft.streetAddress} onChange={(event) => setDraft({ ...draft, streetAddress: event.target.value })} className={fieldClass} />
         </div>
         <div>
-          <label className="mb-1 block font-bold">{t('Payout provider')}</label>
+          <label htmlFor="settings-payout-provider" className="mb-1 block font-bold">{t('Payout provider')}</label>
           <select
+            id="settings-payout-provider"
             value={draft.payoutProvider}
             onChange={(event) => setDraft({ ...draft, payoutProvider: event.target.value })}
             className={fieldClass}
@@ -1540,18 +1148,19 @@ const StoreSettingsPanel: React.FC<{
           </select>
         </div>
         <div>
-          <label className="mb-1 block font-bold">{t('Payout number')}</label>
-          <input maxLength={40} value={draft.payoutPhone} onChange={(event) => setDraft({ ...draft, payoutPhone: event.target.value })} className={fieldClass} />
+          <label htmlFor="settings-payout-phone" className="mb-1 block font-bold">{t('Payout number')}</label>
+          <input id="settings-payout-phone" maxLength={40} value={draft.payoutPhone} onChange={(event) => setDraft({ ...draft, payoutPhone: event.target.value })} className={fieldClass} />
         </div>
       </div>
 
       <p className="text-[10px] text-slate-500 dark:text-slate-400">
-        {t('We send your sales earnings to this mobile-money wallet.')}
+        {t('Your sales go into your ABU wallet. This number is filled in for you when you move money out.')}
       </p>
 
       <div>
-        <label className="mb-1 block font-bold">{t('About your store')}</label>
+        <label htmlFor="settings-about" className="mb-1 block font-bold">{t('About your store')}</label>
         <textarea
+          id="settings-about"
           rows={3}
           maxLength={2000}
           value={draft.description}

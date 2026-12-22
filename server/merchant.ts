@@ -9,10 +9,13 @@ import {
   type TrackingTimeline,
 } from './fulfillment.js';
 import { storeCountry, type SubmissionRow } from './storeSubmissions.js';
-import type { CountryCode } from '../src/lib/westAfrica.js';
+import { currencyOf, destinationCountry, type CountryCode, type CurrencyCode } from '../src/lib/westAfrica.js';
 import { categorizeProduct } from '../src/lib/autoCategory.js';
 import type { Product } from '../src/types.js';
 
+import { orderStep, refusal } from './orderFlow.js';
+import { runCode } from './riderRuns.js';
+import { defaultWalletStore, moneyStillInWallet } from './sellerWallet.js';
 import type { StoredOrderItemRow, StoredOrderRow } from './orders.js';
 
 /**
@@ -89,6 +92,8 @@ export interface MerchantOrderSummary {
   trackingNumber: string;
   /** This store's own progress on the order; other stores in it may differ. */
   status: FulfillmentStatus;
+  /** Where the whole order stands: a reported or cancelled one cannot be moved on. */
+  orderStatus: string;
   recipientName: string;
   itemsSummary: string;
   quantity: number;
@@ -100,30 +105,14 @@ export interface MerchantOrderSummary {
   destinationId: string;
   paymentMethod: string;
   awaitingPayment: boolean;
+  /** DealGuard is holding the buyer's payment until delivery. */
+  paymentHeld: boolean;
   riderName: string;
   riderPhone: string;
+  /** Opens this delivery on the rider's phone; empty when there is nothing to deliver. */
+  riderCode: string;
   /** The parcel's timestamped journey, as the buyer's tracker shows it. */
   timeline: TrackingTimeline;
-}
-
-/**
- * The order-level status follows the stores inside it: everything delivered closes the
- * order, one dispatched parcel puts it in transit, and a cancelled line never reopens.
- */
-export type OrderStatus = 'placed' | 'packed' | 'in_transit' | 'delivered';
-
-export function overallOrderStatus(statuses: string[]): OrderStatus {
-  // A cancelled line no longer holds the parcel, so it never keeps the order behind.
-  const active = statuses.filter((status) => status !== 'cancelled');
-  if (active.length === 0) return 'placed';
-  if (active.every((status) => status === 'delivered')) return 'delivered';
-  if (active.some((status) => status === 'dispatched' || status === 'delivered')) {
-    return 'in_transit';
-  }
-  if (active.every((status) => status === 'packed' || status === 'dispatched' || status === 'delivered')) {
-    return 'packed';
-  }
-  return 'placed';
 }
 
 export interface MerchantSalesSummary {
@@ -264,6 +253,7 @@ export function toPublicProduct(
     features: [],
     storeId: row.store_id,
     sellerType: 'store',
+    listedAt: row.created_at || undefined,
   };
 }
 
@@ -480,7 +470,8 @@ export async function activeMerchantProducts(): Promise<MerchantProductRow[]> {
   const { data, error } = await supabaseAdmin
     .from('products')
     .select('*')
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .order('created_at', { ascending: false });
   if (error) {
     console.error('[merchant] could not load merchant products:', error.message);
     return [];
@@ -616,8 +607,18 @@ interface SaleOrderRow {
   destination_id: string | null;
   payment_method: string | null;
   payment_status: string | null;
+  escrow_status: string | null;
   rider_name: string | null;
   rider_phone: string | null;
+}
+
+/** The order a line belongs to, as far as counting it as a sale goes. */
+type SoldOrder = { order_status: string; payment_method: string | null; payment_status: string | null };
+
+/** A sale is a line that was not turned down, on an order that stands and is paid (or is cash). */
+function isSale(line: { fulfillment_status: string }, order: SoldOrder | null): boolean {
+  if (line.fulfillment_status === 'cancelled' || !order) return false;
+  return !['cancelled', 'refunded'].includes(order.order_status) && !paymentGate(order);
 }
 
 /** Revenue and recent sales for one seller, from the persisted line items. */
@@ -630,23 +631,27 @@ export async function merchantSales(
 
   const { data: items, error } = await supabaseAdmin
     .from('order_items')
-    .select('order_id, title, quantity, unit_price_sle, created_at, fulfillment_status')
+    .select(
+      'order_id, title, quantity, unit_price_sle, created_at, fulfillment_status, orders!inner(order_status, payment_method, payment_status)',
+    )
     .in('store_id', [sellerId].flat())
     .order('created_at', { ascending: false })
     .limit(500);
   if (error) throw new Error(`Could not load your sales: ${error.message}`);
 
-  const rows = (items || []) as Array<{
+  const rows = (items || []) as unknown as Array<{
     order_id: string;
     title: string;
     quantity: number;
     unit_price_sle: number | string;
     created_at: string;
     fulfillment_status: FulfillmentStatus;
+    orders: SoldOrder | SoldOrder[] | null;
   }>;
+  const orderOf = (row: (typeof rows)[number]) => (Array.isArray(row.orders) ? row.orders[0] : row.orders) ?? null;
 
   const totals = summarizeOrderItems(
-    rows.map((row) => ({
+    rows.filter((row) => isSale(row, orderOf(row))).map((row) => ({
       orderId: row.order_id,
       quantity: numberOr(row.quantity),
       unitPriceSLE: numberOr(row.unit_price_sle),
@@ -666,10 +671,20 @@ export async function merchantSales(
   const allOrderIds = [...linesByOrder.keys()];
   const statusOf = (orderId: string): FulfillmentStatus =>
     (linesByOrder.get(orderId)?.[0]?.fulfillment_status || 'placed') as FulfillmentStatus;
-  // Packed goods are also still waiting for a courier, so they stay in this queue.
-  const awaitingIds = allOrderIds.filter((orderId) =>
-    ['placed', 'packed'].includes(statusOf(orderId)),
-  );
+  const orderStatusOf = (orderId: string): string => {
+    const line = linesByOrder.get(orderId)?.[0];
+    return (line && orderOf(line)?.order_status) || 'placed';
+  };
+  // Packed goods are also still waiting for a courier, so they stay in this queue. A reported
+  // order waits for support, and an unpaid one for its buyer, not for the seller.
+  const awaitingIds = allOrderIds.filter((orderId) => {
+    const line = linesByOrder.get(orderId)![0];
+    return (
+      ['placed', 'packed'].includes(statusOf(orderId)) &&
+      orderStatusOf(orderId) !== 'disputed' &&
+      isSale(line, orderOf(line))
+    );
+  });
   const recentIds = allOrderIds.slice(0, recentLimit);
   // The dashboard filters on this list, so it is capped rather than unbounded.
   const dispatchIds = awaitingIds.slice(0, 50);
@@ -681,7 +696,7 @@ export async function merchantSales(
     const { data: orders, error: ordersError } = await supabaseAdmin
       .from('orders')
       .select(
-        'id, tracking_number, order_status, recipient_name, phone, street_address, landmark, destination_id, payment_method, payment_status, rider_name, rider_phone',
+        'id, tracking_number, order_status, recipient_name, phone, street_address, landmark, destination_id, payment_method, payment_status, escrow_status, rider_name, rider_phone',
       )
       .in('id', metadataIds);
     if (ordersError) {
@@ -737,6 +752,7 @@ export async function merchantSales(
       orderId,
       trackingNumber: order?.tracking_number || '',
       status: statusOf(orderId),
+      orderStatus: orderStatusOf(orderId),
       recipientName: order?.recipient_name || '',
       itemsSummary:
         titles.length > 2
@@ -750,8 +766,10 @@ export async function merchantSales(
       destinationId: order?.destination_id || '',
       paymentMethod: order?.payment_method || 'cash',
       awaitingPayment: Boolean(order && paymentGate(order)),
+      paymentHeld: order?.escrow_status === 'held',
       riderName: order?.rider_name || '',
       riderPhone: order?.rider_phone || '',
+      riderCode: ['packed', 'dispatched'].includes(statusOf(orderId)) ? runCode(orderId) : '',
       timeline: buildTrackingTimeline({
         placedAt: lines[0]?.created_at || null,
         status: statusOf(orderId),
@@ -797,10 +815,6 @@ async function recordTrackingEvent(input: {
 }
 
 /**
- * Moves one store's lines of an order to a new fulfilment stage and rolls the overall
- * order status up from every store's lines. Other stores in the order are untouched.
- */
-/**
  * Why a merchant may not work on an order yet, or null when they may. Cash orders are paid
  * at the door, so only orders paid online wait for the payment.
  */
@@ -813,6 +827,11 @@ export function paymentGate(order: { payment_method?: string | null; payment_sta
   return `This order is waiting for its ${method === 'anbarr' ? 'Anbarr Pay' : 'mobile-money'} payment. Do not pack it until it shows as paid.`;
 }
 
+/**
+ * Moves one seller's lines of an order to the next stage. The order's own status follows from
+ * every seller's lines, in the same locked step (`advance_order_lines`), so an order that was
+ * cancelled or reported a moment ago is never moved on. Other sellers' lines are untouched.
+ */
 export async function updateOrderFulfillment(
   /** A store, or every seller id one person owns. */
   sellerId: string | string[],
@@ -821,8 +840,8 @@ export async function updateOrderFulfillment(
   /** Named when the merchant dispatches, so the buyer knows who is carrying it. */
   rider?: { name: string; phone: string },
   /** Recorded on the tracking event, so a later dispute names who moved the parcel. */
-  actor?: { id?: string | null; role?: string | null },
-): Promise<{ status: FulfillmentStatus; orderStatus: OrderStatus; changed: boolean }> {
+  actor?: { id?: string | null },
+): Promise<{ status: FulfillmentStatus; orderStatus: string; changed: boolean }> {
   if (!isSupabaseConfigured()) unavailable();
   const sellerIds = [sellerId].flat();
   if (!MERCHANT_FULFILLMENT_ACTIONS.includes(status)) {
@@ -838,89 +857,45 @@ export async function updateOrderFulfillment(
   if (!mine?.length) throw new Error('That order does not contain anything you sold');
 
   // An order paid online is not a sale until Anbarr Pay confirms the money arrived.
-  const { data: paymentRow, error: paymentError } = await supabaseAdmin
+  const { data: order, error: orderError } = await supabaseAdmin
     .from('orders')
-    .select('payment_method, payment_status')
+    .select('order_status, payment_method, payment_status')
     .eq('id', orderId)
     .maybeSingle();
-  if (paymentError) throw new Error(`Could not load the order: ${paymentError.message}`);
-  const gate = paymentGate(paymentRow as { payment_method?: string; payment_status?: string } | null);
+  if (orderError) throw new Error(`Could not load the order: ${orderError.message}`);
+  if (!order) throw refusal('ORDER_NOT_FOUND');
+  if (order.order_status === 'disputed') throw refusal('IN_DISPUTE');
+  const gate = paymentGate(order);
   if (gate) throw new Error(gate);
 
   // The parcel may only move forward, one stage at a time. Repeating the current stage is
   // an idempotent no-op, so a double tap records no duplicate event in the buyer's tracker.
-  const current = normalizeStatus((mine[0] as { fulfillment_status?: string }).fulfillment_status);
+  const lines = mine as Array<{ fulfillment_status?: string }>;
+  const open = lines.find((line) => line.fulfillment_status !== 'cancelled') ?? lines[0];
+  const current = normalizeStatus(open.fulfillment_status);
   const advance = checkMerchantAdvance(current, status);
   if (!advance.allowed) throw new Error(advance.error);
-  if (!advance.changed) {
-    const unchanged: OrderStatus =
-      current === 'delivered'
-        ? 'delivered'
-        : current === 'dispatched'
-          ? 'in_transit'
-          : current === 'packed'
-            ? 'packed'
-            : 'placed';
-    return { status: current, orderStatus: unchanged, changed: false };
-  }
+  if (!advance.changed) return { status: current, orderStatus: order.order_status, changed: false };
 
-  const { error } = await supabaseAdmin
-    .from('order_items')
-    .update({ fulfillment_status: status })
-    .eq('order_id', orderId)
-    .in('store_id', sellerIds);
-  if (error) throw new Error(`Could not update the order: ${error.message}`);
-
-  const { data: allLines, error: allError } = await supabaseAdmin
-    .from('order_items')
-    .select('fulfillment_status')
-    .eq('order_id', orderId);
-  if (allError) {
-    console.error('[merchant] could not read the order lines:', allError.message);
-    return { status, orderStatus: status === 'delivered' ? 'delivered' : 'in_transit', changed: true };
-  }
-
-  const orderStatus = overallOrderStatus(
-    ((allLines || []) as Array<{ fulfillment_status: string }>).map((line) => line.fulfillment_status),
-  );
-
-  const now = new Date().toISOString();
   // One immutable event per real move: this is what the buyer's timeline is built from.
-  const message =
-    status === 'packed'
-      ? 'Packed and ready for the courier'
-      : status === 'dispatched'
-        ? rider
-          ? `Handed to ${rider.name} (${rider.phone})`
-          : 'Handed to a courier'
-        : 'Delivery confirmed by the merchant';
-  await recordTrackingEvent({
-    orderId,
-    from: current,
-    to: status,
-    actorId: actor?.id,
-    actorRole: actor?.role || 'merchant',
-    storeId: (mine[0] as { store_id?: string }).store_id,
-    message,
+  const orderStatus = await orderStep<string>('advance_order_lines', {
+    p_order_id: orderId,
+    p_seller_ids: sellerIds,
+    p_from: current,
+    p_to: status,
+    p_actor_id: actor?.id ?? null,
+    p_actor_role: 'merchant',
+    p_message:
+      status === 'packed'
+        ? 'Packed and ready for the courier'
+        : status === 'dispatched'
+          ? rider
+            ? `Handed to ${rider.name} (${rider.phone})`
+            : 'Handed to a courier'
+          : 'Delivery confirmed by the merchant',
+    p_rider_name: rider?.name ?? null,
+    p_rider_phone: rider?.phone ?? null,
   });
-  const { error: orderError } = await supabaseAdmin
-    .from('orders')
-    .update({
-      order_status: orderStatus,
-      updated_at: now,
-      // Dispatching is the moment a courier exists for this delivery.
-      ...(status === 'dispatched'
-        ? {
-            dispatched_at: now,
-            ...(rider ? { rider_name: rider.name, rider_phone: rider.phone } : {}),
-          }
-        : {}),
-    })
-    .eq('id', orderId)
-    // A cancelled order stays cancelled; a merchant cannot reopen it by dispatching.
-    .neq('order_status', 'cancelled');
-  if (orderError) console.error('[merchant] could not update the order status:', orderError.message);
-
   return { status, orderStatus, changed: true };
 }
 
@@ -966,6 +941,8 @@ export async function deleteMerchantStore(ownerId: string, confirmation: string)
     storeName: store.name,
     confirmation,
     openOrders: open?.length || 0,
+    // The wallet's sales are filed under the store, so its money has to leave first.
+    walletSLE: await moneyStillInWallet(defaultWalletStore(), ownerId, [storeId]),
   });
   if (!check.allowed) throw new Error(check.error);
 
@@ -1034,7 +1011,7 @@ export async function reportDeliveryIssue(
     .in('store_id', [sellerId].flat());
   if (mineError) throw new Error(`Could not load the order: ${mineError.message}`);
   if (!mine?.length) throw new Error('That order does not contain anything you sold');
-  if (normalizeStatus((mine[0] as { fulfillment_status?: string }).fulfillment_status) !== 'dispatched') {
+  if (!mine.some((line) => normalizeStatus((line as { fulfillment_status?: string }).fulfillment_status) === 'dispatched')) {
     throw new Error('A delivery can only fail while the parcel is with a courier');
   }
 
@@ -1132,81 +1109,49 @@ export async function merchantOverview(ownerId: string): Promise<MerchantOvervie
   return { store: toMerchantStoreView(store), products, sales };
 }
 
-/** Persists an order and its line items, then takes the sold units out of stock. */
+/** An order that could not be saved, and whether that is because it already was or is sold out. */
+export type OrderSaveError = Error & { isDuplicate?: boolean; soldOut?: string };
+
+/** Saves an order with its items and takes them out of stock, all or nothing. */
 export async function recordOrder(
   order: { id: string; trackingNumber: string; buyerId?: string; /** Buyer mailbox for status notices. */ buyerEmail?: string; recipientName: string; phone: string; destinationId: string; streetAddress: string; landmark?: string | null; paymentMethod: string; paymentStatus: string; orderStatus: string; subtotalSLE: number; deliveryFeeSLE: number; totalSLE: number },
   items: OrderItemInput[],
 ): Promise<void> {
   if (!isSupabaseConfigured()) return;
 
-  const { error } = await supabaseAdmin.from('orders').insert({
-    id: order.id,
-    tracking_number: order.trackingNumber,
-    buyer_id: order.buyerId || null,
-    buyer_email: order.buyerEmail || null,
-    recipient_name: order.recipientName,
-    phone: order.phone,
-    destination_id: order.destinationId,
-    street_address: order.streetAddress,
-    landmark: order.landmark || null,
-    payment_method: order.paymentMethod,
-    payment_status: order.paymentStatus,
-    order_status: order.orderStatus,
-    subtotal_sle: order.subtotalSLE,
-    delivery_fee_sle: order.deliveryFeeSLE,
-    total_sle: order.totalSLE,
+  const { error } = await supabaseAdmin.rpc('place_order', {
+    p_order: {
+      id: order.id,
+      tracking_number: order.trackingNumber,
+      buyer_id: order.buyerId || null,
+      buyer_email: order.buyerEmail || null,
+      recipient_name: order.recipientName,
+      phone: order.phone,
+      destination_id: order.destinationId,
+      street_address: order.streetAddress,
+      landmark: order.landmark || null,
+      payment_method: order.paymentMethod,
+      payment_status: order.paymentStatus,
+      order_status: order.orderStatus,
+      subtotal_sle: order.subtotalSLE,
+      delivery_fee_sle: order.deliveryFeeSLE,
+      total_sle: order.totalSLE,
+    },
+    p_items: items.map((item) => ({
+      product_id: item.productId,
+      store_id: item.storeId,
+      title: item.title,
+      quantity: item.quantity,
+      unit_price_sle: item.unitPriceSLE,
+    })),
   });
-  if (error) {
-    // The caller needs to tell a retried submission (same order id) apart from a
-    // tracking-number collision; PostgREST reports both as 23505.
-    const failure = new Error(`Could not save the order: ${error.message}`) as Error & {
-      code?: string;
-      isDuplicate?: boolean;
-    };
-    failure.code = error.code;
-    failure.isDuplicate = error.code === '23505';
-    throw failure;
-  }
-
-  if (items.length) {
-    const { error: itemsError } = await supabaseAdmin.from('order_items').insert(
-      items.map((item) => ({
-        order_id: item.orderId,
-        product_id: item.productId,
-        store_id: item.storeId,
-        title: item.title,
-        quantity: item.quantity,
-        unit_price_sle: item.unitPriceSLE,
-      })),
-    );
-    if (itemsError) console.error('[orders] could not save line items:', itemsError.message);
-  }
-}
-
-/** Decrements stock for merchant products after an order, never below zero. */
-export async function decrementMerchantStock(
-  lines: Array<{ productId: string; quantity: number }>,
-): Promise<void> {
-  if (!isSupabaseConfigured() || !lines.length) return;
-  const ids = lines.map((line) => line.productId);
-  const { data, error } = await supabaseAdmin
-    .from('products')
-    .select('id, stock_count')
-    .in('id', ids);
-  if (error) {
-    console.error('[orders] could not read merchant stock:', error.message);
-    return;
-  }
-  for (const row of (data || []) as Array<{ id: string; stock_count: number }>) {
-    const sold = lines.filter((line) => line.productId === row.id);
-    const quantity = sold.reduce((sum, line) => sum + line.quantity, 0);
-    const next = Math.max(0, numberOr(row.stock_count) - quantity);
-    const { error: updateError } = await supabaseAdmin
-      .from('products')
-      .update({ stock_count: next, updated_at: new Date().toISOString() })
-      .eq('id', row.id);
-    if (updateError) console.error('[orders] could not update merchant stock:', updateError.message);
-  }
+  if (!error) return;
+  const failure: OrderSaveError = new Error(`Could not save the order: ${error.message}`);
+  // The caller needs to tell a retried submission (same order id) apart from a
+  // tracking-number collision; both arrive as 23505.
+  failure.isDuplicate = error.code === '23505';
+  if (error.message === 'OUT_OF_STOCK') failure.soldOut = error.details || 'An item';
+  throw failure;
 }
 
 /**
@@ -1278,6 +1223,7 @@ export async function listBuyerOrders(
     .from('orders')
     .select('*')
     .eq('buyer_id', buyerId)
+    .eq('kind', 'goods')
     .order('created_at', { ascending: false })
     .limit(limit);
   if (error) {
@@ -1295,297 +1241,43 @@ export async function listBuyerOrders(
 }
 
 
-/** Phone numbers are compared by their digits so formatting never blocks a handover. */
-function digitsOnly(phone: string | null | undefined): string {
-  return String(phone || '').replace(/\D/g, '');
-}
-
-export interface DeliveryConfirmation {
-  by: 'customer' | 'rider' | 'merchant';
-  buyerId?: string | null;
-  riderPhone?: string | null;
-}
-
-/**
- * Records that a parcel was handed over. The buyer may confirm their own order, and the
- * rider may confirm the delivery they were assigned. Confirmation always delivers every
- * line, because the handover is of the whole parcel, not of one store's part of it.
- */
-export async function confirmOrderDelivery(
-  orderId: string,
-  confirmation: DeliveryConfirmation,
-): Promise<{ orderStatus: 'delivered'; confirmedBy: DeliveryConfirmation['by'] }> {
-  if (!isSupabaseConfigured()) unavailable();
-
-  const { data: order, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, buyer_id, order_status, rider_phone')
-    .eq('id', orderId)
-    .maybeSingle();
-  if (error) throw new Error(`Could not load the order: ${error.message}`);
-  if (!order) throw new Error('That order does not exist');
-  if (['cancelled', 'delivered'].includes(order.order_status)) {
-    throw new Error(
-      order.order_status === 'delivered'
-        ? 'This delivery has already been confirmed'
-        : 'A cancelled order cannot be confirmed',
-    );
-  }
-
-  if (confirmation.by === 'customer') {
-    if (!confirmation.buyerId || order.buyer_id !== confirmation.buyerId) {
-      throw new Error('That order belongs to a different account');
-    }
-  } else if (confirmation.by === 'rider') {
-    const assigned = digitsOnly(order.rider_phone);
-    if (!assigned) throw new Error('No rider has been assigned to this delivery yet');
-    if (digitsOnly(confirmation.riderPhone) !== assigned) {
-      throw new Error('That phone number is not the rider assigned to this delivery');
-    }
-    if (order.order_status !== 'in_transit') {
-      throw new Error('The merchant has not dispatched this parcel yet');
-    }
-  }
-
-  const now = new Date().toISOString();
-  const { error: orderError } = await supabaseAdmin
-    .from('orders')
-    .update({
-      order_status: 'delivered',
-      delivered_at: now,
-      delivery_confirmed_by: confirmation.by,
-      delivery_confirmed_at: now,
-      updated_at: now,
-    })
-    .eq('id', orderId);
-  if (orderError) throw new Error(`Could not confirm the delivery: ${orderError.message}`);
-
-  // A confirmed parcel is delivered in full; leaving a line behind would keep the order
-  // stuck in a partially dispatched state forever.
-  const { error: linesError } = await supabaseAdmin
-    .from('order_items')
-    .update({ fulfillment_status: 'delivered' })
-    .eq('order_id', orderId);
-  if (linesError) console.error('[orders] could not close the order lines:', linesError.message);
-
-  await recordTrackingEvent({
-    orderId,
-    from: order.order_status,
-    to: 'delivered',
-    actorRole: confirmation.by === 'customer' ? 'buyer' : confirmation.by,
-    message:
-      confirmation.by === 'customer'
-        ? 'Delivery confirmed by the buyer'
-        : confirmation.by === 'rider'
-          ? 'Handover confirmed by the rider'
-          : 'Delivery confirmed by the merchant',
-  });
-
-  return { orderStatus: 'delivered', confirmedBy: confirmation.by };
-}
-
-/** Admin assigns (or replaces) the courier for a delivery. */
-export async function assignRider(
-  orderId: string,
-  rider: { name: string; phone: string },
-): Promise<void> {
-  if (!isSupabaseConfigured()) unavailable();
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .update({ rider_name: rider.name, rider_phone: rider.phone, updated_at: new Date().toISOString() })
-    .eq('id', orderId)
-    .select('id');
-  if (error) throw new Error(`Could not assign the rider: ${error.message}`);
-  if (!data?.length) throw new Error('That order does not exist');
-}
-
 export interface OperationsOrder {
-  id: string;
-  trackingNumber: string;
-  recipientName: string;
-  destinationId: string;
-  orderStatus: string;
-  riderName: string | null;
-  riderPhone: string | null;
-  deliveryConfirmedBy: string | null;
-  createdAt: string;
-}
-
-export interface RiderRun {
   id: string;
   trackingNumber: string;
   recipientName: string;
   phone: string;
   destinationId: string;
-  streetAddress: string;
-  landmark: string;
   orderStatus: string;
-  paymentMethod: string;
   totalSLE: number;
-  riderName: string;
-  riderPhone: string;
-  dispatchedAt: string | null;
-  deliveredAt: string | null;
+  currency: CurrencyCode;
+  /** Where the money is: 'cash' at the door, 'waiting' for the buyer, 'held' by DealGuard, or done. */
+  payment: 'cash' | 'waiting' | 'held' | 'paid' | 'refunded';
+  riderName: string | null;
+  riderPhone: string | null;
+  /** Opens the delivery on the rider's phone; empty once the order is closed. */
+  riderCode: string;
   deliveryConfirmedBy: string | null;
   createdAt: string;
-  itemsSummary: string;
-  quantity: number;
 }
 
-export interface RiderPickupResult {
-  orderStatus: 'in_transit';
-  lineStatus: 'dispatched';
-  /** False when the run was already in transit, so the buyer is not emailed twice. */
-  changed: boolean;
-}
+/** The board's groups that cover more than one stored status. */
+const BOARD_GROUPS: Record<string, string[]> = {
+  delivered: ['delivered', 'completed'],
+  cancelled: ['cancelled', 'refunded'],
+};
 
-/**
- * The assigned rider collects a packed parcel. This is the rider-side counterpart to the
- * merchant's handover, for runs an admin assigned before dispatch: it moves the order into
- * transit and marks every line dispatched, then the buyer can follow the courier.
- */
-export async function markRiderPickedUp(
-  orderId: string,
-  riderPhone: string,
-): Promise<RiderPickupResult> {
-  if (!isSupabaseConfigured()) unavailable();
-  const wanted = digitsOnly(riderPhone);
-  if (wanted.length < 6) throw new Error('Enter the phone number assigned to this delivery');
-
-  const { data: order, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, rider_phone, order_status')
-    .eq('id', orderId)
-    .maybeSingle();
-  if (error) throw new Error(`Could not load the run: ${error.message}`);
-  if (!order) throw new Error('That delivery does not exist');
-
-  const assigned = digitsOnly(order.rider_phone);
-  if (!assigned) throw new Error('No rider has been assigned to this delivery yet');
-  if (assigned !== wanted) throw new Error('That phone number is not the rider assigned to this delivery');
-
-  if (order.order_status === 'delivered') throw new Error('This delivery has already been confirmed');
-  if (order.order_status === 'cancelled') throw new Error('A cancelled order cannot be picked up');
-  // A merchant handover may already have put the parcel in transit; picking it up again is
-  // a no-op rather than an error, so a double tap does not look like a failed update.
-  if (order.order_status === 'in_transit') {
-    return { orderStatus: 'in_transit', lineStatus: 'dispatched', changed: false };
-  }
-  if (order.order_status !== 'packed') {
-    throw new Error('The merchant has not packed this order yet');
-  }
-
-  const now = new Date().toISOString();
-  const { data: updated, error: orderError } = await supabaseAdmin
-    .from('orders')
-    .update({ order_status: 'in_transit', dispatched_at: now, updated_at: now })
-    .eq('id', orderId)
-    // A delivery confirmed or cancelled between the read and this write must win.
-    .eq('order_status', 'packed')
-    .select('id');
-  if (orderError) throw new Error(`Could not start this delivery: ${orderError.message}`);
-  if (!updated?.length) throw new Error('This run changed before it could be started. Refresh and try again.');
-
-  const { error: linesError } = await supabaseAdmin
-    .from('order_items')
-    .update({ fulfillment_status: 'dispatched' })
-    .eq('order_id', orderId);
-  if (linesError) console.error('[rider] could not mark the order lines dispatched:', linesError.message);
-
-  // The rider collected the parcel, so the buyer's timeline shows that handover too.
-  await recordTrackingEvent({
-    orderId,
-    from: 'packed',
-    to: 'dispatched',
-    actorRole: 'rider',
-    message: 'Collected by the assigned rider',
-  });
-
-  return { orderStatus: 'in_transit', lineStatus: 'dispatched', changed: true };
-}
-
-/**
- * The runs assigned to one rider, newest first.
- *
- * A rider is identified by the phone number the merchant or admin assigned to the
- * delivery, so the queue is read by that number. Formatting is ignored (digits only),
- * because "076 123 456" and "076123456" are the same courier.
- */
-export async function listRiderRuns(riderPhone: string): Promise<RiderRun[]> {
-  if (!isSupabaseConfigured()) return [];
-  const wanted = digitsOnly(riderPhone);
-  if (wanted.length < 6) return [];
-
-  const { data, error } = await supabaseAdmin
-    .from('orders')
-    .select(
-      'id, tracking_number, recipient_name, phone, destination_id, street_address, landmark, order_status, payment_method, total_sle, rider_name, rider_phone, dispatched_at, delivered_at, delivery_confirmed_by, created_at',
-    )
-    .not('rider_phone', 'is', null)
-    .order('created_at', { ascending: false })
-    .limit(500);
-  if (error) throw new Error(`Could not load your runs: ${error.message}`);
-
-  const mine = ((data || []) as Array<Record<string, any>>).filter(
-    (row) => digitsOnly(row.rider_phone) === wanted,
-  );
-  if (mine.length === 0) return [];
-
-  const { data: lines, error: linesError } = await supabaseAdmin
-    .from('order_items')
-    .select('order_id, title, quantity')
-    .in(
-      'order_id',
-      mine.map((row) => row.id),
-    );
-  if (linesError) console.error('[rider] could not load run items:', linesError.message);
-
-  const linesByOrder = new Map<string, Array<{ title: string; quantity: number }>>();
-  for (const line of (lines || []) as Array<{ order_id: string; title: string; quantity: number | string }>) {
-    const entry = linesByOrder.get(line.order_id) || [];
-    entry.push({ title: line.title, quantity: numberOr(line.quantity) });
-    linesByOrder.set(line.order_id, entry);
-  }
-
-  return mine.slice(0, 50).map((row) => {
-    const items = linesByOrder.get(row.id) || [];
-    const quantity = items.reduce((sum, item) => sum + item.quantity, 0);
-    const titles = items.map((item) => `${item.quantity}× ${item.title}`);
-    return {
-      id: row.id,
-      trackingNumber: row.tracking_number || '',
-      recipientName: row.recipient_name || '',
-      phone: row.phone || '',
-      destinationId: row.destination_id || '',
-      streetAddress: row.street_address || '',
-      landmark: row.landmark || '',
-      orderStatus: row.order_status || 'placed',
-      paymentMethod: row.payment_method || 'cash',
-      totalSLE: numberOr(row.total_sle),
-      riderName: row.rider_name || '',
-      riderPhone: row.rider_phone || '',
-      dispatchedAt: row.dispatched_at || null,
-      deliveredAt: row.delivered_at || null,
-      deliveryConfirmedBy: row.delivery_confirmed_by || null,
-      createdAt: row.created_at || '',
-      itemsSummary:
-        titles.length > 3 ? `${titles.slice(0, 3).join(', ')} +${titles.length - 3} more` : titles.join(', '),
-      quantity,
-    };
-  });
-}
-
-/** The operations board: every order, newest first, optionally filtered by status. */
-export async function listOrdersForOperations(status?: string): Promise<OperationsOrder[]> {
+/** The operations board: every order, newest first, optionally one group of them. */
+export async function listOrdersForOperations(group?: string): Promise<OperationsOrder[]> {
   if (!isSupabaseConfigured()) unavailable();
   let query = supabaseAdmin
     .from('orders')
     .select(
-      'id, tracking_number, recipient_name, destination_id, order_status, rider_name, rider_phone, delivery_confirmed_by, created_at',
+      'id, tracking_number, recipient_name, phone, destination_id, order_status, total_sle, payment_method, payment_status, escrow_status, rider_name, rider_phone, delivery_confirmed_by, created_at',
     )
+    .eq('kind', 'goods')
     .order('created_at', { ascending: false })
     .limit(200);
-  if (status) query = query.eq('order_status', status);
+  if (group) query = query.in('order_status', BOARD_GROUPS[group] ?? [group]);
 
   const { data, error } = await query;
   if (error) throw new Error(`Could not load the order board: ${error.message}`);
@@ -1593,10 +1285,24 @@ export async function listOrdersForOperations(status?: string): Promise<Operatio
     id: row.id,
     trackingNumber: row.tracking_number,
     recipientName: row.recipient_name,
+    phone: row.phone || '',
     destinationId: row.destination_id,
     orderStatus: row.order_status,
+    totalSLE: numberOr(row.total_sle),
+    currency: currencyOf(destinationCountry(row.destination_id)),
+    payment:
+      row.escrow_status === 'held'
+        ? 'held'
+        : row.escrow_status === 'refunded'
+          ? 'refunded'
+          : (row.payment_method || 'cash') === 'cash'
+            ? 'cash'
+            : paymentGate(row as SoldOrder)
+              ? 'waiting'
+              : 'paid',
     riderName: row.rider_name,
     riderPhone: row.rider_phone,
+    riderCode: ['placed', 'packed', 'in_transit'].includes(row.order_status) ? runCode(row.id) : '',
     deliveryConfirmedBy: row.delivery_confirmed_by,
     createdAt: row.created_at,
   }));

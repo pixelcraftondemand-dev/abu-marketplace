@@ -1,230 +1,344 @@
 import React from 'react';
-import { CheckCircle2, ExternalLink, Loader2, RefreshCw, ShieldCheck, Smartphone, Wallet, XCircle } from 'lucide-react';
-import type { Order, OrderPaymentView } from '../types';
+import { CheckCircle2, ExternalLink, Loader2, Send, ShieldCheck, Smartphone, Wallet } from 'lucide-react';
+import type { OrderPaymentView, PaymentMethod, PaymentStatus } from '../types';
 import { ApiError, api } from '../services/api';
-import { ONLINE_PAYMENTS, type OnlineMethod } from '../lib/paymentMethods';
+import { ONLINE_PAYMENTS } from '../lib/paymentMethods';
+import { loadSavedDetails, rememberDetails } from '../lib/savedDetails';
+import { formatMoney } from '../lib/westAfrica';
 import { t } from '../lib/i18n';
+import { PaymentMark } from './PaymentMark';
 
 const POLL_MS = 4000;
-/** Monime payment codes last 30 minutes, wallet checkouts an hour; stop asking a little after. */
-const GIVE_UP_MS = { phone: 32 * 60 * 1000, wallet: 62 * 60 * 1000 };
+/** An Anbarr Pay checkout stays open for an hour; stop asking a little after. */
+const GIVE_UP_MS = 62 * 60 * 1000;
+const BRAND = ONLINE_PAYMENTS.anbarr;
 
-/** An order whose payment never got as far as a request: nothing was charged, so offer it again. */
-function notStarted(method: OnlineMethod): OrderPaymentView {
-  return {
-    status: 'failed',
-    method,
-    attempt: 0,
-    instruction: null,
-    message: t('The payment did not go through.'),
-    canRetry: true,
-    updatedAt: '',
-  };
+const FIELD =
+  'h-11 w-full rounded border bg-white px-3 text-base text-[#1A242D] focus:border-[#0E6E6B] dark:bg-[#0E1720] dark:text-slate-100';
+
+/** True when this could be a phone number; Anbarr Pay checks it again. */
+export const looksLikeANumber = (value: string) => value.replace(/\D/g, '').length >= 8;
+
+/** The number of the buyer's Anbarr Pay account: where the request to pay goes. */
+export const AnbarrNumberField: React.FC<{
+  value: string;
+  onChange: (value: string) => void;
+  error?: string;
+}> = ({ value, onChange, error }) => {
+  const id = React.useId();
+  return (
+    <div>
+      <label htmlFor={id} className="mb-1 block text-xs font-bold text-[#1A242D] dark:text-slate-200">
+        {t('Your Anbarr Pay number')}
+      </label>
+      <input
+        id={id}
+        type="tel"
+        inputMode="tel"
+        autoComplete="tel"
+        maxLength={24}
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+        placeholder="076 123 456"
+        aria-invalid={Boolean(error)}
+        aria-describedby={`${id}-note`}
+        className={`${FIELD} ${error ? 'border-red-400 dark:border-red-700' : 'border-[#DCE1E5] dark:border-[#1E2E3D]'}`}
+      />
+      <p
+        id={`${id}-note`}
+        role={error ? 'alert' : undefined}
+        className={`mt-1 text-[11px] ${error ? 'font-medium text-red-700 dark:text-red-300' : 'text-[#5B6874] dark:text-slate-400'}`}
+      >
+        {error || t('The payment appears in your Anbarr Pay app. Approve it there with your PIN, without signing in here.')}
+      </p>
+    </div>
+  );
+};
+
+/** What is being paid: an order, or a job an artisan has accepted. */
+export interface Payable {
+  id: string;
+  trackingNumber: string;
+  totalSLE: number;
 }
 
 interface Props {
-  order: Order;
-  /** Null when the screen opens on an order placed earlier: the server is asked at once. */
+  order: Payable;
+  /** Paying an artisan for a job rather than a seller for a parcel: only the words differ. */
+  job?: boolean;
+  /** Null when the screen opens on something placed earlier: the server is asked at once. */
   initialPayment: OrderPaymentView | null;
+  /** Filled in as the Anbarr Pay number until this person has used another one. */
   payerPhone: string;
-  /** Payment confirmed, or the buyer switched to Pay on Delivery. */
-  onDone: (order: Order) => void;
+  /** Whose number is remembered on this device. */
+  userId?: string;
+  /** The payment arrived, or they chose to pay in cash. */
+  onDone: (settled: { paymentMethod: PaymentMethod; paymentStatus: PaymentStatus }) => void;
 }
 
 /**
- * Waits for an online payment: tells the buyer what to do on their phone, or links to Anbarr
- * Pay's page for a wallet payment, polls until it settles, and offers a retry or Pay on
- * Delivery if it does not.
+ * Pays from an Anbarr Pay wallet without leaving ABU: the buyer types their number, approves the
+ * payment in their own app with their PIN, and this screen notices. Anbarr Pay's page and cash
+ * stay one tap away.
  */
-export const OnlinePayment: React.FC<Props> = ({ order, initialPayment, payerPhone, onDone }) => {
+export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPayment, payerPhone, userId, onDone }) => {
   const [payment, setPayment] = React.useState<OrderPaymentView | null>(initialPayment);
-  const [busy, setBusy] = React.useState(false);
+  const [loaded, setLoaded] = React.useState(initialPayment !== null);
+  const [phone, setPhone] = React.useState(() => loadSavedDetails(userId).wallet || payerPhone);
+  const [phoneError, setPhoneError] = React.useState('');
+  const [changing, setChanging] = React.useState(false);
+  const [busy, setBusy] = React.useState<'' | 'app' | 'page' | 'cash'>('');
   const [error, setError] = React.useState('');
   const [timedOut, setTimedOut] = React.useState(false);
   const startedAt = React.useRef(Date.now());
   const finished = React.useRef(false);
 
-  const method = (payment?.method || order.paymentMethod) as OnlineMethod;
-  const brand = ONLINE_PAYMENTS[method] || ONLINE_PAYMENTS.anbarr;
-  const wallet = method === 'anbarr';
-  const waiting = !payment || payment.status === 'awaiting_payment' || payment.status === 'processing';
-  const known = payment !== null;
+  const open = payment?.status === 'awaiting_payment' || payment?.status === 'processing';
+  const paid = payment?.status === 'paid';
+  /** An older order whose network is asking for a PIN on the phone right now. */
+  const prompt = open && payment.method !== 'anbarr';
+  const inApp = open && !prompt && Boolean(payment.askedOn) && !changing;
+  const amount = formatMoney(order.totalSLE, 'SLE');
 
   const finish = React.useCallback(
-    (next: Order) => {
+    (settled: { paymentMethod: PaymentMethod; paymentStatus: PaymentStatus }) => {
       if (finished.current) return;
       finished.current = true;
-      onDone(next);
+      onDone(settled);
     },
     [onDone],
   );
 
   React.useEffect(() => {
-    if (payment?.status === 'paid') finish({ ...order, paymentStatus: 'paid' });
-  }, [payment?.status, finish, order]);
+    if (paid) finish({ paymentMethod: payment!.method, paymentStatus: 'paid' });
+  }, [paid, payment, finish]);
 
+  // Ask until it settles, and at once when the buyer comes back from their app.
   React.useEffect(() => {
-    if (!waiting || timedOut) return;
+    if (paid || timedOut || (loaded && !open)) return;
     let cancelled = false;
     const ask = async () => {
-      if (Date.now() - startedAt.current > GIVE_UP_MS[wallet ? 'wallet' : 'phone']) {
+      if (Date.now() - startedAt.current > GIVE_UP_MS) {
         setTimedOut(true);
         return;
       }
       try {
         const latest = await api.getOrderPayment(order.id);
         if (cancelled) return;
-        if (latest.payment) setPayment(latest.payment);
-        else if (!known) setPayment(notStarted(method));
+        setPayment(latest.payment);
+        setLoaded(true);
       } catch {
-        // A dropped poll is retried on the next tick; the webhook settles the order anyway.
+        // A dropped check is repeated on the next tick; the payment lands on the order anyway.
       }
     };
-    if (!known) void ask();
+    if (!loaded) void ask();
     const timer = window.setInterval(ask, POLL_MS);
+    const onReturn = () => {
+      if (document.visibilityState === 'visible') void ask();
+    };
+    document.addEventListener('visibilitychange', onReturn);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onReturn);
     };
-  }, [waiting, timedOut, order.id, method, wallet, known]);
+  }, [paid, open, loaded, timedOut, order.id]);
 
-  const retry = async () => {
-    setBusy(true);
+  const run = async (what: 'app' | 'page' | 'cash', work: () => Promise<void>, fallback: string) => {
+    if (busy) return;
+    setBusy(what);
     setError('');
     try {
-      const next = await api.retryOrderPayment(order.id, method, payerPhone);
-      startedAt.current = Date.now();
-      setTimedOut(false);
-      setPayment(next.payment);
-      if (next.payment?.checkoutUrl) window.location.assign(next.payment.checkoutUrl);
+      await work();
     } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('The payment could not be started. Please try again.'));
+      setError(err instanceof ApiError ? err.message : fallback);
+      // It may have been paid a moment ago; the next look settles it.
+      if (err instanceof ApiError && err.code === 'ALREADY_PAID') setLoaded(false);
     } finally {
-      setBusy(false);
+      setBusy('');
     }
   };
 
-  const payOnDelivery = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      await api.retryOrderPayment(order.id, 'cash');
-      finish({ ...order, paymentMethod: 'cash', paymentStatus: 'pending_delivery_inspection' });
-    } catch (err) {
-      setError(err instanceof ApiError ? err.message : t('Could not switch to Pay on Delivery. Please try again.'));
-    } finally {
-      setBusy(false);
+  const sendToApp = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!looksLikeANumber(phone)) {
+      setPhoneError(t('Enter the phone number of your Anbarr Pay account.'));
+      return;
     }
+    void run(
+      'app',
+      async () => {
+        const next = await api.askForApproval(order.id, phone.trim());
+        rememberDetails(userId, { wallet: phone });
+        startedAt.current = Date.now();
+        setTimedOut(false);
+        setChanging(false);
+        setPayment(next);
+      },
+      t('The payment could not be started. Please try again.'),
+    );
   };
 
-  const amount = new Intl.NumberFormat('en-US').format(order.totalSLE);
+  const openPage = () =>
+    void run(
+      'page',
+      async () => {
+        const url =
+          (open && payment.checkoutUrl) || (await api.retryOrderPayment(order.id, 'anbarr')).payment?.checkoutUrl;
+        if (url) window.location.assign(url);
+      },
+      t('The payment could not be started. Please try again.'),
+    );
+
+  const payInCash = () =>
+    void run(
+      'cash',
+      async () => {
+        await api.retryOrderPayment(order.id, 'cash');
+        finish({ paymentMethod: 'cash', paymentStatus: 'pending_delivery_inspection' });
+      },
+      t('Could not switch to cash. Please try again.'),
+    );
+
+  // Why the buyer is looking at the form again, when there is a reason.
+  const notice = payment?.declined
+    ? t('You turned it down in your app. Nothing was charged.')
+    : payment && !open && !paid
+      ? `${payment.message} ${t('Nothing was charged.')}`
+      : timedOut
+        ? t('The time to approve it ran out. Nothing was charged.')
+        : '';
+
+  const heading = paid
+    ? t('Payment received')
+    : inApp && !timedOut
+      ? t('Approve {amount} in your Anbarr Pay app', { amount })
+      : prompt
+        ? t('Approve {amount} on your phone', { amount })
+        : t('Pay {0} with {1}', { '0': amount, '1': BRAND.name });
 
   return (
-    <div className="py-3 px-1 space-y-4" aria-live="polite">
+    <div className="space-y-4 px-1 py-3" aria-live="polite">
       <div className="flex items-center gap-3">
-        <div
-          className={`w-12 h-12 rounded-full flex items-center justify-center text-white shrink-0 ${waiting ? 'animate-pulse' : ''}`}
-          style={{ backgroundColor: payment?.status === 'paid' ? '#00875A' : waiting ? brand.color : '#B42318' }}
-        >
-          {payment?.status === 'paid' ? (
-            <CheckCircle2 className="w-6 h-6" />
-          ) : waiting ? (
-            wallet ? <Wallet className="w-6 h-6" /> : <Smartphone className="w-6 h-6" />
-          ) : (
-            <XCircle className="w-6 h-6" />
-          )}
-        </div>
+        {paid ? <CheckCircle2 className="h-10 w-10 shrink-0 text-[#00875A]" aria-hidden="true" /> : <PaymentMark method="anbarr" />}
         <div className="min-w-0">
-          <h3 className="font-extrabold text-base text-[#1A242D] dark:text-slate-100">
-            {payment?.status === 'paid'
-              ? t('Payment received')
-              : waiting
-                ? wallet
-                  ? t('Finish paying SLE {amount} in Anbarr Pay', { amount })
-                  : t('Approve SLE {amount} on your phone', { amount })
-                : t('Payment not completed')}
-          </h3>
-          <p className="text-xs text-[#5B6874] dark:text-slate-400">
-            {t('Order')}{' '}{order.trackingNumber} · {brand.name}
-          </p>
+          <h3 className="text-base font-extrabold text-[#1A242D] dark:text-slate-100">{heading}</h3>
+          <p className="text-xs text-[#5B6874] dark:text-slate-400">{order.trackingNumber}</p>
         </div>
       </div>
 
-      {waiting && wallet && (
-        <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#f5faff] dark:bg-[#0E1720] p-3 space-y-3">
-          <p className="text-xs text-[#33414D] dark:text-slate-300">
-            {t('Open Anbarr Pay, type your phone number, and approve with your PIN in your Anbarr Pay app. Your order updates here by itself once it is paid.')}
+      {!loaded && !paid && (
+        <p className="flex items-center gap-2 text-xs text-[#5B6874] dark:text-slate-400">
+          <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+          {t('Checking the payment…')}
+        </p>
+      )}
+
+      {loaded && inApp && !timedOut && (
+        <div className="space-y-3 rounded border border-[#DCE1E5] bg-[#f5faff] p-3 dark:border-[#1E2E3D] dark:bg-[#0E1720]">
+          <p className="text-sm text-[#33414D] dark:text-slate-300">
+            {t('Open Anbarr Pay on the phone with the number ending {digits}, check the amount and type your PIN. This page updates by itself.', {
+              digits: payment!.askedOn!,
+            })}
           </p>
-          {payment?.checkoutUrl && (
+          {payment!.appUrl && (
             <a
-              href={payment.checkoutUrl}
-              className="w-full h-11 rounded font-bold text-sm text-white flex items-center justify-center gap-2"
-              style={{ backgroundColor: brand.color }}
+              href={payment!.appUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex h-11 w-full items-center justify-center gap-2 rounded text-sm font-bold text-white"
+              style={{ backgroundColor: BRAND.color }}
             >
-              <ExternalLink className="w-4 h-4" aria-hidden="true" />
+              <Smartphone className="h-4 w-4" aria-hidden="true" />
               {t('Open Anbarr Pay')}
             </a>
           )}
-          <div className="flex items-center gap-2 text-xs text-[#5B6874] dark:text-slate-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>{t('Waiting for the payment…')}</span>
-          </div>
-        </div>
-      )}
-
-      {waiting && !wallet && (
-        <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-[#f5faff] dark:bg-[#0E1720] p-3 space-y-2">
-          <p className="text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8]">
-            {payment?.instruction || t('Check your phone for the {name} prompt and enter your PIN to approve.', { name: brand.name })}
+          <p className="flex items-center gap-2 text-xs text-[#5B6874] dark:text-slate-400">
+            <Loader2 className="h-3.5 w-3.5 animate-spin" aria-hidden="true" />
+            {t('Waiting for approval…')}
           </p>
-          <ol className="text-xs text-[#5B6874] dark:text-slate-400 list-decimal pl-4 space-y-0.5">
-            <li>{t('Use the phone with the number ending {digits}.', { digits: payerPhone.replace(/\D/g, '').slice(-3) })}</li>
-            <li>{t('Approve SLE {amount} for ABU Marketplace with your {provider} PIN.', { amount, provider: brand.name })}</li>
-            <li>{t('Keep this screen open. It updates by itself when the money arrives.')}</li>
-          </ol>
-          <div className="flex items-center gap-2 text-xs text-[#5B6874] dark:text-slate-400">
-            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-            <span>{timedOut ? t('Still waiting. If you approved it, check again in a moment.') : t('Waiting for approval…')}</span>
-          </div>
-        </div>
-      )}
-
-      {!waiting && payment?.status !== 'paid' && (
-        <div className="rounded border border-[#FECDC6] bg-[#FFF2F0] dark:bg-red-950/30 dark:border-red-900/50 p-3 text-xs text-[#B42318] dark:text-red-300">
-          {payment?.message || t('The payment did not go through.')}{' '}{t('Your order is saved; nothing was charged.')}
-        </div>
-      )}
-
-      <div className="flex items-start gap-2 text-[11px] text-[#00875A] dark:text-emerald-400">
-        <ShieldCheck className="w-4 h-4 shrink-0" />
-        <span>{t('Protected by DealGuard. The seller is paid only after you receive your order. If it doesn’t come, you get your money back.')}</span>
-      </div>
-
-      {error && <p className="text-xs text-[#B42318] dark:text-red-300" role="alert">{error}</p>}
-
-      {/* A prompt on a phone cannot be withdrawn; an unpaid wallet checkout can be closed. */}
-      {(!waiting || timedOut || (wallet && known)) && payment?.status !== 'paid' && (
-        <div className="flex flex-col sm:flex-row gap-2">
-          {(payment?.canRetry || timedOut) && (
+          <p className="text-xs text-[#5B6874] dark:text-slate-400">
+            {t('Not in your app?')}{' '}
             <button
               type="button"
-              disabled={busy}
-              onClick={retry}
-              className="sm:flex-1 h-11 shrink-0 rounded font-bold text-sm text-white flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
-              style={{ backgroundColor: brand.color }}
+              onClick={() => setChanging(true)}
+              className="cursor-pointer font-bold text-[#0B3B60] underline dark:text-[#38BDF8]"
             >
-              <RefreshCw className="w-4 h-4" />
-              {t('Try {provider} again', { provider: brand.name })}
+              {t('Check the number')}
             </button>
+          </p>
+        </div>
+      )}
+
+      {loaded && prompt && (
+        <p className="flex items-start gap-2 rounded border border-[#DCE1E5] bg-[#f5faff] p-3 text-sm font-bold text-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-[#38BDF8]">
+          <Smartphone className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+          {payment!.instruction || t('Waiting for approval…')}
+        </p>
+      )}
+
+      {loaded && !paid && !prompt && (!inApp || timedOut) && (
+        <form onSubmit={sendToApp} noValidate className="space-y-3">
+          {notice && (
+            <p className="rounded border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
+              {notice}
+            </p>
           )}
+          <AnbarrNumberField
+            value={phone}
+            error={phoneError}
+            onChange={(value) => {
+              setPhone(value);
+              setPhoneError('');
+            }}
+          />
+          <button
+            type="submit"
+            disabled={Boolean(busy)}
+            className="flex h-11 w-full cursor-pointer items-center justify-center gap-2 rounded text-sm font-bold text-white disabled:opacity-60"
+            style={{ backgroundColor: BRAND.color }}
+          >
+            {busy === 'app' ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" /> : <Send className="h-4 w-4" aria-hidden="true" />}
+            {t('Send to my Anbarr Pay app')}
+          </button>
+        </form>
+      )}
+
+      {error && (
+        <p className="text-xs font-semibold text-[#B42318] dark:text-red-300" role="alert">
+          {error}
+        </p>
+      )}
+
+      <p className="flex items-start gap-2 text-[11px] text-[#00875A] dark:text-emerald-400">
+        <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+        <span>
+          {job
+            ? t('Protected by DealGuard. The artisan is paid only when the job is done. If it isn’t, you get your money back.')
+            : t('Protected by DealGuard. The seller is paid only after you receive your order. If it doesn’t come, you get your money back.')}
+        </span>
+      </p>
+
+      {/* A prompt on a phone cannot be withdrawn; an unpaid Anbarr Pay checkout can be closed. */}
+      {loaded && !paid && !prompt && (
+        <div className="flex flex-col gap-2 border-t border-[#DCE1E5] pt-3 dark:border-[#1E2E3D] sm:flex-row">
           <button
             type="button"
-            disabled={busy}
-            onClick={payOnDelivery}
-            className="sm:flex-1 h-11 shrink-0 rounded font-bold text-sm border border-[#00875A] text-[#00875A] dark:text-emerald-400 flex items-center justify-center gap-2 disabled:opacity-60 cursor-pointer"
+            disabled={Boolean(busy)}
+            onClick={openPage}
+            className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
           >
-            <Wallet className="w-4 h-4" />
-            {t('Pay on Delivery instead')}
+            <ExternalLink className="h-4 w-4" aria-hidden="true" />
+            {t('Pay on Anbarr Pay’s page')}
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={payInCash}
+            className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+          >
+            <Wallet className="h-4 w-4" aria-hidden="true" />
+            {job ? t('Pay in cash instead') : t('Pay on Delivery instead')}
           </button>
         </div>
       )}

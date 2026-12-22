@@ -94,8 +94,6 @@ test('store search uses whole words as well', () => {
     province: 'Western Area',
     streetAddress: '108 Kissy Road, Freetown',
     phone: '088 221 440',
-    payoutProvider: 'afrimoney',
-    payoutPhone: '088 221 440',
     isVerified: true,
     rating: 4.9,
     reviewsCount: 1,

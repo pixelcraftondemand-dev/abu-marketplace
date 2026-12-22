@@ -8,6 +8,8 @@ export interface SavedDetails {
   phone?: string;
   address?: string;
   landmark?: string;
+  /** The number of their Anbarr Pay account, when it is not the one they are called on. */
+  wallet?: string;
 }
 
 const KEY = 'abu_saved_details:';
@@ -45,7 +47,7 @@ interface ProfileLike {
 }
 
 /** What a form can start with: the last details used on this device, then the account's own. */
-export function prefillFor(user: ProfileLike | null | undefined): Required<SavedDetails> & { email: string } {
+export function prefillFor(user: ProfileLike | null | undefined): Required<Omit<SavedDetails, 'wallet'>> & { email: string } {
   const saved = loadSavedDetails(user?.id);
   return {
     name: saved.name || user?.name?.trim() || '',

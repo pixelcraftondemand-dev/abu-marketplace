@@ -56,6 +56,7 @@ async function withRoute(
 const passGuard: RequestHandler = (_req, _res, next) => next();
 
 test('GET /mine returns only the signed-in merchant applications', async () => {
+  const askedFor: unknown[] = [];
   const rows = [
     row({ id: 'owned-by-id', owner_id: 'user_1', owner_email: 'other@example.com', status: 'pending' }),
     row({
@@ -71,7 +72,10 @@ test('GET /mine returns only the signed-in merchant applications', async () => {
   await withRoute(
     {
       actorFor: async () => ({ id: 'user_1', email: 'merchant@example.com', name: 'Aminata' }),
-      listSubmissions: async () => rows,
+      listSubmissions: async (owner) => {
+        askedFor.push(owner.id);
+        return rows;
+      },
       requireSupabase: passGuard,
     },
     async (url) => {
@@ -88,6 +92,7 @@ test('GET /mine returns only the signed-in merchant applications', async () => {
       assert.equal(body.data[1].review_note, 'Street address is incomplete');
       // Another merchant's application never appears in the payload.
       assert.equal(JSON.stringify(body).includes('someone-else'), false);
+      assert.deepEqual(askedFor, ['user_1'], 'only their own applications are read, not the whole queue');
     },
   );
 });

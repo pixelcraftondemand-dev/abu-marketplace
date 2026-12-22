@@ -21,8 +21,8 @@ export const LEGAL_DOCS: LegalDocument[] = [
     slug: 'terms',
     title: 'Terms of Service & Marketplace Agreement',
     shortDescription: 'Operating guidelines for buyers, merchants, and blue-collar artisans on ABU Marketplace in Sierra Leone.',
-    effectiveDate: 'October 1, 2026',
-    version: '2.4.0',
+    effectiveDate: 'December 22, 2026',
+    version: '2.5.0',
     category: 'consumer',
     sections: [
       {
@@ -39,11 +39,13 @@ export const LEGAL_DOCS: LegalDocument[] = [
         ]
       },
       {
-        heading: '3. Payment Terms — Pay on Delivery Policy',
-        content: 'IMPORTANT: Pay on Delivery (Cash on Delivery) is the primary checkout and payment settlement method upon initial launch. Buyers inspect delivered items upon physical arrival before paying the authorized courier.',
+        heading: '3. Payment Terms — Pay on Delivery or Anbarr Pay',
+        content: 'You choose how to pay at checkout. With Pay on Delivery you look at your order when it arrives, then pay in cash. With Anbarr Pay you pay first, and DealGuard holds your payment until you have your order, or until the artisan\'s job is done.',
         bullets: [
-          'No mobile money transfers (Orange Money / Afrimoney) are required or processed during initial physical dispatch.',
-          'All displayed product prices are in Sierra Leone New Leones (SLE) inclusive of standard provincial logistics charges shown at checkout.',
+          'When DealGuard pays the seller: when you give the delivery key or confirm that you have your order, or 3 days after delivery if you have not reported a problem.',
+          'Cancelling: you can cancel an order until the seller starts preparing it. Money you paid with Anbarr Pay goes back to your Anbarr Pay wallet.',
+          'If something is wrong: report it from your order within 14 days of delivery. ABU support looks at both sides and decides. A payment that DealGuard still holds stays held until then.',
+          'Prices are in the seller\'s currency: Sierra Leone New Leones (SLE) for sellers in Sierra Leone. The delivery fee is shown at checkout, before you order.',
           'Invoices and physical receipts are delivered alongside physical consignments.'
         ]
       },
@@ -67,8 +69,8 @@ export const LEGAL_DOCS: LegalDocument[] = [
     slug: 'privacy',
     title: 'Privacy Policy & Data Protection Statement',
     shortDescription: 'What ABU Marketplace collects, who can see it, and how to delete your account.',
-    effectiveDate: 'December 20, 2026',
-    version: '2.3.0',
+    effectiveDate: 'December 22, 2026',
+    version: '2.4.0',
     category: 'privacy',
     sections: [
       {
@@ -80,18 +82,19 @@ export const LEGAL_DOCS: LegalDocument[] = [
           'Sign-in and Device Records: When you signed in, and the type of device and browser you used.',
           'Location, only if you allow it: your phone or browser\'s approximate position, used on your device to choose the nearest delivery area. Only the chosen area is remembered, on your device.',
           'Photos and Listings: pictures and details you add to a listing or store are shown publicly with it.',
-          'Artisan Bookings: when you book an artisan, your name, mobile number, the job\'s location and what you describe are saved and sent to that artisan, so they can call you to agree a time.'
+          'Artisan Bookings: when you book an artisan, your name, mobile number, the job\'s location and what you describe are saved and sent to that artisan, so they can call you to agree a time.',
+          'Anbarr Pay: when you choose to pay with it, the mobile number you type and the amount go to Anbarr Pay, so you can approve the payment there. ABU never sees your PIN.'
         ]
       },
       {
         heading: '2. Zero Selling of Personal Data',
-        content: 'We do not sell, rent, monetize, or trade customer personal data to third parties. Customer contact details are shared only with the assigned provincial courier, to deliver an order, and with an artisan you book, to arrange the job.'
+        content: 'We do not sell, rent, monetize, or trade customer personal data to third parties. Your contact details are shared only with the seller and the courier of your order, to deliver it, and with an artisan you book, to arrange the job.'
       },
       {
         heading: '3. Who Can See Your Details',
-        content: 'We limit who can see your account and order details. Merchants cannot view other merchants\' sales records or private customer addresses.',
+        content: 'We limit who can see your account and order details. A seller sees the name, phone number and delivery address on the orders placed with them, and never another seller\'s orders.',
         bullets: [
-          'Buyer records are strictly private: only the purchasing customer and assigned courier can access order shipment details.',
+          'Your order is private: only you, its seller, its courier and ABU support can see who it is for. Someone who has only your tracking number sees where the parcel is.',
           'Merchants can only open their own storefront, products and orders.',
           'Only authorised ABU staff can open customer records, and only to help with an order or account.'
         ]
@@ -100,9 +103,10 @@ export const LEGAL_DOCS: LegalDocument[] = [
         heading: '4. Seeing Your Details and Deleting Your Account',
         content: `You can see your orders in your account at any time. You can delete your account yourself, on the website or in the ABU app: open your account and choose Delete account. The steps are also at www.abumarketplace.shop/delete-account. For any question about your details, call ${SITE_CONTACT.phoneDisplay} or visit us at ${SITE_CONTACT.addressLine}.`,
         bullets: [
-          'Deleted at once: your profile (name, email address, phone number and picture), your sign-in, your notifications, your reviews and star ratings, and items you listed for sale on your own.',
+          'Deleted at once: your profile (name, email address, phone number and picture), your sign-in, your notifications, your reviews and star ratings, your details in artisan bookings, and items you listed for sale on your own.',
           'Kept by the stores that sold them: your past orders, their payments and any disputes about them, without your name, email address, phone number or delivery address.',
-          'Finish first: an order still on its way, a live store, or a sale of your own item that has not been delivered yet.'
+          'Kept by the other person: past artisan jobs, without your details.',
+          'Finish first: an order still on its way, a live store, a sale of your own item that has not been delivered yet, or money in your ABU wallet.'
         ]
       }
     ]

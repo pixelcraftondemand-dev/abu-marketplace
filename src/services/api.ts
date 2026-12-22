@@ -1,8 +1,9 @@
-import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService } from '../types';
+import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, PaymentMethod, CartItem, VendorStore, BlueCollarService, ServiceJob } from '../types';
 import { SITE_CONTACT } from '../lib/contact';
 import { wantsToSell } from '../lib/sellIntent';
 import type { DeletionBlocker } from '../lib/accountDeletion';
-import type { CountryCode, ExchangeRates } from '../lib/westAfrica';
+import type { RunKey } from '../lib/riderRuns';
+import type { CountryCode, CurrencyCode, ExchangeRates } from '../lib/westAfrica';
 
 type ClerkTokenOptions = { skipCache?: boolean };
 
@@ -284,7 +285,15 @@ export interface MerchantSaleRow {
   phone?: string;
   streetAddress?: string;
   destinationName?: string;
+  paymentMethod?: string;
   awaitingPayment?: boolean;
+  /** Where the whole order stands: a reported or cancelled one cannot be moved on. */
+  orderStatus?: string;
+  /** DealGuard is holding the buyer's payment until delivery. */
+  paymentHeld?: boolean;
+  riderPhone?: string;
+  /** Opens this delivery on the rider's phone, while there is one to make. */
+  riderCode?: string;
   /** The same milestone list the buyer's tracker shows. */
   timeline: TrackingTimeline;
 }
@@ -316,6 +325,8 @@ export interface SellerWithdrawal {
   note: string;
   createdAt: string;
   decidedAt: string | null;
+  /** Who is asking, for the staff who send the money. */
+  sellerName?: string;
 }
 export interface SellerWallet {
   availableSLE: number;
@@ -342,34 +353,48 @@ export interface AdminOrderRow {
   id: string;
   trackingNumber: string;
   recipientName: string;
+  phone: string;
   destinationId: string;
+  destinationName: string;
   orderStatus: string;
+  totalSLE: number;
+  currency: CurrencyCode;
+  /** Where the money is: 'cash' at the door, 'waiting' for the buyer, 'held' by DealGuard, or done. */
+  payment: 'cash' | 'waiting' | 'held' | 'paid' | 'refunded';
   riderName: string | null;
   riderPhone: string | null;
+  /** Opens the delivery on the rider's phone; empty once the order is closed. */
+  riderCode: string;
   deliveryConfirmedBy: string | null;
   createdAt: string;
 }
 
-/** One delivery in a rider's queue, with everything needed to hand it over. */
+/** One delivery a rider was sent, with everything needed to hand it over. */
 export interface RiderRun {
   id: string;
+  /** What lets this rider act on the delivery. */
+  code: string;
   trackingNumber: string;
+  orderStatus: string;
   recipientName: string;
+  /** Where it goes. Empty once the delivery is closed. */
   phone: string;
-  destinationId: string;
   streetAddress: string;
   landmark: string;
-  orderStatus: string;
-  paymentMethod: string;
-  totalSLE: number;
-  riderName: string;
-  riderPhone: string;
-  dispatchedAt: string | null;
-  deliveredAt: string | null;
-  deliveryConfirmedBy: string | null;
-  createdAt: string;
+  destinationId: string;
+  destinationName: string;
   itemsSummary: string;
   quantity: number;
+  currency: CurrencyCode;
+  /** Cash to take at the door; null when it is already paid. */
+  collectSLE: number | null;
+  /** DealGuard holds the payment, so only the buyer's key closes this delivery. */
+  needsKey: boolean;
+  /** Who the parcel is collected from. */
+  sellers: Array<{ name: string; phone: string; place: string }>;
+  dispatchedAt: string | null;
+  deliveredAt: string | null;
+  createdAt: string;
 }
 
 /** One GPS fix from a rider's phone. */
@@ -400,10 +425,44 @@ export interface DisputeRow {
   reason: string;
   status: DisputeStatus;
   resolution: string | null;
-  resolved_by: string | null;
   resolved_at: string | null;
   created_at: string;
+  /** The order it is about, with what support needs to decide. */
+  order: {
+    trackingNumber: string;
+    kind: string;
+    stoodAt: string;
+    totalSLE: number;
+    refundedSLE: number;
+    currency: string;
+    paymentMethod: string;
+    /** DealGuard still holds the payment, so support can send it either way. */
+    held: boolean;
+    buyerName: string;
+    buyerPhone: string;
+    items: Array<{ title: string; quantity: number; amountSLE: number; status: string }>;
+    sellers: Array<{ name: string; phone: string; email: string }>;
+  } | null;
 }
+
+/** Where the money is after an order or job is cancelled. */
+export type RefundState = 'none' | 'returned' | 'pending';
+
+/** What the signed-in person booked, and what they were booked for. */
+export interface MyBookings {
+  bookings: ServiceJob[];
+  jobs: ServiceJob[];
+  /** They have a service on ABU, so the artisan's side is shown even while it is empty. */
+  isArtisan: boolean;
+}
+
+/** One step on a booking; `reprice` and `give_up` go out as `price` and `decline`. */
+export type BookingStep =
+  | { action: 'accept'; price?: number; note?: string }
+  | { action: 'price'; price: number; note?: string }
+  | { action: 'decline' | 'report'; reason: string }
+  | { action: 'start' | 'finish' | 'cancel' | 'confirm' }
+  | { action: 'review'; rating: number; comment: string };
 
 /** One published buyer review: stars, comment and date, never the buyer's identity. */
 export interface StoreReview {
@@ -537,18 +596,6 @@ export const api = {
     }
   },
 
-  // 2. Add product (Merchant Hub: Store or Single Item)
-  async createProduct(productData: Partial<Product>): Promise<Product> {
-    const res = await authFetch('/api/products', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(productData),
-    });
-    if (!res.ok) return throwApiError(res, 'Failed to create product');
-    const data = await res.json();
-    return data.data;
-  },
-
   /**
    * The visitor's West African country (from their connection, when it is one of the
    * 16), the countries ABU has launched in, and today's exchange rates. Null when the
@@ -602,7 +649,7 @@ export const api = {
     buyerId?: string;
     /** Stable per checkout attempt, so a retried submission cannot duplicate the order. */
     idempotencyKey?: string;
-    /** The mobile-money number that pays, when it differs from the delivery phone. */
+    /** The Anbarr Pay number whose app is asked to approve the payment. */
     paymentPhone?: string;
   }): Promise<Order & { payment?: OrderPaymentView | null }> {
     // Every order belongs to a signed-in buyer, so it waits for the session token rather than
@@ -688,22 +735,22 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not confirm the delivery');
   },
 
-  /** Rider collects a packed run, which moves the order into transit. */
-  async markRiderPickedUp(orderId: string, riderPhone: string): Promise<void> {
+  /** Rider collects a packed parcel, which puts the order on its way. */
+  async markRiderPickedUp(orderId: string, code: string): Promise<void> {
     const res = await fetch(`/api/rider/orders/${encodeURIComponent(orderId)}/pickup`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ riderPhone }),
+      body: JSON.stringify({ code }),
     });
     if (!res.ok) await throwApiError(res, 'Could not start this delivery');
   },
 
-  /** Rider confirms the handover with the phone number assigned to the delivery. */
-  async confirmRiderDelivery(orderId: string, riderPhone: string): Promise<void> {
+  /** Rider hands over an order that is paid in cash. */
+  async confirmRiderDelivery(orderId: string, code: string): Promise<void> {
     const res = await fetch(`/api/rider/orders/${encodeURIComponent(orderId)}/confirm`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ riderPhone }),
+      body: JSON.stringify({ code }),
     });
     if (!res.ok) await throwApiError(res, 'Could not confirm the handover');
   },
@@ -719,17 +766,20 @@ export const api = {
   },
 
   /**
-   * Confirms a handover with the buyer's 5-character key. The assigned rider sends their
-   * dispatch phone, so this works without a signed-in session on the road.
+   * Confirms a handover with the buyer's 5-character key. A seller who brings the parcel sends
+   * their session; a rider on the road needs none and gives the delivery's own code instead.
+   * `complete` is false while another seller's part is still coming.
    */
-  async verifyDeliveryKey(orderId: string, key: string, riderPhone?: string): Promise<{ message: string }> {
-    // A signed-in buyer sends their session; a rider on the road authenticates with the
-    // phone number assigned to the delivery instead.
+  async verifyDeliveryKey(
+    orderId: string,
+    key: string,
+    riderCode?: string,
+  ): Promise<{ message: string; data: { complete: boolean } }> {
     const optionalHeaders = await optionalAuthHeaders();
     const res = await fetch(`/api/orders/${encodeURIComponent(orderId)}/verify-delivery-key`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...optionalHeaders },
-      body: JSON.stringify({ key, riderPhone }),
+      body: JSON.stringify({ key, riderCode }),
     });
     if (!res.ok) await throwApiError(res, 'Could not confirm the delivery key');
     return res.json();
@@ -749,26 +799,35 @@ export const api = {
    * The buyer cancels an order. DealGuard allows it only before a seller starts preparing
    * it; the server's refusal explains why, and a held payment is refunded automatically.
    */
-  async cancelOrder(orderId: string): Promise<{ message: string; refunded: boolean }> {
+  async cancelOrder(orderId: string): Promise<{ refund: RefundState }> {
     const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/cancel`, { method: 'POST' });
     if (!res.ok) await throwApiError(res, 'Could not cancel the order');
     const data = await res.json();
-    return { message: data.message || 'Order cancelled.', refunded: Boolean(data?.data?.refunded) };
+    return { refund: (data?.data?.refund as RefundState) || 'none' };
   },
 
-  /** Admin: close a dispute, refunding the buyer or releasing funds to the vendor. */
+  /**
+   * Admin: close a dispute. Resolving gives the buyer `refundAmount` back (everything held when
+   * it is left out) and pays the seller the rest. Answers with what happened, in words.
+   */
   async closeAdminDispute(
     disputeId: string,
-    action: 'resolve' | 'dismiss',
-    resolution = '',
-    settleInEscrow = true,
-  ): Promise<void> {
+    decision: {
+      action: 'resolve' | 'dismiss';
+      resolution: string;
+      refundAmount?: number;
+      /** False when buyer and seller settled the money outside ABU. */
+      settleInEscrow?: boolean;
+    },
+  ): Promise<string> {
     const res = await authFetch(`/api/admin/disputes/${encodeURIComponent(disputeId)}`, {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action, resolution, settleInEscrow }),
+      body: JSON.stringify(decision),
     });
     if (!res.ok) await throwApiError(res, 'Could not close the dispute');
+    const data = await res.json();
+    return String(data.message || 'Report closed.');
   },
 
   /** Admin: every buyer dispute, newest first, optionally filtered by status. */
@@ -790,22 +849,26 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not save your rating');
   },
 
-  /** Rider: the runs assigned to this phone number, newest first. */
-  async getRiderRuns(phone: string): Promise<RiderRun[]> {
-    const res = await fetch(`/api/rider/orders?phone=${encodeURIComponent(phone)}`);
-    if (!res.ok) await throwApiError(res, 'Could not load your runs');
+  /** Rider: the deliveries they were sent, newest first. A code that does not fit opens nothing. */
+  async getRiderRuns(runs: RunKey[]): Promise<RiderRun[]> {
+    const res = await fetch('/api/rider/runs', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ runs }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not load your deliveries');
     const data = await res.json();
     return (data.data || []) as RiderRun[];
   },
 
   /**
-   * Upload the rider's GPS position for one run. The assigned phone number authorises the
+   * Upload the rider's GPS position for one delivery. The delivery's code authorises the
    * write, so this works on the road without a signed-in session. It throws so the rider
    * page can keep the fix and retry on a weak connection.
    */
   async uploadRiderPosition(
     orderId: string,
-    riderPhone: string,
+    code: string,
     latitude: number,
     longitude: number,
     accuracy?: number,
@@ -813,7 +876,7 @@ export const api = {
     const res = await fetch('/api/rider/positions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ orderId, riderPhone, latitude, longitude, accuracy }),
+      body: JSON.stringify({ orderId, code, latitude, longitude, accuracy }),
     });
     if (!res.ok) await throwApiError(res, 'Could not upload rider position');
   },
@@ -826,9 +889,15 @@ export const api = {
     return data.data as RiderLocationSnapshot;
   },
 
+  /**
+   * One order by its tracking number. Its own buyer gets every detail; anyone else who has the
+   * number sees only where the parcel is.
+   */
   async getOrder(trackingNumber: string): Promise<Order | null> {
     try {
-      const res = await fetch(`/api/orders/${encodeURIComponent(trackingNumber)}`);
+      const res = await fetch(`/api/orders/${encodeURIComponent(trackingNumber)}`, {
+        headers: await optionalAuthHeaders(),
+      });
       // Handle non-JSON error responses from the server
       if (!res.ok) {
         const text = await res.text();
@@ -879,6 +948,21 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'The payment could not be started. Please try again.');
     const data = await res.json();
     return data.data;
+  },
+
+  /**
+   * Sends an order's payment to the Anbarr Pay app of the account with this number, where the
+   * buyer approves it with their PIN. Nobody signs in to Anbarr Pay on this page.
+   */
+  async askForApproval(orderId: string, phone: string): Promise<OrderPaymentView> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/payment/approval`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ phone }),
+    });
+    if (!res.ok) return throwApiError(res, 'The payment could not be started. Please try again.');
+    const data = await res.json();
+    return data.data.payment as OrderPaymentView;
   },
 
   // 7. Vendor Stores API
@@ -947,17 +1031,6 @@ export const api = {
       console.warn('API error fetching product reviews:', err);
       return null;
     }
-  },
-
-  async createStore(storeData: Partial<VendorStore>): Promise<VendorStore> {
-    const res = await authFetch('/api/stores', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(storeData),
-    });
-    if (!res.ok) return throwApiError(res, 'Failed to create store');
-    const data = await res.json();
-    return data.data;
   },
 
   /**
@@ -1186,18 +1259,6 @@ export const api = {
     return String(data.data?.dataUrl ?? '');
   },
 
-  /** Merchant AI: starts Abu Merchant Pro from the supplied mobile-money wallet. */
-  async startAiUpgrade(input: { provider: 'orange' | 'afrimoney'; phone: string }): Promise<AiProEntitlement> {
-    const res = await authFetch('/api/ai/upgrade', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(input),
-    });
-    if (!res.ok) return throwApiError(res, 'Could not start the subscription');
-    const data = await res.json();
-    return data.data.pro as AiProEntitlement;
-  },
-
   /** Merchant: mark their lines of an order as dispatched or delivered. */
   async updateMerchantOrderStatus(
     orderId: string,
@@ -1216,6 +1277,21 @@ export const api = {
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not update the order');
     return data.data;
+  },
+
+  /**
+   * Merchant: they cannot send their part of an order. The buyer is told why and gets that
+   * money back. Answers with what happened, in words.
+   */
+  async declineMerchantOrder(orderId: string, input: { reason: string; outOfStock: boolean }): Promise<string> {
+    const res = await authFetch(`/api/merchant/orders/${encodeURIComponent(orderId)}/decline`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not update the order');
+    const data = await res.json();
+    return String(data.message || '');
   },
 
   /** Merchant: record that a courier could not complete the delivery. */
@@ -1426,17 +1502,6 @@ export const api = {
     }
   },
 
-  async createService(serviceData: Partial<BlueCollarService>): Promise<BlueCollarService> {
-    const res = await authFetch('/api/services', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(serviceData),
-    });
-    if (!res.ok) return throwApiError(res, 'Failed to create service');
-    const data = await res.json();
-    return data.data;
-  },
-
   /**
    * Sends a booking request to the artisan. It needs a signed-in customer, and it throws an
    * ApiError when the request did not reach the artisan, so the form never claims a booking
@@ -1449,6 +1514,7 @@ export const api = {
     location: string;
     preferredTime: string;
     issueDescription: string;
+    paymentMethod: 'cash' | 'anbarr';
   }): Promise<BookingResult> {
     const res = await authFetch('/api/services/book', {
       method: 'POST',
@@ -1458,6 +1524,48 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'We could not send your request. Please try again.');
     const data = await res.json();
     return data.data as BookingResult;
+  },
+
+  /** What the signed-in person booked, and the jobs they were booked for. */
+  async getBookings(): Promise<MyBookings> {
+    const res = await authFetch('/api/bookings');
+    if (!res.ok) return throwApiError(res, 'Could not load your bookings. Please try again.');
+    const data = await res.json();
+    return data.data as MyBookings;
+  },
+
+  /** Takes one step on a booking and answers with the booking as it now stands. */
+  async stepBooking(
+    bookingId: string,
+    step: BookingStep,
+  ): Promise<{ job: ServiceJob; outcome?: { refund?: RefundState; paid?: 'none' | 'released' | 'release_pending' } }> {
+    const { action, ...body } = step;
+    const res = await authFetch(`/api/bookings/${encodeURIComponent(bookingId)}/${action}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) return throwApiError(res, 'That did not work. Please try again.');
+    const data = await res.json();
+    return { job: data.data as ServiceJob, outcome: data.outcome };
+  },
+
+  /** An artisan's reviews, written by customers after a real job. */
+  async getServiceReviews(
+    serviceId: string,
+  ): Promise<{ reviews: StoreReview[]; rating: number; count: number } | null> {
+    try {
+      const res = await fetch(`/api/services/${encodeURIComponent(serviceId)}/reviews`);
+      if (!res.ok) return null;
+      const data = await res.json();
+      return {
+        reviews: (data.data || []) as StoreReview[],
+        rating: Number(data.summary?.rating) || 0,
+        count: Number(data.summary?.reviews) || 0,
+      };
+    } catch {
+      return null;
+    }
   },
 
   // 9. Interactive Chatbot Q&A API
@@ -1540,92 +1648,26 @@ export const api = {
     }
   },
 
-  // 10. Standard CMS Operations
-  async updateProduct(id: string, updates: Partial<Product>): Promise<Product | null> {
-    try {
-      const res = await authFetch(`/api/products/${encodeURIComponent(id)}`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(updates),
-      });
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to update product');
-      }
-      const data = await res.json();
-      return data.data;
-    } catch (err) {
-      console.warn('API error updating product:', err);
-      return null;
-    }
+  // 10. Listings already on ABU
+  /** The owner changes their single item or service; ABU staff can correct any listing. */
+  async editListing(id: string, changes: Record<string, unknown>): Promise<Record<string, unknown>> {
+    const res = await authFetch(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(changes),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not save your changes. Please try again.');
+    const data = await res.json();
+    return data.data as Record<string, unknown>;
   },
 
-  async deleteProduct(id: string): Promise<boolean> {
-    try {
-      const res = await authFetch(`/api/products/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-      });
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to delete product');
-      }
-      return res.ok;
-    } catch (err) {
-      console.warn('API error deleting product:', err);
-      return false;
-    }
-  },
-
-  async duplicateProduct(id: string): Promise<Product | null> {
-    try {
-      const res = await authFetch(`/api/products/${encodeURIComponent(id)}/duplicate`, {
-        method: 'POST',
-      });
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to duplicate product');
-      }
-      const data = await res.json();
-      return data.data;
-    } catch (err) {
-      console.warn('API error duplicating product:', err);
-      return null;
-    }
-  },
-
-  async resetCatalog(): Promise<boolean> {
-    try {
-      const res = await authFetch('/api/cms/reset', {
-        method: 'POST',
-      });
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to reset catalog');
-      }
-      return res.ok;
-    } catch (err) {
-      console.warn('API error resetting catalog:', err);
-      return false;
-    }
-  },
-
-  async getMediaAssets(): Promise<Array<{ fileName: string; url: string; usedBy: any }>> {
-    try {
-      const res = await authFetch('/api/cms/media');
-      // Handle non-JSON error responses from the server
-      if (!res.ok) {
-        const text = await res.text();
-        throw new Error(text || 'Failed to fetch media assets');
-      }
-      const data = await res.json();
-      return data.data || [];
-    } catch (err) {
-      console.warn('API error fetching media assets:', err);
-      return [];
-    }
+  /** Takes a listing off ABU. Staff say why, and the seller is told. */
+  async takeDownListing(id: string, reason = ''): Promise<void> {
+    const res = await authFetch(`/api/listings/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not take the listing down. Please try again.');
   },
 };

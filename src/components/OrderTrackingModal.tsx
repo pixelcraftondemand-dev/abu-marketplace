@@ -1,36 +1,21 @@
-import React, { Suspense, lazy, useEffect, useState } from 'react';
-import { 
-  X, 
-  Search, 
-  PackageCheck, 
-  CheckCircle2, 
-  Clock, 
-  ShieldCheck,
-  Truck,
-  MapPin,
-  Star,
-  KeyRound,
-  Eye,
-  EyeOff
-} from 'lucide-react';
-import { Order, UserProfile } from '../types';
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { CheckCircle2, Clock, Eye, EyeOff, KeyRound, MapPin, PackageCheck, Phone, Search, Truck, X } from 'lucide-react';
+import type { Order, UserProfile } from '../types';
 import { api, type RiderLocationSnapshot } from '../services/api';
+import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { SITE_CONTACT } from '../lib/contact';
+import { courierEta, formatAge, formatDeliveryWindow, formatMinutes, isStaleFix, scheduleState } from '../lib/liveEta';
+import { i18nKey, t } from '../lib/i18n';
+import { closedReason, orderReached, orderStatusLabel, orderStopped } from '../lib/orderMilestones';
+import { isOnlineMethod, isWaitingForPayment, paymentMethodLabel } from '../lib/paymentMethods';
+import { formatMoney } from '../lib/westAfrica';
+import { CopyCode } from './CopyCode';
+import { ActionButton, RatingForm, ReasonForm, actionButton } from './FeedbackForms';
+import { OnlinePayment } from './OnlinePayment';
+import { OrderMilestones } from './OrderMilestones';
+
 // The map library is large; it loads only when a rider is actually on the way.
 const LiveTrackingMap = lazy(() => import('./LiveTrackingMap'));
-import {
-  courierEta,
-  formatAge,
-  formatDeliveryWindow,
-  formatMinutes,
-  isStaleFix,
-  scheduleState,
-} from '../lib/liveEta';
-import { i18nKey, t } from '../lib/i18n';
-import { isOnlineMethod, isWaitingForPayment, paymentMethodLabel } from '../lib/paymentMethods';
-import { OnlinePayment } from './OnlinePayment';
-import { CopyCode } from './CopyCode';
-import { OrderMilestones } from './OrderMilestones';
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -38,31 +23,40 @@ interface OrderTrackingModalProps {
   onClose: () => void;
   /** The signed-in buyer, allowed to confirm receipt of their own order. */
   currentUser?: UserProfile | null;
-  /** Opens the courier's run queue for riders who reach the tracker. */
-  onOpenRiderQueue?: () => void;
+  /** Called when this buyer paid, cancelled, received or reported something here. */
+  onOrderChanged?: () => void;
 }
 
-/** The fulfilment stages, in order, as the order status moves through them. */
-const STAGES: Array<{ status: Order['orderStatus']; title: string }> = [
-  { status: 'placed', title: i18nKey('Order Placed') },
-  { status: 'packed', title: i18nKey('Packed by Merchant') },
-  { status: 'in_transit', title: i18nKey('In Transit via Courier') },
-  { status: 'delivered', title: i18nKey('Delivered') },
+/** The stages a parcel moves through, in order. */
+const STAGES = [
+  { event: 'placed', title: i18nKey('Order Placed') },
+  { event: 'packed', title: i18nKey('Packed by Merchant') },
+  { event: 'dispatched', title: i18nKey('In Transit via Courier') },
+  { event: 'delivered', title: i18nKey('Delivered') },
 ];
 
-/** When the rider's last GPS fix was sent, in the buyer's local time. */
-function formatFixTime(iso: string): string {
-  const date = new Date(iso);
+/** Support looks into a delivered order for this long. */
+const REPORT_WITHIN_MS = 14 * 24 * 60 * 60 * 1000;
+
+const CARD = 'rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26]';
+const CARD_TITLE = 'text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8]';
+const MUTED = 'text-[#5B6874] dark:text-slate-400';
+const ERROR = 'rounded bg-[#ffdad6] p-2 text-xs font-semibold text-[#ba1a1a] dark:bg-red-950/40 dark:text-red-300';
+
+function momentOf(at: string | null | undefined): string | null {
+  const date = new Date(at || '');
   return Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    ? null
+    : date.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-const STATUS_LABELS: Record<Order['orderStatus'], string> = {
-  placed: i18nKey('Order placed'),
-  packed: i18nKey('Packed'),
-  in_transit: i18nKey('In Transit'),
-  delivered: i18nKey('Delivered'),
+/** What became of the buyer's money, once an order was cancelled or support gave some back. */
+const MoneyBack: React.FC<{ order: Order }> = ({ order }) => {
+  if (order.refundPending) return <>{t('Your refund is on its way to your Anbarr Pay wallet.')}</>;
+  if (order.refundedSLE) {
+    return <>{t('{amount} is back in your Anbarr Pay wallet.', { amount: formatMoney(order.refundedSLE, order.currency) })}</>;
+  }
+  return order.orderStatus === 'cancelled' ? <>{t('Nothing was charged.')}</> : null;
 };
 
 export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
@@ -70,214 +64,58 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
   activeOrder,
   onClose,
   currentUser,
-  onOpenRiderQueue,
+  onOrderChanged,
 }) => {
-  const [searchCode, setSearchCode] = useState(activeOrder ? activeOrder.trackingNumber : '');
-  const [selectedOrder, setSelectedOrder] = useState<Order | null>(
-    activeOrder || (orders.length > 0 ? orders[0] : null)
-  );
-
+  const [searchCode, setSearchCode] = useState(activeOrder?.trackingNumber ?? '');
+  const [order, setOrder] = useState<Order | null>(activeOrder ?? orders[0] ?? null);
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
-  const [isConfirming, setIsConfirming] = useState(false);
-  const [confirmError, setConfirmError] = useState('');
-  const [showRiderForm, setShowRiderForm] = useState(false);
-  const [riderPhone, setRiderPhone] = useState('');
-  const [rating, setRating] = useState(0);
-  const [ratingComment, setRatingComment] = useState('');
-  const [isRating, setIsRating] = useState(false);
-  const [ratingError, setRatingError] = useState('');
-  const [ratingMessage, setRatingMessage] = useState('');
-  const [riderTrack, setRiderTrack] = useState<RiderLocationSnapshot | null>(null);
-  const [liveTrackingError, setLiveTrackingError] = useState('');
   // Ticks every 30 s so "updated 2 min ago" and the on-schedule badge stay true while open.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  const [isReportOpen, setIsReportOpen] = useState(false);
-  const [isCancelling, setIsCancelling] = useState(false);
-  const [cancelMessage, setCancelMessage] = useState('');
-  const [cancelError, setCancelError] = useState('');
-  const [reportReason, setReportReason] = useState('');
-  const [isReporting, setIsReporting] = useState(false);
-  const [reportError, setReportError] = useState('');
-  const [reportDone, setReportDone] = useState(false);
-  const [buyerKey, setBuyerKey] = useState<string | null>(null);
-  const [isKeyVisible, setIsKeyVisible] = useState(false);
-  const [isKeyLoading, setIsKeyLoading] = useState(false);
-  const [keyError, setKeyError] = useState('');
 
-  // A different order starts with an empty rating form; the saved rating lives on the
-  // store, not in this dialog.
+  /** Re-reads the open order, so the screen shows what was just written or just happened. */
+  const code = order?.trackingNumber;
+  const refresh = useCallback(async () => {
+    if (!code) return;
+    const fresh = await api.getOrder(code);
+    if (fresh) setOrder((current) => (current?.trackingNumber === code ? fresh : current));
+  }, [code]);
+
+  // The list this opened from carries no timeline; the tracker's own read does.
+  const needsDetail = Boolean(order && !order.timeline);
   useEffect(() => {
-    setRating(0);
-    setRatingComment('');
-    setRatingError('');
-    setRatingMessage('');
-    setIsReportOpen(false);
-    setReportReason('');
-    setReportError('');
-    setReportDone(false);
-    setBuyerKey(null);
-    setIsKeyVisible(false);
-    setKeyError('');
-  }, [selectedOrder?.id]);
+    if (needsDetail) void refresh();
+  }, [needsDetail, refresh]);
+  const moving = Boolean(order && ['placed', 'packed', 'in_transit', 'disputed'].includes(order.orderStatus));
+  useVisibilityRefresh(
+    useCallback(() => (moving ? refresh() : undefined), [moving, refresh]),
+    30_000,
+  );
 
-  // A different order starts with no courier on the map.
-  useEffect(() => {
-    setRiderTrack(null);
-    setLiveTrackingError('');
-  }, [selectedOrder?.id]);
-
-  // Follow the courier while the parcel is on the road. Once it is delivered the polling
-  // stops, but the last recorded fix is fetched once so the buyer can still see where it
-  // was handed over.
-  useEffect(() => {
-    if (!currentUser || !selectedOrder?.id) return;
-    const status = selectedOrder.orderStatus;
-    const live = status === 'in_transit';
-    if (!live && status !== 'delivered') return;
-    let cancelled = false;
-    const load = async () => {
-      try {
-        const snapshot = await api.getRiderLocation(selectedOrder.id);
-        if (cancelled) return;
-        setRiderTrack(snapshot);
-        setLiveTrackingError('');
-      } catch (err) {
-        if (cancelled) return;
-        setLiveTrackingError(err instanceof Error ? err.message : t('Could not load the courier map'));
-      }
-    };
-    void load();
-    if (!live) {
-      return () => {
-        cancelled = true;
-      };
-    }
-    const timer = window.setInterval(() => void load(), 15_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [currentUser, selectedOrder?.id, selectedOrder?.orderStatus]);
-
-  /** Re-reads the open order so the tracker shows the status that was just written. */
-  const refreshSelectedOrder = async (trackingNumber: string) => {
-    const fresh = await api.getOrder(trackingNumber);
-    if (fresh) setSelectedOrder(fresh);
+  const changed = async () => {
+    await refresh();
+    onOrderChanged?.();
   };
 
-  const handleConfirmReceipt = async () => {
-    if (!selectedOrder) return;
-    setIsConfirming(true);
-    setConfirmError('');
-    try {
-      await api.confirmOrderDelivery(selectedOrder.id);
-      await refreshSelectedOrder(selectedOrder.trackingNumber);
-    } catch (error) {
-      setConfirmError(error instanceof Error ? error.message : t('Could not confirm the delivery'));
-    } finally {
-      setIsConfirming(false);
-    }
-  };
-
-  const handleRiderConfirm = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selectedOrder) return;
-    setIsConfirming(true);
-    setConfirmError('');
-    try {
-      await api.confirmRiderDelivery(selectedOrder.id, riderPhone.trim());
-      await refreshSelectedOrder(selectedOrder.trackingNumber);
-      setShowRiderForm(false);
-    } catch (error) {
-      setConfirmError(error instanceof Error ? error.message : t('Could not confirm the handover'));
-    } finally {
-      setIsConfirming(false);
-    }
-  };
-
-  /** Reveals the key on demand; it is not fetched until the buyer asks for it. */
-  const handleShowDeliveryKey = async () => {
-    if (!selectedOrder) return;
-    if (buyerKey) {
-      setIsKeyVisible(true);
+  const trackCode = async (typed: string) => {
+    // A pasted number may carry spaces or a "Tracking #:" label; keep only the code.
+    const query = typed.toUpperCase().match(/ABU-[A-Z]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}/)?.[0] ?? typed.trim().toUpperCase();
+    if (!query) return;
+    setSearchError('');
+    const known = orders.find((candidate) => candidate.trackingNumber.toUpperCase() === query);
+    if (known) {
+      setOrder(known);
       return;
     }
-    setIsKeyLoading(true);
-    setKeyError('');
-    try {
-      const { deliveryKey } = await api.getBuyerDeliveryKey(selectedOrder.id);
-      setBuyerKey(deliveryKey);
-      setIsKeyVisible(true);
-    } catch (error) {
-      setKeyError(error instanceof Error ? error.message : t('Could not load your delivery key'));
-    } finally {
-      setIsKeyLoading(false);
-    }
-  };
-
-  /** Opens a dispute when the parcel never arrived or arrived wrong. */
-  /** DealGuard decides on the server; a refusal comes back with the reason to show. */
-  const handleCancelOrder = async () => {
-    if (!displayOrder || isCancelling) return;
-    if (!window.confirm(t('Cancel this order? Any payment held by DealGuard is refunded to you.'))) return;
-    setIsCancelling(true);
-    setCancelError('');
-    try {
-      const result = await api.cancelOrder(displayOrder.id);
-      setCancelMessage(result.message);
-      setSelectedOrder({ ...displayOrder, orderStatus: 'cancelled' as Order['orderStatus'] });
-    } catch (err) {
-      setCancelError(err instanceof Error ? err.message : t('Could not cancel the order.'));
-    } finally {
-      setIsCancelling(false);
-    }
-  };
-
-  const handleReportProblem = async (event: React.FormEvent) => {
-    event.preventDefault();
-    if (!selectedOrder) return;
-    if (reportReason.trim().length < 10) {
-      setReportError(t('Tell us what went wrong in at least 10 characters'));
-      return;
-    }
-    setIsReporting(true);
-    setReportError('');
-    try {
-      await api.reportOrderProblem(selectedOrder.id, reportReason.trim());
-      setReportDone(true);
-      setIsReportOpen(false);
-      setReportReason('');
-      await refreshSelectedOrder(selectedOrder.trackingNumber);
-    } catch (error) {
-      setReportError(error instanceof Error ? error.message : t('Could not report the problem'));
-    } finally {
-      setIsReporting(false);
-    }
-  };
-
-  /** Sends the buyer's stars to the server, which averages them onto the store page. */
-  const handleSubmitRating = async () => {
-    if (!selectedOrder || rating < 1) return;
-    setIsRating(true);
-    setRatingError('');
-    try {
-      await api.rateOrder(selectedOrder.id, rating, ratingComment.trim());
-      setRatingMessage(t('Thanks! Your review now shows on the store and on each item you bought.'));
-    } catch (error) {
-      setRatingError(error instanceof Error ? error.message : t('Could not save your rating'));
-    } finally {
-      setIsRating(false);
-    }
-  };
-
-  const handleSearch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await trackCode(searchCode);
+    setIsSearching(true);
+    const found = await api.getOrder(query);
+    if (found) setOrder(found);
+    else setSearchError(t('No active shipment found with tracking code: {query}', { query }));
+    setIsSearching(false);
   };
 
   /** Pastes the copied tracking number and tracks it straight away. */
@@ -295,113 +133,35 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
     setSearchError(t('Press and hold in the box, choose Paste, then Track.'));
   };
 
-  const trackCode = async (code: string) => {
-    // A pasted number may carry spaces or a "Tracking #:" label; keep only the code.
-    const query = (code.toUpperCase().match(/ABU-[A-Z]{2}-[A-Z0-9]{4}-[A-Z0-9]{4}/)?.[0] ?? code.trim().toUpperCase());
-    if (!query) return;
-    
-    setSearchError('');
-    setIsSearching(true);
-
-    // Check local memory first
-    const match = orders.find((o) => o.trackingNumber.toUpperCase().includes(query));
-    if (match) {
-      setSelectedOrder(match);
-      setIsSearching(false);
-      return;
-    }
-
-    // Query backend API
-    const remoteOrder = await api.getOrder(query);
-    if (remoteOrder) {
-      setSelectedOrder(remoteOrder);
-    } else {
-      setSearchError(t('No active shipment found with tracking code: {query}', { query }));
-    }
-    setIsSearching(false);
-  };
-
-  // The tracker reflects the order's real status. It never invents a sample shipment or
-  // marks a milestone complete before the merchant or courier has actually reached it.
-  const displayOrder = selectedOrder;
-  const stageIndex = displayOrder
-    ? Math.max(0, STAGES.findIndex((stage) => stage.status === displayOrder.orderStatus))
-    : -1;
-
-  // A stage's timestamp comes from the recorded milestone, not from the status alone, so
-  // the buyer sees when the merchant actually packed and dispatched the parcel.
-  const milestone = (status: string) =>
-    displayOrder?.timeline?.find((item) => item.status === status) || null;
-  const when = (status: string): string | null => {
-    const at = milestone(status)?.at;
-    return at
-      ? new Date(at).toLocaleString(undefined, {
-          month: 'short',
-          day: 'numeric',
-          hour: 'numeric',
-          minute: '2-digit',
-        })
-      : null;
-  };
-
-  const steps = displayOrder
-    ? STAGES.map((stage, index) => ({
-        title: t(stage.title),
-        desc:
-          stage.status === 'placed'
-            ? t('Payment method: {method}', { method: paymentMethodLabel(displayOrder.paymentMethod) })
-            : stage.status === 'packed'
-              ? milestone('packed')?.message || t('Preparing at {hub}', { hub: displayOrder.destination.hubName })
-              : stage.status === 'in_transit'
-                ? milestone('dispatched')?.message ||
-                  t('Courier has collected the parcel for the provincial run')
-                : t('Handed to the recipient at {address}', { address: displayOrder.streetAddress }),
-        time:
-          stage.status === 'placed'
-            ? when('placed') ||
-              (Number.isNaN(Date.parse(displayOrder.placedAt || ''))
-                ? displayOrder.placedAt || t('Placed')
-                : new Date(displayOrder.placedAt).toLocaleDateString())
-            : stage.status === 'delivered'
-              ? when('delivered') ||
-                (displayOrder.orderStatus === 'delivered' ? t('Delivered') : t(displayOrder.estimatedDelivery))
-              : (index <= stageIndex ? when(stage.status === 'in_transit' ? 'dispatched' : stage.status) : null) ||
-                (index <= stageIndex ? t('Reached') : t('Pending')),
-        completed: index <= stageIndex,
-      }))
-    : [];
-
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
-      <div 
+      <div
         className="relative bg-white dark:bg-[#111D27] text-[#1A242D] dark:text-[#F1F5F9] rounded-t-2xl sm:rounded-lg shadow-2xl max-w-2xl w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden max-h-[92svh] flex flex-col"
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
         <div className="bg-[#0B3B60] dark:bg-[#002541] text-white px-4 py-3 flex items-center justify-between shrink-0">
-          <div className="flex items-center gap-2">
-            <PackageCheck className="w-5 h-5 text-[#8df7c1]" />
-            <div>
-              <h2 className="font-bold text-sm sm:text-base">
-                {t('Fulfillment & Package Tracker')}
-              </h2>
-              <p className="text-[11px] text-[#cce6fe]">
-                {t('Live logistics tracking across Sierra Leone nodes')}
-              </p>
-            </div>
-          </div>
+          <h2 className="flex items-center gap-2 text-base font-bold">
+            <PackageCheck className="w-5 h-5 text-[#8df7c1]" aria-hidden="true" />
+            {t('Track order')}
+          </h2>
           <button
+            type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-white/10 text-white/80 hover:text-white flex items-center justify-center cursor-pointer"
             aria-label={t('Close order tracker')}
           >
-            <X className="w-5 h-5" />
+            <X className="w-5 h-5" aria-hidden="true" />
           </button>
         </div>
 
-        {/* Search / Select Order */}
-        <div className="p-4 bg-[#F4F6F8] border-b border-[#DCE1E5]">
-          <form onSubmit={handleSearch} className="flex gap-2">
+        <div className="shrink-0 p-3 sm:p-4 bg-[#F4F6F8] border-b border-[#DCE1E5] dark:border-[#1E2E3D] dark:bg-[#0E1720]">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void trackCode(searchCode);
+            }}
+            className="flex gap-2"
+          >
             <div className="relative flex-1">
               <input
                 type="text"
@@ -424,7 +184,7 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               />
               <button
                 type="button"
-                onClick={pasteAndTrack}
+                onClick={() => void pasteAndTrack()}
                 className="absolute right-1.5 top-1/2 -translate-y-1/2 h-8 px-2.5 rounded-md bg-[#E9F0F7] text-[#0B3B60] text-xs font-bold hover:bg-[#d9e6f2] dark:bg-[#132536] dark:text-[#8df7c1] cursor-pointer"
               >
                 {t('Paste')}
@@ -435,606 +195,507 @@ export const OrderTrackingModal: React.FC<OrderTrackingModalProps> = ({
               disabled={isSearching}
               className="bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white px-4 h-11 rounded-lg text-sm font-bold transition-colors cursor-pointer flex items-center gap-1.5"
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
               <span>{isSearching ? t('Searching...') : t('Track')}</span>
             </button>
           </form>
 
           {searchError && (
-            <div className="mt-2 text-xs text-[#ba1a1a] bg-[#ffdad6] p-2 rounded font-semibold">
+            <p role="alert" className={`mt-2 ${ERROR}`}>
               {searchError}
-            </div>
+            </p>
           )}
 
-          {/* Quick list of past orders */}
-          {orders.length > 0 && (
+          {orders.length > 1 && (
             <div className="mt-2.5 flex items-center gap-1.5 overflow-x-auto text-[11px]">
-              <span className="text-[#5B6874] shrink-0 font-semibold">{t('Your orders:')}</span>
-              {orders.map((o) => (
+              <span className={`shrink-0 font-semibold ${MUTED}`}>{t('Your orders:')}</span>
+              {orders.map((candidate) => (
                 <button
-                  key={o.id}
+                  key={candidate.id}
+                  type="button"
                   onClick={() => {
-                    setSelectedOrder(o);
-                    setSearchCode(o.trackingNumber);
+                    setOrder(candidate);
+                    setSearchCode(candidate.trackingNumber);
+                    setSearchError('');
                   }}
-                  className={`px-2 py-0.5 rounded font-mono slashed-zero text-[11px] shrink-0 border transition-colors cursor-pointer ${
-                    displayOrder?.trackingNumber === o.trackingNumber
-                      ? 'bg-[#0B3B60] text-white border-[#0B3B60]'
-                      : 'bg-white text-[#0B3B60] border-[#DCE1E5] hover:border-[#0B3B60]'
+                  className={`shrink-0 cursor-pointer rounded border px-2 py-1 font-mono slashed-zero transition-colors ${
+                    order?.trackingNumber === candidate.trackingNumber
+                      ? 'border-[#0B3B60] bg-[#0B3B60] text-white'
+                      : 'border-[#DCE1E5] bg-white text-[#0B3B60] hover:border-[#0B3B60] dark:border-[#2A3E50] dark:bg-[#0E1C29] dark:text-slate-200'
                   }`}
                 >
-                  {o.trackingNumber}
+                  {candidate.trackingNumber}
                 </button>
               ))}
             </div>
           )}
         </div>
 
-        {/* Live Timeline Display */}
-        <div className="p-5 sm:p-6 max-h-[70svh] overflow-y-auto space-y-5">
-          {!displayOrder ? (
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6 space-y-4">
+          {order ? (
+            // Everything about one order lives in here, so a different order starts clean.
+            <TrackedOrder
+              key={order.id}
+              order={order}
+              now={now}
+              currentUser={currentUser}
+              onChanged={changed}
+            />
+          ) : (
             <div className="text-center py-10 px-4">
-              <PackageCheck className="w-10 h-10 text-[#71787f] mx-auto mb-3 opacity-40" />
-              <h3 className="font-bold text-sm text-[#1A242D]">{t('Track a shipment')}</h3>
-              <p className="text-xs text-[#5B6874] mt-1 max-w-sm mx-auto">
+              <PackageCheck className="w-10 h-10 text-[#71787f] mx-auto mb-3 opacity-40" aria-hidden="true" />
+              <h3 className="font-bold text-sm">{t('Track a shipment')}</h3>
+              <p className={`text-xs mt-1 max-w-sm mx-auto ${MUTED}`}>
                 {t('Enter the tracking number from your order receipt to see where the parcel is. Your tracking number was shown on the confirmation screen and emailed to you if you gave an address.')}
               </p>
             </div>
-          ) : (
-            <>
-              {/* The milestone line, first thing the buyer sees. */}
-              <OrderMilestones order={displayOrder} />
-
-              {/* Status summary banner */}
-              <div className="bg-[#eaf5ff] p-3.5 rounded border border-[#c1c8cf] flex flex-wrap items-center justify-between gap-3 text-xs">
-                <div>
-                  <div className="text-[10px] uppercase font-bold text-[#5B6874] tracking-wider">
-                    {t('Tracking Number')}
-                  </div>
-                  <CopyCode
-                    code={displayOrder.trackingNumber}
-                    className="text-base font-extrabold text-[#002541] hover:text-[#00875A]"
-                  />
-                  <div className="text-[#41474d] mt-0.5">
-                    {t('Destination:')}{' '}<strong className="text-[#002541]">{displayOrder.destination.name}</strong>
-                  </div>
-                </div>
-
-                <div className="text-right">
-                  <span
-                    className={`inline-block text-white font-bold text-[11px] px-2.5 py-0.5 rounded ${
-                      displayOrder.orderStatus === 'delivered' ? 'bg-[#0B3B60]' : 'bg-[#00875A]'
-                    }`}
-                  >
-                    {t(STATUS_LABELS[displayOrder.orderStatus])}
-                  </span>
-                  {(() => {
-                    if (displayOrder.orderStatus === 'delivered') return null;
-                    const state = scheduleState(displayOrder.eta, now);
-                    if (!state) return null;
-                    const tone =
-                      state === 'late'
-                        ? 'bg-amber-100 text-amber-800'
-                        : state === 'due_soon'
-                          ? 'bg-emerald-100 text-emerald-800'
-                          : 'bg-[#E9F0F7] text-[#0B3B60]';
-                    const label =
-                      state === 'late' ? t('Running late') : state === 'due_soon' ? t('Due now') : t('On schedule');
-                    return (
-                      <span className={`ml-1.5 inline-block text-[11px] font-bold px-2 py-0.5 rounded ${tone}`}>
-                        {label}
-                      </span>
-                    );
-                  })()}
-                  <div className="text-[11px] text-[#5B6874] mt-1">
-                    {displayOrder.orderStatus === 'delivered' ? t('Delivered on') : t('Estimated arrival:')}{' '}
-                    <strong className="text-[#1A242D]">{displayOrder.estimatedDelivery}</strong>
-                  </div>
-                </div>
-              </div>
-
-              {/* Paid online: the buyer can finish a payment they left, or see it arrived */}
-              {currentUser && isWaitingForPayment(displayOrder) ? (
-                <div className="rounded border border-[#DCE1E5] px-3">
-                  <OnlinePayment
-                    key={displayOrder.id}
-                    order={displayOrder}
-                    initialPayment={null}
-                    payerPhone={displayOrder.phone}
-                    onDone={setSelectedOrder}
-                  />
-                </div>
-              ) : (
-                isOnlineMethod(displayOrder.paymentMethod) &&
-                displayOrder.paymentStatus === 'paid' && (
-                  <p className="flex items-center gap-1.5 text-xs font-bold text-[#00875A]">
-                    <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    {t('Paid with {method}', { method: paymentMethodLabel(displayOrder.paymentMethod) })}
-                  </p>
-                )
-              )}
-
-              {/* Timeline Milestones */}
-              <div className="space-y-4 pl-2">
-                {steps.map((st, idx) => (
-                  <div key={idx} className="flex items-start gap-3 relative">
-                    {/* Vertical connecting line */}
-                    {idx < steps.length - 1 && (
-                      <div className="absolute left-3.5 top-7 bottom-0 w-0.5 bg-[#DCE1E5]" />
-                    )}
-
-                    {/* Step Circle */}
-                    <div className={`w-7 h-7 rounded-full flex items-center justify-center shrink-0 z-10 ${
-                      st.completed ? 'bg-[#00875A] text-white shadow-xs' : 'bg-slate-200 text-[#71787f]'
-                    }`}>
-                      {st.completed ? (
-                        <CheckCircle2 className="w-4 h-4" />
-                      ) : (
-                        <Clock className="w-4 h-4" />
-                      )}
-                    </div>
-
-                    {/* Step Details */}
-                    <div className="flex-1 pb-3">
-                      <div className="flex items-baseline justify-between">
-                        <h4 className={`text-xs font-bold ${st.completed ? 'text-[#1A242D]' : 'text-[#71787f]'}`}>
-                          {st.title}
-                        </h4>
-                        <span className="text-[10px] font-mono slashed-zero text-[#5B6874]">
-                          {st.time}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-[#5B6874] mt-0.5">
-                        {st.desc}
-                      </p>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              {displayOrder?.eta && displayOrder.orderStatus !== 'delivered' && (
-                <p className="flex flex-wrap items-center gap-1 text-[11px] font-semibold text-[#0B3B60]">
-                  <Clock className="w-3.5 h-3.5" aria-hidden="true" />
-                  {t('Expected')}{' '}{formatDeliveryWindow(displayOrder.eta, now)}
-                  {scheduleState(displayOrder.eta, now) === 'late' && (
-                    <span className="font-normal text-[#5B6874]">
-                      {' '}{t('· later than promised. Call the rider or support below if you need an update.')}
-                    </span>
-                  )}
-                </p>
-              )}
-
-              {/* Logistics Driver & Destination Info */}
-              <div className="bg-[#fafbfc] p-3.5 rounded border border-[#DCE1E5] text-xs space-y-2">
-                <h4 className="font-bold text-[#0B3B60] uppercase text-[11px] tracking-wider">
-                  {t('Local Delivery Dispatch Details')}
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[#41474d]">
-                  <div>
-                    <span className="text-[#5B6874]">{t('Recipient:')}</span> {displayOrder.recipientName}
-                  </div>
-                  <div>
-                    <span className="text-[#5B6874]">{t('Phone:')}</span> +232 {displayOrder.phone}
-                  </div>
-                  <div className="sm:col-span-2">
-                    <span className="text-[#5B6874]">{t('Street Address:')}</span> {displayOrder.streetAddress} {displayOrder.landmark && `(${displayOrder.landmark})`}
-                  </div>
-                  {displayOrder.riderName && (
-                    <div className="sm:col-span-2 flex items-center gap-1.5">
-                      <Truck className="w-3.5 h-3.5 text-[#00875A]" aria-hidden="true" />
-                      <span className="text-[#5B6874]">{t('Rider:')}</span> {displayOrder.riderName}
-                      {displayOrder.riderPhone ? ` · +232 ${displayOrder.riderPhone}` : ''}
-                    </div>
-                  )}
-                </div>
-                <div className="pt-2 border-t border-[#DCE1E5] flex items-center justify-between text-[11px] text-[#5B6874]">
-                  <div className="flex items-center gap-1.5 text-[#00875A] font-semibold">
-                    <ShieldCheck className="w-4 h-4" />
-                    <span>{t('Verified Carrier Handover')}</span>
-                  </div>
-                  <a
-                    href={`tel:${SITE_CONTACT.phoneE164}`}
-                    className="font-semibold transition-colors hover:text-[#00875A] hover:underline"
-                  >
-                    {t('Support line:')}{' '}{SITE_CONTACT.phoneDisplay}
-                  </a>
-                </div>
-              </div>
-
-              {/* Live courier map: Leaflet with OpenStreetMap tiles, fed by the rider's phone. */}
-              <div className="rounded border border-[#DCE1E5] overflow-hidden">
-                <div className="flex items-center justify-between gap-2 bg-[#F4F6F8] px-3 py-2 text-[11px] font-semibold text-[#0B3B60]">
-                  <span className="flex items-center gap-1.5">
-                    <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
-                    {t('Live courier map ·')}{' '}{displayOrder.destination.name}
-                  </span>
-                  {displayOrder.riderName && (
-                    <span className="truncate text-[#5B6874]">{displayOrder.riderName}</span>
-                  )}
-                </div>
-                {currentUser ? (
-                  riderTrack?.latest ? (
-                    <div>
-                      <Suspense fallback={<div className="h-56 w-full animate-pulse rounded-xl bg-[#EEF2F5] dark:bg-[#132536]" aria-hidden="true" />}>
-                        <LiveTrackingMap
-                          positions={
-                            riderTrack.history.length > 0 ? riderTrack.history : [riderTrack.latest]
-                          }
-                          riderName={riderTrack.riderName || displayOrder.riderName}
-                        />
-                      </Suspense>
-                      {(() => {
-                        const latest = riderTrack.latest;
-                        const stale = isStaleFix(latest.timestamp, now);
-                        const eta =
-                          displayOrder.orderStatus === 'in_transit'
-                            ? courierEta(latest, displayOrder.destination?.id)
-                            : null;
-                        return (
-                          <>
-                            {eta && !stale && (
-                              <p className="px-3 pt-2 text-xs font-bold text-[#0B3B60]">
-                                {eta.arriving
-                                  ? t('Your courier is in your area now. Keep your phone close.')
-                                  : t('About {roadKm} km from {name} · arriving in roughly {2}–{3}', { roadKm: eta.roadKm, name: displayOrder.destination.name, '2': formatMinutes(eta.minutes!.min), '3': formatMinutes(eta.minutes!.max) })}
-                              </p>
-                            )}
-                            {stale && displayOrder.orderStatus === 'in_transit' && (
-                              <p className="px-3 pt-2 text-[11px] font-semibold text-amber-700">
-                                {t('The courier\'s phone has not reported for a while (weak signal or data is common on the road). The pin shows where they were last seen.')}
-                              </p>
-                            )}
-                            <p className="px-3 py-1.5 text-[10px] text-[#5B6874]">
-                              {t('Last seen')}{' '}{formatAge(latest.timestamp, now)} ({formatFixTime(latest.timestamp)})
-                              {latest.accuracy ? t(' · within about {0} m', { '0': Math.round(latest.accuracy) }) : ''}
-                            </p>
-                          </>
-                        );
-                      })()}
-                    </div>
-                  ) : (
-                    <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5B6874]">
-                      {displayOrder.orderStatus === 'in_transit'
-                        ? t('Waiting for the courier to share a location. The map appears as soon as their phone sends the first fix.')
-                        : displayOrder.orderStatus === 'delivered'
-                          ? t('The courier did not share a location for this delivery.')
-                          : t('The live map turns on when the courier starts the delivery.')}
-                    </p>
-                  )
-                ) : (
-                  <p className="px-3 py-4 text-[11px] leading-relaxed text-[#5B6874]">
-                    {displayOrder.orderStatus === 'in_transit'
-                      ? t('Sign in with the account that placed this order to follow the courier live.')
-                      : t('Sign in to follow the courier on the live map once the parcel is on the way.')}
-                  </p>
-                )}
-                {liveTrackingError && (
-                  <p className="px-3 pb-2 text-[10px] font-semibold text-[#ba1a1a]">{liveTrackingError}</p>
-                )}
-              </div>
-
-              {/* The handover key, shown only on request because it is what releases the
-                  vendor's funds. The rider asks for it at the door. */}
-              {currentUser &&
-                ['paid_in_escrow', 'confirmed', 'packed', 'handed_to_rider', 'in_transit'].includes(
-                  displayOrder.orderStatus as string,
-                ) && (
-                  <div className="rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26]">
-                    <h4 className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                      <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
-                      {t('Your delivery key')}
-                    </h4>
-                    <p className="mt-1 text-[11px] leading-relaxed text-[#5B6874] dark:text-slate-400">
-                      {t('Give this 5-character key to the rider only when the parcel is in your hands. It confirms the handover and releases the vendor\'s payment.')}
-                    </p>
-                    {isKeyVisible && buyerKey ? (
-                      <div className="mt-2 flex flex-wrap items-center gap-2">
-                        <span
-                          aria-label={t('Delivery key')}
-                          className="rounded bg-[#F4F6F8] px-3 py-1.5 font-mono slashed-zero text-xl font-black tracking-[0.35em] text-[#0B3B60] dark:bg-[#15222E] dark:text-[#8df7c1]"
-                        >
-                          {buyerKey}
-                        </span>
-                        <button
-                          type="button"
-                          onClick={() => setIsKeyVisible(false)}
-                          className="flex items-center gap-1 text-[11px] font-bold text-[#0B3B60] hover:underline dark:text-[#38BDF8]"
-                        >
-                          <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
-                          {t('Hide')}
-                        </button>
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => void handleShowDeliveryKey()}
-                        disabled={isKeyLoading}
-                        className="mt-2 flex h-8 items-center gap-1.5 rounded bg-[#0B3B60] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#002541] disabled:opacity-50"
-                      >
-                        <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-                        {isKeyLoading ? t('Loading key…') : t('Show my delivery key')}
-                      </button>
-                    )}
-                    {keyError && (
-                      <p className="mt-2 rounded bg-[#ffdad6] p-2 text-[11px] font-semibold text-[#ba1a1a]">
-                        {keyError}
-                      </p>
-                    )}
-                  </div>
-                )}
-
-              {/* Handover confirmation: the buyer closes their own delivery, or the
-                  assigned rider closes it with the phone number on the run. */}
-              {displayOrder.orderStatus === 'delivered' ? (
-                <>
-                  <div className="bg-[#EEFCF4] border border-[#00875A]/35 rounded p-3.5 text-xs text-[#00704A]">
-                    <div className="flex items-center gap-1.5 font-bold">
-                      <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
-                      {t('Delivery confirmed')}
-                    </div>
-                    <p className="mt-1 text-[11px] leading-relaxed">
-                      {displayOrder.deliveryConfirmedBy === 'rider'
-                        ? t('Confirmed by the rider{0}.', { '0': displayOrder.riderName ? ` (${displayOrder.riderName})` : '' })
-                        : displayOrder.deliveryConfirmedBy === 'merchant'
-                          ? t('Confirmed by the merchant.')
-                          : t('Confirmed by the buyer.')}
-                    </p>
-                  </div>
-
-                  {/* The buyer's own rating of the delivered order. Its average is what
-                      the selling store shows in the directory and on its storefront. */}
-                  {currentUser && (
-                    <div className="bg-white dark:bg-[#0F1B26] border border-[#DCE1E5] dark:border-[#1E2E3D] rounded p-3.5 text-xs space-y-2">
-                      <h4 className="font-bold text-[#0B3B60] dark:text-[#38BDF8] uppercase text-[11px] tracking-wider">
-                        {t('Rate this order')}
-                      </h4>
-                      {ratingMessage ? (
-                        <p className="text-[11px] font-semibold text-[#00704A] dark:text-[#8df7c1]">
-                          {ratingMessage}
-                        </p>
-                      ) : (
-                        <>
-                          <p className="text-[11px] text-[#5B6874] dark:text-slate-400">
-                            {t('How was the item and the delivery? Your stars and comment show on each item in this order and on the store, without your name.')}
-                          </p>
-                          <div className="flex items-center gap-1" role="group" aria-label={t('Star rating')}>
-                            {[1, 2, 3, 4, 5].map((star) => (
-                              <button
-                                key={star}
-                                type="button"
-                                onClick={() => setRating(star)}
-                                aria-label={star === 1 ? t('1 star') : t('{count} stars', { count: star })}
-                                aria-pressed={rating === star}
-                                className="p-0.5 cursor-pointer transition-transform hover:scale-110"
-                              >
-                                <Star
-                                  className={`w-6 h-6 ${
-                                    star <= rating
-                                      ? 'fill-[#d97706] text-[#d97706]'
-                                      : 'text-[#9aa5af] dark:text-slate-500'
-                                  }`}
-                                />
-                              </button>
-                            ))}
-                            <span className="ml-1 text-[11px] font-semibold text-[#41474d] dark:text-slate-300">
-                              {rating > 0 ? `${rating}/5` : ''}
-                            </span>
-                          </div>
-                          <textarea
-                            value={ratingComment}
-                            onChange={(event) => setRatingComment(event.target.value)}
-                            maxLength={500}
-                            rows={2}
-                            placeholder={t('Anything other buyers should know? (optional)')}
-                            aria-label={t('Review comment')}
-                            className="w-full px-2 py-1.5 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] bg-white dark:bg-[#0E1720] text-xs text-[#1A242D] dark:text-slate-100 focus:border-[#0B3B60] dark:focus:border-[#38BDF8]"
-                          />
-                          <button
-                            type="button"
-                            onClick={handleSubmitRating}
-                            disabled={isRating || rating < 1}
-                            className="w-full h-9 rounded bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
-                          >
-                            {isRating ? t('Saving…') : t('Submit rating')}
-                          </button>
-                        </>
-                      )}
-                      {ratingError && (
-                        <p className="text-[11px] font-semibold text-[#ba1a1a] bg-[#ffdad6] rounded p-2">
-                          {ratingError}
-                        </p>
-                      )}
-                    </div>
-                  )}
-                </>
-              ) : (
-                <div className="bg-white border border-[#DCE1E5] rounded p-3.5 text-xs space-y-2">
-                  <h4 className="font-bold text-[#0B3B60] uppercase text-[11px] tracking-wider">
-                    {t('Confirm this delivery')}
-                  </h4>
-                  {currentUser ? (
-                    <button
-                      type="button"
-                      onClick={handleConfirmReceipt}
-                      disabled={isConfirming}
-                      className="w-full h-9 rounded bg-[#00875A] hover:bg-[#00704A] disabled:opacity-50 text-white text-xs font-bold cursor-pointer transition-colors"
-                    >
-                      {isConfirming ? t('Confirming…') : t('I received this order')}
-                    </button>
-                  ) : (
-                    <p className="text-[11px] text-[#5B6874]">
-                      {t('Sign in to the account that placed the order to confirm receipt.')}
-                    </p>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-3">
-                    <button
-                      type="button"
-                      onClick={() => setShowRiderForm((open) => !open)}
-                      className="text-[11px] font-semibold text-[#0B3B60] hover:underline cursor-pointer"
-                    >
-                      {t('Delivering this parcel?')}
-                    </button>
-                    {onOpenRiderQueue && (
-                      <button
-                        type="button"
-                        onClick={onOpenRiderQueue}
-                        className="text-[11px] font-semibold text-[#00704A] hover:underline cursor-pointer"
-                      >
-                        {t('Open my rider dashboard')}
-                      </button>
-                    )}
-                  </div>
-
-                  {showRiderForm && (
-                    <form onSubmit={handleRiderConfirm} className="flex gap-2">
-                      <input
-                        type="tel"
-                        value={riderPhone}
-                        onChange={(event) => setRiderPhone(event.target.value)}
-                        placeholder={t('Rider phone (e.g. 076 123 456)')}
-                        aria-label={t('Rider phone number')}
-                        className="flex-1 h-9 px-2 rounded border border-[#DCE1E5] text-xs text-[#1A242D] bg-white focus:border-[#0B3B60]"
-                      />
-                      <button
-                        type="submit"
-                        disabled={isConfirming}
-                        className="h-9 px-3 rounded bg-[#0B3B60] hover:bg-[#002541] disabled:opacity-50 text-white text-xs font-bold cursor-pointer"
-                      >
-                        {t('Confirm')}
-                      </button>
-                    </form>
-                  )}
-
-                  {confirmError && (
-                    <p className="text-[11px] font-semibold text-[#ba1a1a] bg-[#ffdad6] rounded p-2">
-                      {confirmError}
-                    </p>
-                  )}
-                </div>
-              )}
-
-              {/* A buyer who never received the parcel, or received the wrong one, can
-                  open a dispute for support to review. */}
-              {(reportDone || (displayOrder.orderStatus as string) === 'disputed') && (
-                <div className="rounded border border-amber-300 bg-amber-50 p-3 text-[11px] font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-                  {t('This order is under dispute. ABU support will review the report and contact the buyer and vendor.')}
-                </div>
-              )}
-              {cancelMessage && (
-                <div className="rounded border border-emerald-300 bg-emerald-50 p-3 text-[11px] font-semibold text-emerald-900 dark:border-emerald-500/30 dark:bg-emerald-500/10 dark:text-emerald-300">
-                  {cancelMessage}
-                </div>
-              )}
-              {currentUser && (displayOrder.orderStatus as string) === 'placed' && !cancelMessage && (
-                <div className="rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26] space-y-2">
-                  <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                    {t('Changed your mind?')}
-                  </h4>
-                  <p className="text-[11px] text-[#41474d] dark:text-slate-300">
-                    {t('You can cancel until the seller starts preparing your order. DealGuard refunds any payment it is holding. After that, report a problem instead.')}
-                  </p>
-                  {cancelError && (
-                    <p role="alert" className="text-[11px] font-semibold text-[#ba1a1a] dark:text-red-300">
-                      {cancelError}
-                    </p>
-                  )}
-                  <button
-                    type="button"
-                    onClick={handleCancelOrder}
-                    disabled={isCancelling}
-                    className="h-8 rounded border border-[#ba1a1a] px-3 text-[11px] font-bold text-[#ba1a1a] transition-colors hover:bg-[#ba1a1a] hover:text-white disabled:opacity-50 dark:text-red-300"
-                  >
-                    {isCancelling ? t('Cancelling…') : t('Cancel order')}
-                  </button>
-                </div>
-              )}
-              {currentUser &&
-                !reportDone &&
-                !['disputed', 'cancelled', 'refunded'].includes(displayOrder.orderStatus as string) && (
-                  <div className="rounded border border-[#DCE1E5] bg-white p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0F1B26]">
-                    <h4 className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                      {t('Something wrong with this order?')}
-                    </h4>
-                    {isReportOpen ? (
-                      <form onSubmit={handleReportProblem} className="mt-2 space-y-2">
-                        <label
-                          htmlFor="order-problem-reason"
-                          className="block text-[11px] font-semibold text-[#41474d] dark:text-slate-300"
-                        >
-                          {t('What went wrong?')}
-                        </label>
-                        <textarea
-                          id="order-problem-reason"
-                          value={reportReason}
-                          onChange={(event) => {
-                            setReportReason(event.target.value);
-                            setReportError('');
-                          }}
-                          rows={3}
-                          maxLength={500}
-                          placeholder={t('e.g. The parcel arrived damaged and the rider had already left.')}
-                          className="w-full rounded border border-[#DCE1E5] bg-white px-2 py-1.5 text-xs text-[#1A242D] focus:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#0E1720] dark:text-slate-100"
-                        />
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="submit"
-                            disabled={isReporting}
-                            className="h-8 rounded bg-[#ba1a1a] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#93000a] disabled:opacity-50"
-                          >
-                            {isReporting ? t('Sending…') : t('Submit report')}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setIsReportOpen(false);
-                              setReportError('');
-                            }}
-                            disabled={isReporting}
-                            className="h-8 rounded border border-[#DCE1E5] px-3 text-[11px] font-bold text-[#41474d] disabled:opacity-50 dark:border-[#1E2E3D] dark:text-slate-300"
-                          >
-                            {t('Cancel')}
-                          </button>
-                        </div>
-                        {reportError && (
-                          <p className="rounded bg-[#ffdad6] p-2 text-[11px] font-semibold text-[#ba1a1a]">
-                            {reportError}
-                          </p>
-                        )}
-                      </form>
-                    ) : (
-                      <>
-                        <p className="mt-1 text-[11px] text-[#5B6874] dark:text-slate-400">
-                          {t('Missing parcel, wrong item or damage? Report it and ABU support will step in before the vendor is paid.')}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setIsReportOpen(true);
-                            setReportError('');
-                          }}
-                          className="mt-2 h-8 rounded border border-[#ba1a1a]/40 px-3 text-[11px] font-bold text-[#ba1a1a] transition-colors hover:bg-[#ffdad6] dark:border-rose-500/40 dark:text-rose-300 dark:hover:bg-rose-950/40"
-                        >
-                          {t('Report a problem')}
-                        </button>
-                      </>
-                    )}
-                  </div>
-                )}
-            </>
           )}
         </div>
+      </div>
+    </div>
+  );
+};
 
-        {/* Footer */}
-        <div className="p-3 bg-[#F4F6F8] border-t border-[#DCE1E5] text-right">
-          <button
-            onClick={onClose}
-            className="px-4 py-1.5 bg-[#0B3B60] hover:bg-[#002541] text-white text-xs font-bold rounded transition-colors"
+const TrackedOrder: React.FC<{
+  order: Order;
+  now: number;
+  currentUser?: UserProfile | null;
+  onChanged: () => Promise<void>;
+}> = ({ order, now, currentUser, onChanged }) => {
+  // Only the buyer's own view of an order names who it is for.
+  const mine = Boolean(currentUser && order.recipientName);
+  const reached = orderReached(order);
+  const stopped = orderStopped(order);
+  const status = order.orderStatus;
+  const underWay = !stopped && reached < 3;
+  const delivered = status === 'delivered' || status === 'completed';
+  const unpaid = isWaitingForPayment(order);
+
+  const event = (name: string) => order.timeline?.find((item) => item.status === name);
+  const deliveredOn = momentOf(event('delivered')?.at ?? order.deliveredAt);
+  const canReport =
+    mine &&
+    !stopped &&
+    !unpaid &&
+    (reached === 1 ||
+      reached === 2 ||
+      (delivered && !(Date.now() - Date.parse(order.deliveredAt || '') > REPORT_WITHIN_MS)));
+  const late = underWay && !unpaid && scheduleState(order.eta, now) === 'late';
+
+  return (
+    <>
+      <OrderMilestones order={order} />
+
+      <div className="flex flex-wrap items-start justify-between gap-3 rounded border border-[#c1c8cf] bg-[#eaf5ff] p-3.5 text-xs dark:border-[#1E2E3D] dark:bg-[#0E1C29]">
+        <div className="min-w-0">
+          <CopyCode
+            code={order.trackingNumber}
+            className="text-base font-extrabold text-[#002541] hover:text-[#00875A] dark:text-slate-100"
+          />
+          <p className={`mt-0.5 ${MUTED}`}>
+            {t('Destination:')}{' '}
+            <strong className="text-[#002541] dark:text-slate-200">{order.destination?.name}</strong>
+          </p>
+        </div>
+        <div className="sm:text-right">
+          <span
+            className={`inline-block rounded px-2.5 py-0.5 text-[11px] font-bold text-white ${
+              status === 'cancelled' || status === 'refunded'
+                ? 'bg-[#71787f]'
+                : status === 'disputed'
+                  ? 'bg-amber-700'
+                  : delivered
+                    ? 'bg-[#0B3B60]'
+                    : 'bg-[#00875A]'
+            }`}
           >
-            {t('Close Tracker')}
-          </button>
+            {orderStatusLabel(order)}
+          </span>
+          {delivered && deliveredOn && (
+            <p className={`mt-1 ${MUTED}`}>
+              {t('Delivered on')} <strong className="text-[#1A242D] dark:text-slate-200">{deliveredOn}</strong>
+            </p>
+          )}
+          {underWay && !unpaid && (
+            <p className={`mt-1 ${MUTED}`}>
+              {t('Expected')}{' '}
+              <strong className="text-[#1A242D] dark:text-slate-200">
+                {order.eta ? formatDeliveryWindow(order.eta, now) : t(order.estimatedDelivery)}
+              </strong>
+            </p>
+          )}
         </div>
       </div>
+
+      {late && (
+        <p className="text-xs font-semibold text-amber-800 dark:text-amber-300">
+          {t('This is later than promised. Call the rider or ABU support if you need an update.')}
+        </p>
+      )}
+
+      {/* What the buyer needs to know about an order that stopped, or money that came back. */}
+      {(stopped || Boolean(order.refundedSLE) || order.refundPending) && (
+        <div
+          role="status"
+          className="space-y-1 rounded border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300"
+        >
+          {status === 'disputed' && (
+            <p>{t('This order is under dispute. ABU support will review the report and contact the buyer and vendor.')}</p>
+          )}
+          {order.cancelReason && <p>{closedReason(order.cancelReason)}</p>}
+          {mine && (
+            <p>
+              <MoneyBack order={order} />
+            </p>
+          )}
+        </div>
+      )}
+
+      {/* Paid online: the buyer can finish a payment they left, or see it arrived. */}
+      {mine && unpaid && (
+        <div className="rounded border border-[#DCE1E5] px-3 dark:border-[#1E2E3D]">
+          <OnlinePayment
+            order={order}
+            initialPayment={null}
+            payerPhone={order.phone}
+            userId={currentUser?.id}
+            onDone={() => void onChanged()}
+          />
+        </div>
+      )}
+      {!unpaid && isOnlineMethod(order.paymentMethod) && order.paymentStatus === 'paid' && !stopped && (
+        <p className="flex items-center gap-1.5 text-xs font-bold text-[#00875A] dark:text-emerald-400">
+          <CheckCircle2 className="w-4 h-4 shrink-0" aria-hidden="true" />
+          {t('Paid with {method}', { method: paymentMethodLabel(order.paymentMethod) })}
+        </p>
+      )}
+
+      {mine && order.paymentHeld && !delivered && status !== 'disputed' && <DeliveryKey orderId={order.id} />}
+
+      <Handover order={order} mine={mine} onChanged={onChanged} />
+
+      {mine && delivered && <RateOrder orderId={order.id} />}
+
+      <CourierMap order={order} now={now} signedIn={Boolean(currentUser)} />
+
+      <ol className="space-y-3 pl-1">
+        {STAGES.slice(0, stopped ? reached + 1 : STAGES.length).map((stage, index) => {
+          const done = index <= reached;
+          const at = done ? momentOf(event(stage.event)?.at ?? (index === 3 ? order.deliveredAt : null)) : null;
+          return (
+            <li key={stage.event} className="flex items-start gap-3">
+              <span
+                className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full ${
+                  done ? 'bg-[#00875A] text-white' : 'bg-slate-200 text-[#71787f] dark:bg-[#1E2E3D] dark:text-slate-400'
+                }`}
+              >
+                {done ? <CheckCircle2 className="h-4 w-4" aria-hidden="true" /> : <Clock className="h-3.5 w-3.5" aria-hidden="true" />}
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="flex items-baseline justify-between gap-2">
+                  <span className={`text-xs font-bold ${done ? '' : MUTED}`}>{t(stage.title)}</span>
+                  <span className={`shrink-0 text-[11px] tabular-nums ${MUTED}`}>{at ?? (done ? '' : t('Pending'))}</span>
+                </p>
+                {done && index > 0 && event(stage.event)?.message && (
+                  <p className={`mt-0.5 text-[11px] ${MUTED}`}>{event(stage.event)!.message}</p>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+
+      <div className={`${CARD} space-y-1.5`}>
+        {mine && (
+          <p>
+            <span className={MUTED}>{t('Recipient:')}</span> {order.recipientName}, {order.phone}
+            <br />
+            {order.streetAddress}
+            {order.landmark && ` (${order.landmark})`}
+          </p>
+        )}
+        {order.riderName && (
+          <p className="flex flex-wrap items-center gap-1.5">
+            <Truck className="w-3.5 h-3.5 text-[#00875A]" aria-hidden="true" />
+            <span className={MUTED}>{t('Rider:')}</span> {order.riderName}
+            {order.riderPhone && (
+              <a href={`tel:${order.riderPhone.replace(/[^\d+]/g, '')}`} className="font-bold text-[#0B3B60] underline dark:text-[#38BDF8]">
+                {order.riderPhone}
+              </a>
+            )}
+          </p>
+        )}
+        <a href={`tel:${SITE_CONTACT.phoneE164}`} className="inline-flex items-center gap-1.5 font-semibold text-[#0B3B60] hover:underline dark:text-[#38BDF8]">
+          <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+          {t('Support line:')} {SITE_CONTACT.phoneDisplay}
+        </a>
+      </div>
+
+      {mine && status === 'placed' && <CancelOrder order={order} onChanged={onChanged} />}
+      {canReport && <ReportProblem orderId={order.id} onChanged={onChanged} />}
+    </>
+  );
+};
+
+/** The handover key, fetched only when asked for: it is what pays the seller. */
+const DeliveryKey: React.FC<{ orderId: string }> = ({ orderId }) => {
+  const [key, setKey] = useState('');
+  const [shown, setShown] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+
+  const show = async () => {
+    if (key) {
+      setShown(true);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      setKey((await api.getBuyerDeliveryKey(orderId)).deliveryKey);
+      setShown(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('Could not load your delivery key'));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className={CARD}>
+      <h3 className={`flex items-center gap-1.5 ${CARD_TITLE}`}>
+        <KeyRound className="h-4 w-4" aria-hidden="true" />
+        {t('Your delivery key')}
+      </h3>
+      <p className={`mt-1 ${MUTED}`}>
+        {t('Give this key to the rider or seller only when you have your parcel. DealGuard then pays the seller.')}
+      </p>
+      {shown && key ? (
+        <div className="mt-2 flex flex-wrap items-center gap-3">
+          <span
+            aria-label={t('Delivery key')}
+            className="rounded bg-[#F4F6F8] px-3 py-1.5 font-mono slashed-zero text-xl font-black tracking-[0.35em] text-[#0B3B60] dark:bg-[#15222E] dark:text-[#8df7c1]"
+          >
+            {key}
+          </span>
+          <button
+            type="button"
+            onClick={() => setShown(false)}
+            className="flex h-9 cursor-pointer items-center gap-1 font-bold text-[#0B3B60] hover:underline dark:text-[#38BDF8]"
+          >
+            <EyeOff className="h-3.5 w-3.5" aria-hidden="true" />
+            {t('Hide')}
+          </button>
+        </div>
+      ) : (
+        <button
+          type="button"
+          onClick={() => void show()}
+          disabled={loading}
+          className="mt-2 flex h-10 cursor-pointer items-center gap-1.5 rounded bg-[#0B3B60] px-3 font-bold text-white transition-colors hover:bg-[#002541] disabled:opacity-50"
+        >
+          <Eye className="h-3.5 w-3.5" aria-hidden="true" />
+          {loading ? t('Loading key…') : t('Show my delivery key')}
+        </button>
+      )}
+      {error && (
+        <p role="alert" className={`mt-2 ${ERROR}`}>
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
+/**
+ * The handover. The buyer says the parcel arrived, which pays the seller at once. Anyone else
+ * only reads that it was delivered: a rider closes the delivery on their own screen.
+ */
+const Handover: React.FC<{
+  order: Order;
+  mine: boolean;
+  onChanged: () => Promise<void>;
+}> = ({ order, mine, onChanged }) => {
+  const status = order.orderStatus;
+  const delivered = status === 'delivered' || status === 'completed';
+  const onItsWay = status === 'packed' || status === 'in_transit';
+  // The seller or rider closed it; the buyer agreeing pays the seller without waiting.
+  const toAgree = status === 'delivered' && order.paymentHeld && order.deliveryConfirmedBy !== 'customer';
+
+  if (!delivered && !(mine && onItsWay)) return null;
+  return (
+    <div className="space-y-2">
+      {delivered && (
+        <div className="rounded border border-[#00875A]/35 bg-[#EEFCF4] p-3.5 text-xs text-[#00704A] dark:bg-emerald-500/10 dark:text-emerald-300">
+          <p className="flex items-center gap-1.5 font-bold">
+            <CheckCircle2 className="w-4 h-4" aria-hidden="true" />
+            {t('Delivery confirmed')}
+          </p>
+          <p className="mt-1">
+            {order.deliveryConfirmedBy === 'rider'
+              ? t('Confirmed by the rider{0}.', { '0': order.riderName ? ` (${order.riderName})` : '' })
+              : order.deliveryConfirmedBy === 'merchant'
+                ? t('Confirmed by the merchant.')
+                : t('Confirmed by the buyer.')}
+          </p>
+        </div>
+      )}
+      {mine && (onItsWay || toAgree) && (
+        <ActionButton
+          label={t('I received this order')}
+          tone="green"
+          question={order.paymentHeld ? t('This pays the seller now. Confirm only when the parcel is in your hands.') : undefined}
+          fallback={t('Could not confirm the delivery')}
+          onPress={async () => {
+            await api.confirmOrderDelivery(order.id);
+            await onChanged();
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+/** The buyer's stars for the store and each item. The server keeps one rating per order. */
+const RateOrder: React.FC<{ orderId: string }> = ({ orderId }) => {
+  const [saved, setSaved] = useState(false);
+  return (
+    <div className={`${CARD} space-y-2`}>
+      <h3 className={CARD_TITLE}>{t('Rate this order')}</h3>
+      {saved ? (
+        <p role="status" className="font-semibold text-[#00704A] dark:text-[#8df7c1]">
+          {t('Thanks! Your review now shows on the store and on each item you bought.')}
+        </p>
+      ) : (
+        <RatingForm
+          note={t('How was the item and the delivery? Your stars and comment show on each item in this order and on the store, without your name.')}
+          onSubmit={async (rating, comment) => {
+            await api.rateOrder(orderId, rating, comment);
+            setSaved(true);
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+const CancelOrder: React.FC<{ order: Order; onChanged: () => Promise<void> }> = ({ order, onChanged }) => (
+  <div className={`${CARD} space-y-2`}>
+    <p className={MUTED}>{t('You can cancel until the seller starts preparing your order.')}</p>
+    <ActionButton
+      label={t('Cancel order')}
+      tone="red"
+      question={t('Cancel this order? Any payment held by DealGuard is refunded to you.')}
+      fallback={t('Could not cancel the order.')}
+      onPress={async () => {
+        await api.cancelOrder(order.id);
+        await onChanged();
+      }}
+    />
+  </div>
+);
+
+const ReportProblem: React.FC<{ orderId: string; onChanged: () => Promise<void> }> = ({ orderId, onChanged }) => {
+  const [open, setOpen] = useState(false);
+  if (open) {
+    return (
+      <div className={CARD}>
+        <ReasonForm
+          label={t('What went wrong?')}
+          placeholder={t('e.g. The parcel arrived damaged and the rider had already left.')}
+          submitLabel={t('Submit report')}
+          minimum={{ length: 10, message: t('Tell us what went wrong in at least 10 characters') }}
+          fallback={t('Could not report the problem')}
+          onSubmit={async (reason) => {
+            await api.reportOrderProblem(orderId, reason);
+            await onChanged();
+          }}
+          onCancel={() => setOpen(false)}
+        />
+      </div>
+    );
+  }
+  return (
+    <div className={`${CARD} space-y-2`}>
+      <p className={MUTED}>
+        {t('Missing parcel, wrong item or damage? Report it and ABU support will step in before the vendor is paid.')}
+      </p>
+      <button type="button" onClick={() => setOpen(true)} className={actionButton('red')}>
+        {t('Report a problem')}
+      </button>
+    </div>
+  );
+};
+
+/** Where the rider is, while there is a rider on the road (and, after, where it was handed over). */
+const CourierMap: React.FC<{ order: Order; now: number; signedIn: boolean }> = ({ order, now, signedIn }) => {
+  const [track, setTrack] = useState<RiderLocationSnapshot | null>(null);
+  const live = order.orderStatus === 'in_transit';
+  const past = order.orderStatus === 'delivered';
+
+  useEffect(() => {
+    if (!signedIn || (!live && !past)) return;
+    let cancelled = false;
+    const load = async () => {
+      // A courier's last position is a nicety: a failed read keeps the one already shown.
+      const snapshot = await api.getRiderLocation(order.id).catch(() => null);
+      if (!cancelled && snapshot) setTrack(snapshot);
+    };
+    void load();
+    const timer = live ? window.setInterval(() => void load(), 15_000) : 0;
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [signedIn, live, past, order.id]);
+
+  const latest = track?.latest;
+  if (!live && !(past && latest)) return null;
+
+  const stale = latest ? isStaleFix(latest.timestamp, now) : false;
+  const eta = latest && live ? courierEta(latest, order.destination?.id) : null;
+  return (
+    <div className="overflow-hidden rounded border border-[#DCE1E5] text-xs dark:border-[#1E2E3D]">
+      <p className="flex items-center gap-1.5 bg-[#F4F6F8] px-3 py-2 font-semibold text-[#0B3B60] dark:bg-[#0E1720] dark:text-[#38BDF8]">
+        <MapPin className="w-3.5 h-3.5" aria-hidden="true" />
+        {t('Live courier map ·')} {order.destination?.name}
+      </p>
+      {!signedIn ? (
+        <p className={`px-3 py-3 ${MUTED}`}>{t('Sign in with the account that placed this order to follow the courier live.')}</p>
+      ) : !latest ? (
+        <p className={`px-3 py-3 ${MUTED}`}>
+          {t('Waiting for the courier to share a location. The map appears as soon as their phone sends the first fix.')}
+        </p>
+      ) : (
+        <>
+          <Suspense fallback={<div className="h-56 w-full animate-pulse bg-[#EEF2F5] dark:bg-[#132536]" aria-hidden="true" />}>
+            <LiveTrackingMap
+              positions={track!.history.length > 0 ? track!.history : [latest]}
+              riderName={track!.riderName || order.riderName}
+            />
+          </Suspense>
+          {eta && !stale && (
+            <p className="px-3 pt-2 font-bold text-[#0B3B60] dark:text-[#38BDF8]">
+              {eta.arriving
+                ? t('Your courier is in your area now. Keep your phone close.')
+                : t('About {roadKm} km from {name} · arriving in roughly {2}–{3}', {
+                    roadKm: eta.roadKm,
+                    name: order.destination.name,
+                    '2': formatMinutes(eta.minutes!.min),
+                    '3': formatMinutes(eta.minutes!.max),
+                  })}
+            </p>
+          )}
+          {live && stale && (
+            <p className="px-3 pt-2 font-semibold text-amber-700 dark:text-amber-300">
+              {t('The courier\'s phone has not reported for a while (weak signal or data is common on the road). The pin shows where they were last seen.')}
+            </p>
+          )}
+          <p className={`px-3 py-1.5 text-[11px] ${MUTED}`}>
+            {t('Last seen')} {formatAge(latest.timestamp, now)}
+          </p>
+        </>
+      )}
     </div>
   );
 };

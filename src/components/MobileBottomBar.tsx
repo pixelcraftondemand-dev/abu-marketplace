@@ -67,7 +67,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
         ? 'text-[#00875A] dark:text-[#8df7c1]'
         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
     }`;
-  const label = 'text-[11px] font-bold leading-none truncate max-w-full px-0.5';
+  const label = 'text-[11px] font-bold leading-[1.3] truncate max-w-full px-0.5';
   const row =
     'flex w-full min-h-[52px] items-center gap-3 rounded-xl px-3 text-left text-sm font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-[#0E2A42] cursor-pointer';
 

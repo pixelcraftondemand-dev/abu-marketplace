@@ -31,6 +31,8 @@ export const REQUIRED_ORDER_COLUMNS = [
   'delivered_at',
   'delivery_confirmed_by',
   'delivery_confirmed_at',
+  'kind',
+  'refund_due',
 ] as const;
 
 /** Columns the buyer-rating API upserts and the storefront rating feed reads. */

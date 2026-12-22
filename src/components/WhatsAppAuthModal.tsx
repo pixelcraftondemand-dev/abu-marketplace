@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { ClerkFailed, ClerkLoaded, ClerkLoading, SignIn, SignUp } from '@clerk/react';
-import { ChevronRight, Heart, LogOut, PackageSearch, ShieldCheck, Trash2, X } from 'lucide-react';
+import { CalendarCheck, ChevronRight, Heart, LogOut, PackageSearch, ShieldCheck, Trash2, X } from 'lucide-react';
 import type { UserProfile, VisitorIntent } from '../types';
 import { IntentSwitcher } from './IntentChooser';
 import { InstallAppButton } from './InstallAppButton';
@@ -56,6 +56,7 @@ export interface WhatsAppAuthModalProps {
   onOpenAdmin?: () => void;
   /** Account shortcuts, shown once signed in. */
   onOpenOrderTracking?: () => void;
+  onOpenBookings?: () => void;
   onOpenWishlist?: () => void;
   wishlistCount?: number;
   intent?: VisitorIntent | null;
@@ -74,6 +75,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
   currentUser,
   onLogout,
   onOpenOrderTracking,
+  onOpenBookings,
   onOpenWishlist,
   wishlistCount = 0,
   intent,
@@ -204,6 +206,20 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                     >
                       <PackageSearch className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
                       <span className="flex-1">{t('My orders')}</span>
+                      <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
+                    </button>
+                  )}
+                  {onOpenBookings && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onClose();
+                        onOpenBookings();
+                      }}
+                      className="flex min-h-[48px] w-full items-center gap-3 rounded-xl px-3 text-sm font-semibold text-slate-800 hover:bg-slate-100 dark:text-slate-100 dark:hover:bg-white/5"
+                    >
+                      <CalendarCheck className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
+                      <span className="flex-1">{t('Bookings')}</span>
                       <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                     </button>
                   )}

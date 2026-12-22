@@ -215,6 +215,21 @@ body {
   opacity: 1;
 }
 
+.dark .merchant-hub-form :is(input, select, textarea) {
+  background-color: #0E1720;
+  color: #F1F5F9;
+  color-scheme: dark;
+}
+
+/* A field with a mistake keeps its red edge. */
+.dark .merchant-hub-form :is(input, select, textarea):not([aria-invalid='true']) {
+  border-color: #1E2E3D;
+}
+
+.dark .merchant-hub-form :is(input, textarea)::placeholder {
+  color: #8296A8;
+}
+
 #root {
   overflow-x: hidden;
   width: 100%;

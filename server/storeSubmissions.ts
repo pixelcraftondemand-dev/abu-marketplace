@@ -13,7 +13,7 @@ import {
 } from './mailer.js';
 import { categorizeProduct } from '../src/lib/autoCategory.js';
 import type { VendorStore, Product, BlueCollarService } from '../src/types.js';
-import { countryInfo, countryName, currencyOf, toCountryCode, type CountryCode } from '../src/lib/westAfrica.js';
+import { countryInfo, currencyOf, toCountryCode, type CountryCode } from '../src/lib/westAfrica.js';
 
 export type SubmissionStatus = 'pending' | 'approved' | 'rejected';
 /** Store applications, single-item listings and artisan registrations share one queue. */
@@ -105,9 +105,8 @@ export interface SubmissionDecision {
 export interface SubmissionStore {
   insert(row: SubmissionInsert): Promise<{ data: SubmissionRow | null; error: string | null }>;
   find(id: string): Promise<{ data: SubmissionRow | null; error: string | null }>;
-  listPendingForOwner(
-    ownerId: string,
-  ): Promise<{ data: Array<Pick<SubmissionRow, 'id' | 'name' | 'status'>> | null; error: string | null }>;
+  /** Everything this person sent in, newest first. Old rows carry only their email. */
+  listForOwner(owner: Pick<Actor, 'id' | 'email'>): Promise<{ data: SubmissionRow[] | null; error: string | null }>;
   list(status?: SubmissionStatus): Promise<{ data: SubmissionRow[] | null; error: string | null }>;
   /** Flips a row only while it is still pending; null means another review won the race. */
   decide(id: string, decision: SubmissionDecision): Promise<{ data: SubmissionRow | null; error: string | null }>;
@@ -152,16 +151,15 @@ const supabaseStore: SubmissionStore = {
     return { data: (data as SubmissionRow | null) ?? null, error: error?.message ?? null };
   },
 
-  async listPendingForOwner(ownerId) {
-    const { data, error } = await supabaseAdmin
-      .from('store_submissions')
-      .select('id, name, status')
-      .eq('owner_id', ownerId)
-      .eq('status', 'pending');
-    return {
-      data: (data as Array<Pick<SubmissionRow, 'id' | 'name' | 'status'>> | null) ?? null,
-      error: error?.message ?? null,
-    };
+  async listForOwner(owner) {
+    const mine = () => supabaseAdmin.from('store_submissions').select('*').order('created_at', { ascending: false });
+    const [byId, byEmail] = await Promise.all([
+      mine().eq('owner_id', owner.id),
+      owner.email ? mine().is('owner_id', null).eq('owner_email', owner.email) : null,
+    ]);
+    const error = byId.error ?? byEmail?.error;
+    if (error) return { data: null, error: error.message };
+    return { data: [...(byId.data ?? []), ...(byEmail?.data ?? [])] as SubmissionRow[], error: null };
   },
 
   async list(status) {
@@ -320,7 +318,7 @@ export async function createListingSubmission(
     kind === 'product'
       ? { ...withAutoCategory(item as Product), country, currency: currencyOf(country) }
       : { ...(item as BlueCollarService), country };
-  const phone = clean('phone' in item ? item.phone : '', 40) || 'N/A';
+  const phone = clean('phone' in item ? item.phone : (item as Product).sellerPhone, 40) || 'N/A';
   const image = clean('image' in item ? item.image : item.avatar, 400);
   const logo = image;
   const now = new Date().toISOString();
@@ -389,18 +387,24 @@ export async function createSubmission(
     throw new SubmissionError('Your account has no email address, so we cannot send a decision', 400, 'NO_OWNER_EMAIL');
   }
 
-  // One open application per store name per owner keeps the queue readable.
-  const { data: existing, error: existingError } = await storeFor(seams).listPendingForOwner(owner.id);
-
+  // One store per person: the dashboard, its orders and its wallet all belong to that store.
+  const { data: sent, error: existingError } = await storeFor(seams).listForOwner(owner);
   if (existingError) {
     throw new SubmissionError(`Could not check existing applications: ${existingError}`, 500, 'DB_ERROR');
   }
-  const duplicate = (existing || []).find(
-    (row) => row.name.toLowerCase() === name.toLowerCase(),
-  );
-  if (duplicate) {
+  const stores = (sent || []).filter((row) => row.kind === 'store');
+  const live = stores.find((row) => row.status === 'approved');
+  if (live) {
     throw new SubmissionError(
-      `You already have a pending application for "${name}". Please wait for a decision.`,
+      `You already have a store on ABU: "${live.name}". Change it under My Store, or delete it there first.`,
+      409,
+      'STORE_EXISTS',
+    );
+  }
+  const waiting = stores.find((row) => row.status === 'pending');
+  if (waiting) {
+    throw new SubmissionError(
+      `You already have a pending application for "${waiting.name}". Please wait for a decision.`,
       409,
       'ALREADY_PENDING',
     );
@@ -445,6 +449,13 @@ export async function createSubmission(
   });
 
   return { submission, mail };
+}
+
+/** Everything one person sent in: their store, single items and services. */
+export async function ownSubmissions(owner: Actor, seams?: SubmissionSeams): Promise<SubmissionRow[]> {
+  const { data, error } = await storeFor(seams).listForOwner(owner);
+  if (error) throw new SubmissionError(`Could not load submissions: ${error}`, 500, 'DB_ERROR');
+  return data || [];
 }
 
 export async function listSubmissions(status?: SubmissionStatus, seams?: SubmissionSeams): Promise<SubmissionRow[]> {
@@ -647,7 +658,10 @@ export async function rejectSubmission(
   return { submission, mail };
 }
 
-/** Maps an approved submission onto the storefront shape the client expects. */
+/**
+ * An approved application as the public store it became. Anyone can read this, so it leaves out
+ * where the seller is paid, and it claims nothing the seller did not write.
+ */
 export function submissionToStore(row: SubmissionRow): VendorStore {
   const country = storeCountry(row);
   const city = countryInfo(country).mainCity;
@@ -656,14 +670,12 @@ export function submissionToStore(row: SubmissionRow): VendorStore {
     id: row.created_store_id || `store-${row.id.slice(0, 8)}`,
     name: row.name,
     slug: row.slug,
-    tagline: row.tagline || `Verified ${countryName(storeCountry(row))} merchant store`,
-    description: row.description || 'Authorized storefront on Abu Marketplace.',
+    tagline: row.tagline || '',
+    description: row.description || '',
     locationHub: row.location_hub || (inSierraLeone ? 'Freetown Central' : city),
     province: (row.province as VendorStore['province']) || (inSierraLeone ? 'Western Area' : city),
     streetAddress: row.street_address || city,
     phone: row.phone,
-    payoutProvider: (row.payout_provider as VendorStore['payoutProvider']) || 'orange',
-    payoutPhone: row.payout_phone || row.phone,
     isVerified: true,
     // A brand-new store has no buyer ratings yet; the storefront reads the real average
     // from `order_reviews` and shows "no ratings" until someone has received an order.
@@ -671,7 +683,7 @@ export function submissionToStore(row: SubmissionRow): VendorStore {
     reviewsCount: 0,
     totalSales: 0,
     establishedYear: new Date(row.created_at).getFullYear(),
-    logo: row.logo || '/products/flagship_smartphone_device_1791485459581.jpg',
+    logo: row.logo || '/abu-logo.svg',
     productCount: 0,
     // Go-live date, so the storefront can mark recently approved merchants as new.
     createdAt: row.reviewed_at || row.created_at,
@@ -738,8 +750,8 @@ export async function approvedListings<T extends Product | BlueCollarService>(
       return [];
     }
     const list = (data || [])
-      .map((row) => row.payload as T | null)
-      .filter((payload): payload is T => Boolean(payload && typeof payload === 'object'));
+      .filter((row) => row.payload && typeof row.payload === 'object')
+      .map((row) => ({ ...(row.payload as T), listedAt: row.reviewed_at || row.created_at }));
     approvedCache.set(key, { at: Date.now(), data: list });
     return list;
   } catch (error) {

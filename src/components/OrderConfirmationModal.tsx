@@ -22,7 +22,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
       <div 
-        className="relative bg-white rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] overflow-hidden"
+        className="relative bg-white dark:bg-[#111D27] rounded-lg shadow-2xl max-w-lg w-full border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Success Header */}
@@ -46,48 +46,43 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
 
         {/* Receipt Content */}
         <div className="p-5 space-y-4 text-xs">
-          <div className="bg-[#F4F6F8] p-3 rounded border border-[#DCE1E5] space-y-2">
-            <div className="flex justify-between items-center text-[#5B6874]">
+          <div className="bg-[#F4F6F8] dark:bg-[#0E1720] p-3 rounded border border-[#DCE1E5] dark:border-[#1E2E3D] space-y-2 text-[#5B6874] dark:text-slate-400">
+            <div className="flex justify-between items-center">
               <span>{t('Recipient:')}</span>
-              <span className="font-bold text-[#1A242D]">{order.recipientName}</span>
+              <span className="font-bold text-[#1A242D] dark:text-slate-100">{order.recipientName}</span>
             </div>
-            <div className="flex justify-between items-center text-[#5B6874]">
+            <div className="flex justify-between items-center">
               <span>{t('Destination:')}</span>
-              <span className="font-bold text-[#1A242D]">{order.destination.name}</span>
+              <span className="font-bold text-[#1A242D] dark:text-slate-100">{order.destination.name}</span>
             </div>
-            <div className="flex justify-between items-center text-[#5B6874]">
+            <div className="flex justify-between items-center">
               <span>{t('Address:')}</span>
-              <span className="text-[#1A242D] text-right truncate max-w-[200px]">
+              <span className="text-[#1A242D] dark:text-slate-100 text-right truncate max-w-[200px]">
                 {order.streetAddress} {order.landmark && `(${order.landmark})`}
               </span>
             </div>
-            <div className="flex justify-between items-center text-[#5B6874]">
+            <div className="flex justify-between items-center">
               <span>{t('Payment Mode:')}</span>
-              <span className="font-bold uppercase text-[#0B3B60]">
+              <span className="font-bold uppercase text-[#0B3B60] dark:text-sky-300">
                 {order.paymentMethod === 'anbarr' ? 'Anbarr Pay' : order.paymentMethod === 'orange' ? t('Orange Money (*144#)') : order.paymentMethod === 'afrimoney' ? t('Afrimoney (*161#)') : t('Pay on Delivery')}
               </span>
             </div>
-            <div className="flex justify-between items-center text-[#5B6874] pt-1 border-t border-[#DCE1E5]">
-              <span className="font-bold text-sm text-[#0B3B60]">
+            <div className="flex justify-between items-center pt-1 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
+              <span className="font-bold text-sm text-[#0B3B60] dark:text-sky-300">
                 {order.paymentMethod === 'cash' ? t('Amount Due on Delivery:') : t('Total:')}
               </span>
-              <span className="font-extrabold text-sm text-[#0B3B60] tabular-nums">
+              <span className="font-extrabold text-sm text-[#0B3B60] dark:text-sky-300 tabular-nums">
                 {formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')}
               </span>
             </div>
           </div>
 
           {/* Delivery estimate */}
-          <div className="bg-[#eaf5ff] p-3 rounded border border-[#c1c8cf] flex items-center justify-between text-[#002541]">
-            <div>
-              <div className="font-bold">{t('Estimated Delivery Time')}</div>
-              <div className="text-[11px] text-[#41474d]">
-                {t('{when} via {hub}', { when: t(order.estimatedDelivery), hub: order.destination.hubName })}
-              </div>
+          <div className="bg-[#eaf5ff] dark:bg-[#152738] p-3 rounded border border-[#c1c8cf] dark:border-[#1E3A52] text-[#002541] dark:text-sky-200">
+            <div className="font-bold">{t('Estimated Delivery Time')}</div>
+            <div className="text-[11px] text-[#41474d] dark:text-slate-300">
+              {t('{when} via {hub}', { when: t(order.estimatedDelivery), hub: order.destination.hubName })}
             </div>
-            <span className="bg-[#00875A] text-white text-[10px] font-bold px-2 py-0.5 rounded">
-              {t('Priority Express')}
-            </span>
           </div>
 
           {/* Action CTAs */}
@@ -103,7 +98,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
 
             {/* WhatsApp Receipt & Direct Updates */}
             <a
-              href={`https://wa.me/${SITE_CONTACT.whatsappNumber}?text=${encodeURIComponent(`Hello ABU Marketplace! I just placed order ${order.trackingNumber} for ${order.recipientName}. Total: ${formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')} (Cash on Delivery). Please send dispatch updates to my WhatsApp!`)}`}
+              href={`https://wa.me/${SITE_CONTACT.whatsappNumber}?text=${encodeURIComponent(`Hello ABU Marketplace! I just placed order ${order.trackingNumber} for ${order.recipientName}. Total: ${formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')} (${order.paymentMethod === 'cash' ? 'Pay on Delivery' : 'paid with Anbarr Pay'}). Please send dispatch updates to my WhatsApp!`)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full h-10 bg-[#25D366] hover:bg-[#1EBE5D] text-[#002541] rounded font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"
@@ -116,7 +111,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
 
             <button
               onClick={onClose}
-              className="w-full h-9 bg-white hover:bg-slate-50 text-[#5B6874] border border-[#DCE1E5] rounded text-xs font-semibold transition-colors cursor-pointer"
+              className="w-full h-10 hover:bg-slate-50 dark:hover:bg-slate-800 text-[#5B6874] dark:text-slate-300 border border-[#DCE1E5] dark:border-slate-700 rounded text-xs font-semibold transition-colors cursor-pointer"
             >
               {t('Continue Shopping on ABU Marketplace')}
             </button>

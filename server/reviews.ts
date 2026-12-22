@@ -1,3 +1,4 @@
+import { sellerIdsForOwner } from './sellers.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 
 /**
@@ -65,17 +66,23 @@ export async function recordOrderRating(input: OrderRatingInput): Promise<OrderR
   if (error) throw new Error(`Could not load the order: ${error.message}`);
   if (!order) throw new Error('That order does not exist');
   if (order.buyer_id !== input.buyerId) throw new Error('That order belongs to a different account');
-  if (order.order_status !== 'delivered') {
+  // `completed` is a delivered order whose report ABU support has closed.
+  if (order.order_status !== 'delivered' && order.order_status !== 'completed') {
     throw new Error('You can rate an order once it has been delivered');
   }
 
-  const { data: lines, error: linesError } = await supabaseAdmin
-    .from('order_items')
-    .select('store_id, product_id')
-    .eq('order_id', input.orderId);
+  const [{ data: lines, error: linesError }, own] = await Promise.all([
+    supabaseAdmin.from('order_items').select('store_id, product_id, fulfillment_status').eq('order_id', input.orderId),
+    sellerIdsForOwner(input.buyerId),
+  ]);
   if (linesError) throw new Error(`Could not load the order items: ${linesError.message}`);
 
-  const rows = (lines || []) as Array<{ store_id: string | null; product_id: string | null }>;
+  // Only what the buyer received, and never a seller praising their own shop.
+  const received = (
+    (lines || []) as Array<{ store_id: string | null; product_id: string | null; fulfillment_status?: string }>
+  ).filter((line) => line.fulfillment_status !== 'cancelled');
+  const rows = received.filter((line) => !line.store_id || !own.includes(line.store_id));
+  if (received.length > 0 && rows.length === 0) throw new Error('You cannot review what you sell yourself');
   const storeIds = [...new Set(rows.map((line) => line.store_id).filter((id): id is string => Boolean(id)))];
   const products = new Map<string, string | null>();
   for (const line of rows) if (line.product_id && !products.has(line.product_id)) products.set(line.product_id, line.store_id);

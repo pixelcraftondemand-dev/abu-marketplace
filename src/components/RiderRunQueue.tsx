@@ -1,465 +1,393 @@
-import React, { useEffect, useState } from 'react';
-import { CheckCircle2, Clock, KeyRound, MapPin, PackageCheck, Phone, Radio, RefreshCw, Truck, X } from 'lucide-react';
+import React, { useCallback, useEffect, useState } from 'react';
+import { Banknote, CheckCircle2, MapPin, Package, PackageCheck, Phone, Plus, Radio, RefreshCw, Store, Truck, X } from 'lucide-react';
 import { api, type RiderRun } from '../services/api';
+import { readRunKey, savedRuns, saveRuns, type RunKey } from '../lib/riderRuns';
+import { formatMoney } from '../lib/westAfrica';
+import { ActionButton, BOX, Problem, actionButton, useSend } from './FeedbackForms';
 import { RiderLiveLocation } from './RiderLiveLocation';
 
 interface RiderRunQueueProps {
   isOpen: boolean;
+  /** The delivery whose link was just opened. */
+  opened?: RunKey | null;
   onClose: () => void;
   onShowToast?: (msg: string) => void;
 }
 
-/** The phone number last used on this device, so a rider does not retype it every run. */
-const PHONE_KEY = 'abu.rider.phone';
+const CLOSED = ['delivered', 'completed', 'cancelled', 'refunded'];
+/** A finished delivery stays on the phone this long, then leaves the list. */
+const KEEP_FINISHED_MS = 2 * 24 * 60 * 60 * 1000;
 
-function when(iso: string | null): string {
-  if (!iso) return '';
-  const date = new Date(iso);
-  return Number.isNaN(date.getTime())
-    ? ''
-    : date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
-}
-
-function money(amount: number): string {
-  return `SLE ${new Intl.NumberFormat('en-US').format(Math.round(amount))}`;
-}
-
-/** The rider-facing name for each stage; the stored codes stay internal. */
-const STATUS_LABELS: Record<string, string> = {
-  placed: 'Waiting for merchant',
-  packed: 'Ready for pickup',
-  in_transit: 'Out for delivery',
-  delivered: 'Delivered',
-  cancelled: 'Cancelled',
+const STATUS: Record<string, { label: string; className: string }> = {
+  placed: { label: 'Not packed yet', className: 'bg-[#fff4e5] text-[#8a4b00] dark:bg-amber-950/40 dark:text-amber-200' },
+  packed: { label: 'Ready to collect', className: 'bg-[#f4ecff] text-[#5b21b6] dark:bg-violet-950/40 dark:text-violet-200' },
+  in_transit: { label: 'Out for delivery', className: 'bg-[#eaf5ff] text-[#0B3B60] dark:bg-sky-950/40 dark:text-sky-200' },
+  disputed: { label: 'Under review', className: 'bg-[#ffdad6] text-[#ba1a1a] dark:bg-red-950/40 dark:text-red-300' },
+  delivered: { label: 'Delivered', className: 'bg-[#F1FBF5] text-[#00704A] dark:bg-emerald-950/40 dark:text-emerald-200' },
+  completed: { label: 'Delivered', className: 'bg-[#F1FBF5] text-[#00704A] dark:bg-emerald-950/40 dark:text-emerald-200' },
+  cancelled: { label: 'Cancelled', className: 'bg-[#ffdad6] text-[#ba1a1a] dark:bg-red-950/40 dark:text-red-300' },
+  refunded: { label: 'Cancelled', className: 'bg-[#ffdad6] text-[#ba1a1a] dark:bg-red-950/40 dark:text-red-300' },
 };
 
-function isCashOnDelivery(method: string): boolean {
-  return method === 'cash' || method === 'cash_on_delivery';
-}
+const PhoneLink: React.FC<{ phone: string }> = ({ phone }) => (
+  <a
+    href={`tel:${phone.replace(/[^\d+]/g, '')}`}
+    className="inline-flex min-h-9 items-center gap-1.5 font-bold text-[#0B3B60] underline dark:text-[#38BDF8]"
+  >
+    <Phone className="h-3.5 w-3.5" aria-hidden="true" />
+    {phone}
+  </a>
+);
 
 /**
- * A courier's run queue.
+ * A rider's deliveries.
  *
- * The rider enters the phone number the merchant or admin assigned to their deliveries and
- * sees every run on it — buyer, address, items and the cash to collect — then closes each
- * one with a single handover confirmation. Identity is the phone number in this phase, so
- * the queue never shows anything but the runs assigned to that number.
+ * Each one is opened from the link its seller or ABU sent, and stays on this phone until it is
+ * done. It says where to collect the parcel, where it goes and what cash to take, and closes with
+ * the buyer's delivery key when DealGuard holds the payment.
  */
-export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, onClose, onShowToast }) => {
-  const [phone, setPhone] = useState('');
-  const [runs, setRuns] = useState<RiderRun[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [hasSearched, setHasSearched] = useState(false);
+export const RiderRunQueue: React.FC<RiderRunQueueProps> = ({ isOpen, opened, onClose, onShowToast }) => {
+  const [runs, setRuns] = useState<RiderRun[] | null>(null);
   const [error, setError] = useState('');
-  const [confirmingId, setConfirmingId] = useState<string | null>(null);
-  const [pickingUpId, setPickingUpId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [isLiveLocationOpen, setIsLiveLocationOpen] = useState(false);
-  const [keyRunId, setKeyRunId] = useState<string | null>(null);
-  const [deliveryKey, setDeliveryKey] = useState('');
-  const [verifyingKeyId, setVerifyingKeyId] = useState<string | null>(null);
 
-  const load = async (value: string) => {
-    setError('');
-    if (value.replace(/\D/g, '').length < 6) {
-      setError('Enter the phone number your dispatcher assigned to your deliveries');
-      return;
+  /** Reads the deliveries on this phone again, with one more when a link was opened or typed. */
+  const load = useCallback(async (extra?: RunKey | null): Promise<boolean> => {
+    const wanted = [...(extra ? [extra] : []), ...savedRuns().filter((run) => run.order !== extra?.order)];
+    if (!wanted.length) {
+      setRuns([]);
+      return true;
     }
     setIsLoading(true);
+    setError('');
     try {
-      const data = await api.getRiderRuns(value.trim());
-      setRuns(data);
-      setHasSearched(true);
-      try {
-        window.localStorage.setItem(PHONE_KEY, value.trim());
-      } catch {
-        // Private browsing: the queue still works, it just will not be remembered.
-      }
+      const found = await api.getRiderRuns(wanted);
+      const kept = found.filter(
+        (run) => !CLOSED.includes(run.orderStatus) || !(Date.now() - Date.parse(run.deliveredAt || run.createdAt) > KEEP_FINISHED_MS),
+      );
+      setRuns(kept);
+      saveRuns(kept.map((run) => ({ order: run.trackingNumber, code: run.code })));
+      return !extra || found.some((run) => run.trackingNumber === extra.order);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not load your runs');
+      setError(err instanceof Error ? err.message : 'Could not load your deliveries. Please try again.');
+      return true;
     } finally {
       setIsLoading(false);
     }
-  };
+  }, []);
 
-  // Opening the queue with a saved number loads that rider's runs straight away.
   useEffect(() => {
     if (!isOpen) return;
-    let saved = '';
-    try {
-      saved = window.localStorage.getItem(PHONE_KEY) || '';
-    } catch {
-      saved = '';
-    }
-    if (saved) {
-      setPhone(saved);
-      void load(saved);
-    }
-  }, [isOpen]);
-
-  const handlePickup = async (run: RiderRun) => {
-    setPickingUpId(run.id);
-    setError('');
-    try {
-      await api.markRiderPickedUp(run.id, phone.trim());
-      await load(phone);
-      onShowToast?.(`Picked up ${run.trackingNumber}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not start this delivery');
-    } finally {
-      setPickingUpId(null);
-    }
-  };
-
-  const handleConfirm = async (run: RiderRun) => {
-    setConfirmingId(run.id);
-    setError('');
-    try {
-      await api.confirmRiderDelivery(run.id, phone.trim());
-      await load(phone);
-      onShowToast?.(`Delivery confirmed for ${run.trackingNumber}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not confirm the delivery');
-      // DealGuard orders need the buyer's key: open the key form straight away.
-      if ((err as { code?: string | null })?.code === 'DELIVERY_KEY_REQUIRED') {
-        setDeliveryKey('');
-        setKeyRunId(run.id);
-      }
-    } finally {
-      setConfirmingId(null);
-    }
-  };
-
-  /** The buyer reads out the 5-character key; matching it releases the escrow. */
-  const handleVerifyKey = async (event: React.FormEvent, run: RiderRun) => {
-    event.preventDefault();
-    const code = deliveryKey.trim().toUpperCase();
-    if (code.length !== 5) {
-      setError('Enter the 5-character delivery key the buyer shows you');
-      return;
-    }
-    setVerifyingKeyId(run.id);
-    setError('');
-    try {
-      await api.verifyDeliveryKey(run.id, code, phone.trim());
-      setKeyRunId(null);
-      setDeliveryKey('');
-      await load(phone);
-      onShowToast?.(`Delivery key accepted for ${run.trackingNumber}`);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not verify the delivery key');
-    } finally {
-      setVerifyingKeyId(null);
-    }
-  };
+    void load(opened).then((works) => {
+      if (!works) setError('This delivery link does not work. Ask the seller or ABU to send it again.');
+    });
+  }, [isOpen, opened, load]);
 
   if (!isOpen) return null;
 
-  const activeRuns = runs.filter((run) => !['delivered', 'cancelled'].includes(run.orderStatus));
-  const closedRuns = runs.filter((run) => ['delivered', 'cancelled'].includes(run.orderStatus));
-  const outForDelivery = activeRuns.filter((run) => run.orderStatus === 'in_transit').length;
-  const cashToCollect = activeRuns
-    .filter((run) => isCashOnDelivery(run.paymentMethod))
-    .reduce((sum, run) => sum + run.totalSLE, 0);
-
-  const renderRun = (run: RiderRun) => {
-    const closed = ['delivered', 'cancelled'].includes(run.orderStatus);
-    const collectsCash = isCashOnDelivery(run.paymentMethod) && !closed;
-    return (
-      <div
-        key={run.id}
-        className="rounded-lg border border-[#E3E9EF] dark:border-[#1C2C3A] bg-white dark:bg-[#0F1B26] p-3"
-      >
-        <div className="flex flex-wrap items-start justify-between gap-2">
-          <div className="min-w-0">
-            <div className="flex items-center gap-2">
-              <span className="font-mono slashed-zero text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8]">
-                {run.trackingNumber || run.id}
-              </span>
-              <span
-                className={`rounded px-1.5 py-0.5 text-[10px] font-extrabold uppercase ${
-                  run.orderStatus === 'delivered'
-                    ? 'bg-[#F1FBF5] text-[#00704A]'
-                    : run.orderStatus === 'cancelled'
-                      ? 'bg-[#ffdad6] text-[#ba1a1a]'
-                      : run.orderStatus === 'in_transit'
-                        ? 'bg-[#eaf5ff] text-[#0B3B60]'
-                        : run.orderStatus === 'packed'
-                          ? 'bg-[#f4ecff] text-[#5b21b6]'
-                          : 'bg-[#fff4e5] text-[#8a4b00]'
-                }`}
-              >
-                {STATUS_LABELS[run.orderStatus] || run.orderStatus}
-              </span>
-            </div>
-            <div className="mt-1 text-[11px] font-semibold text-[#1A242D] dark:text-slate-200">
-              {run.recipientName || 'Recipient not recorded'}
-              {run.phone && (
-                <a
-                  href={`tel:${run.phone.replace(/[^\d+]/g, '')}`}
-                  className="ml-2 inline-flex items-center gap-1 font-normal text-[#0B3B60] dark:text-[#38BDF8] hover:underline"
-                >
-                  <Phone className="w-3 h-3" aria-hidden="true" />
-                  +232 {run.phone}
-                </a>
-              )}
-            </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-[#5B6773] dark:text-slate-400">
-              <span className="flex items-center gap-1">
-                <MapPin className="w-3 h-3" aria-hidden="true" />
-                {run.streetAddress || run.destinationId}
-                {run.landmark ? ` (${run.landmark})` : ''}
-              </span>
-              <span className="flex items-center gap-1">
-                <Clock className="w-3 h-3" aria-hidden="true" />
-                {when(run.dispatchedAt || run.createdAt)}
-              </span>
-            </div>
-            <p className="mt-1 text-[11px] text-[#41474d] dark:text-slate-300">
-              {run.quantity} item{run.quantity === 1 ? '' : 's'}
-              {run.itemsSummary ? ` · ${run.itemsSummary}` : ''}
-            </p>
-            {collectsCash && (
-              <p className="mt-1 text-[11px] font-bold text-[#D84315]">
-                Collect {money(run.totalSLE)} in cash on delivery
-              </p>
-            )}
-            {closed && run.deliveryConfirmedBy && (
-              <p className="mt-1 flex items-center gap-1 text-[11px] font-semibold text-[#00704A]">
-                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                Confirmed by {run.deliveryConfirmedBy}
-                {run.deliveredAt ? ` · ${when(run.deliveredAt)}` : ''}
-              </p>
-            )}
-          </div>
-
-          {!closed && (
-            <div className="flex shrink-0 flex-col items-end gap-1">
-              {run.orderStatus === 'packed' && (
-                <button
-                  type="button"
-                  onClick={() => void handlePickup(run)}
-                  disabled={pickingUpId === run.id}
-                  className="flex items-center gap-1.5 rounded bg-[#0B3B60] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#002541] disabled:opacity-50 cursor-pointer"
-                >
-                  <Truck className="w-3.5 h-3.5" aria-hidden="true" />
-                  {pickingUpId === run.id ? 'Starting…' : 'Mark picked up'}
-                </button>
-              )}
-              {run.orderStatus === 'in_transit' && (
-                <>
-                  <button
-                    type="button"
-                    onClick={() => void handleConfirm(run)}
-                    disabled={confirmingId === run.id}
-                    className="flex items-center gap-1.5 rounded bg-[#00875A] px-3 py-1.5 text-[11px] font-bold text-white transition-colors hover:bg-[#00704A] disabled:opacity-50 cursor-pointer"
-                  >
-                    <CheckCircle2 className="w-3.5 h-3.5" aria-hidden="true" />
-                    {confirmingId === run.id ? 'Confirming…' : 'Mark delivered'}
-                  </button>
-                  {keyRunId === run.id ? (
-                    <form onSubmit={(event) => void handleVerifyKey(event, run)} className="flex items-center gap-1">
-                      <input
-                        value={deliveryKey}
-                        onChange={(event) => setDeliveryKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5))}
-                        inputMode="text"
-                        autoComplete="off"
-                        maxLength={5}
-                        aria-label={`Delivery key for ${run.trackingNumber}`}
-                        placeholder="5-char key"
-                        className="h-8 w-24 rounded border border-[#DCE1E5] bg-white px-2 font-mono slashed-zero text-[11px] font-bold tracking-widest text-[#1A242D] focus:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
-                      />
-                      <button
-                        type="submit"
-                        disabled={verifyingKeyId === run.id || deliveryKey.length !== 5}
-                        className="h-8 rounded bg-[#0B3B60] px-2 text-[10px] font-bold text-white hover:bg-[#002541] disabled:opacity-50"
-                      >
-                        {verifyingKeyId === run.id ? 'Checking…' : 'Confirm'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setKeyRunId(null);
-                          setDeliveryKey('');
-                        }}
-                        aria-label="Cancel delivery key entry"
-                        className="grid h-8 w-8 place-items-center rounded text-[#5B6773] hover:bg-black/5 dark:text-slate-400 dark:hover:bg-white/10"
-                      >
-                        <X className="h-3.5 w-3.5" aria-hidden="true" />
-                      </button>
-                    </form>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setKeyRunId(run.id);
-                        setDeliveryKey('');
-                        setError('');
-                      }}
-                      className="flex items-center gap-1.5 rounded border border-[#DCE1E5] px-3 py-1.5 text-[11px] font-bold text-[#0B3B60] transition-colors hover:bg-black/5 dark:border-[#1E2E3D] dark:text-[#38BDF8] dark:hover:bg-white/10"
-                    >
-                      <KeyRound className="w-3.5 h-3.5" aria-hidden="true" />
-                      Use delivery key
-                    </button>
-                  )}
-                </>
-              )}
-              {run.orderStatus === 'placed' && (
-                <span className="text-[10px] font-semibold text-[#8a4b00] dark:text-amber-300">
-                  Waiting for the merchant to pack
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      </div>
-    );
-  };
+  const active = (runs || []).filter((run) => !CLOSED.includes(run.orderStatus));
+  const finished = (runs || []).filter((run) => CLOSED.includes(run.orderStatus));
+  const outForDelivery = active.filter((run) => run.orderStatus === 'in_transit').length;
 
   return (
-    <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 dark:bg-black/80 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-end justify-center overflow-y-auto bg-[#002541]/75 p-0 backdrop-blur-xs animate-in fade-in duration-200 dark:bg-black/80 sm:items-center sm:p-4">
       <div
-        className="relative flex max-h-[92svh] w-full max-w-2xl flex-col overflow-hidden rounded-t-2xl border border-[#DCE1E5] bg-white text-[#1A242D] shadow-2xl dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-[#F1F5F9] sm:rounded-lg"
-        onClick={(event) => event.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="rider-title"
+        className="relative flex max-h-[92svh] w-full max-w-xl flex-col overflow-hidden rounded-t-2xl border border-[#DCE1E5] bg-white text-[#1A242D] shadow-2xl dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-[#F1F5F9] sm:rounded-lg"
       >
         <div className="flex shrink-0 items-center justify-between bg-[#0B3B60] px-4 py-3 text-white dark:bg-[#002541]">
           <div className="flex items-center gap-2">
-            <Truck className="h-5 w-5 text-[#8df7c1]" />
-            <div>
-              <h2 className="text-sm font-bold sm:text-base">Dispatch rider dashboard</h2>
-              <p className="text-[11px] text-[#cce6fe]">
-                Your assigned parcels · pick up, deliver and keep status current
-              </p>
-            </div>
+            <Truck className="h-5 w-5 text-[#8df7c1]" aria-hidden="true" />
+            <h2 id="rider-title" className="text-base font-bold">
+              Rider dashboard
+            </h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close rider dashboard"
-            className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
-
-        <div className="shrink-0 border-b border-[#DCE1E5] bg-[#F4F6F8] p-4 dark:border-[#1E2E3D] dark:bg-[#0E1720]">
-          <form
-            onSubmit={(event) => {
-              event.preventDefault();
-              void load(phone);
-            }}
-            className="flex gap-2"
-          >
-            <input
-              type="tel"
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-              placeholder="Your dispatch phone (e.g. 076 123 456)"
-              aria-label="Rider phone number"
-              className="h-10 flex-1 rounded border border-[#DCE1E5] bg-white px-3 text-xs font-medium text-[#1A242D] focus:border-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#111D27] dark:text-slate-100"
-            />
-            <button
-              type="submit"
-              disabled={isLoading}
-              className="flex h-10 cursor-pointer items-center gap-1.5 rounded bg-[#0B3B60] px-4 text-xs font-bold text-white transition-colors hover:bg-[#002541] disabled:opacity-50"
-            >
-              <RefreshCw className={`h-3.5 w-3.5 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
-              {isLoading ? 'Loading…' : 'Find my runs'}
-            </button>
-          </form>
-          <p className="mt-2 text-[11px] leading-relaxed text-[#5B6773] dark:text-slate-400">
-            A run appears here once a merchant or an admin assigns this phone number to the
-            delivery. The number is your key to the dashboard, so keep it private.
-          </p>
-          {error && (
-            <p className="mt-2 rounded bg-[#ffdad6] p-2 text-[11px] font-semibold text-[#ba1a1a]">
-              {error}
-            </p>
-          )}
-          {hasSearched && runs.length > 0 && (
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
-                <p className="text-[10px] uppercase tracking-wide text-[#5B6773] dark:text-slate-400">Active</p>
-                <p className="text-sm font-extrabold text-[#0B3B60] dark:text-white">{activeRuns.length}</p>
-              </div>
-              <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
-                <p className="text-[10px] uppercase tracking-wide text-[#5B6773] dark:text-slate-400">Out for delivery</p>
-                <p className="text-sm font-extrabold text-[#0B3B60] dark:text-white">{outForDelivery}</p>
-              </div>
-              <div className="rounded border border-[#DCE1E5] bg-white p-2 dark:border-[#1E2E3D] dark:bg-[#111D27]">
-                <p className="text-[10px] uppercase tracking-wide text-[#5B6773] dark:text-slate-400">Cash to collect</p>
-                <p className="text-sm font-extrabold text-[#D84315]">{money(cashToCollect)}</p>
-              </div>
-            </div>
-          )}
-          {outForDelivery > 0 && (
+          <div className="flex items-center">
             <button
               type="button"
-              onClick={() => setIsLiveLocationOpen(true)}
-              className="mt-2 flex w-full items-center justify-center gap-1.5 rounded border border-[#00875A]/40 bg-[#F1FBF5] px-3 py-2 text-[11px] font-bold text-[#00704A] transition-colors hover:bg-[#e3f7ec] dark:border-[#8df7c1]/30 dark:bg-[#06301f] dark:text-[#8df7c1] dark:hover:bg-[#083a26]"
+              onClick={() => void load()}
+              disabled={isLoading}
+              aria-label="Refresh"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white"
             >
-              <Radio className="h-3.5 w-3.5" aria-hidden="true" />
-              Share live location for {outForDelivery} run{outForDelivery === 1 ? '' : 's'}
+              <RefreshCw className={`h-4 w-4 ${isLoading ? 'animate-spin' : ''}`} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close rider dashboard"
+              className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-full text-white/80 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-5 w-5" aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 space-y-4 overflow-y-auto p-4 sm:p-5">
+          {error && <Problem>{error}</Problem>}
+
+          {outForDelivery > 0 && (
+            <button type="button" onClick={() => setIsLiveLocationOpen(true)} className={actionButton('quiet')}>
+              <Radio className="h-4 w-4" aria-hidden="true" />
+              Show buyers where I am
             </button>
           )}
-        </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
-          {!hasSearched && !isLoading ? (
-            <div className="px-4 py-10 text-center">
-              <PackageCheck className="mx-auto mb-3 h-10 w-10 text-[#71787e] opacity-40" />
-              <p className="text-xs text-[#5B6773] dark:text-slate-400">
-                Enter your dispatch phone number to open your delivery dashboard.
+          {active.map((run) => (
+            <Run key={run.id} run={run} onChanged={() => load()} onShowToast={onShowToast} />
+          ))}
+
+          {runs !== null && active.length === 0 && (
+            <div className="px-4 py-8 text-center">
+              <PackageCheck className="mx-auto mb-3 h-10 w-10 text-[#71787e] opacity-40" aria-hidden="true" />
+              <h3 className="text-sm font-bold">No deliveries to make</h3>
+              <p className="mx-auto mt-1 max-w-sm text-sm text-[#5B6773] dark:text-slate-400">
+                When you are given a delivery, the seller or ABU sends you a link. Open it on this phone and the
+                delivery shows here.
               </p>
             </div>
-          ) : runs.length === 0 && !isLoading ? (
-            <div className="px-4 py-10 text-center">
-              <Truck className="mx-auto mb-3 h-10 w-10 text-[#71787e] opacity-40" />
-              <h3 className="text-sm font-bold">No runs on this number</h3>
-              <p className="mx-auto mt-1 max-w-sm text-xs text-[#5B6773] dark:text-slate-400">
-                Nothing has been assigned to this phone yet. Ask the merchant or the ABU
-                dispatch desk to add your number to the delivery, then refresh.
-              </p>
-            </div>
-          ) : (
-            <>
-              {activeRuns.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                    Active runs ({activeRuns.length})
-                  </h3>
-                  {activeRuns.map(renderRun)}
-                </div>
-              )}
-              {closedRuns.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-[11px] font-bold uppercase tracking-wider text-[#5B6773] dark:text-slate-400">
-                    Completed ({closedRuns.length})
-                  </h3>
-                  {closedRuns.map(renderRun)}
-                </div>
-              )}
-            </>
           )}
-        </div>
 
-        <div className="flex shrink-0 justify-end border-t border-[#DCE1E5] bg-[#F4F6F8] p-3 dark:border-[#1E2E3D] dark:bg-[#0E1720]">
-          <button
-            type="button"
-            onClick={onClose}
-            className="cursor-pointer rounded bg-[#0B3B60] px-4 py-1.5 text-xs font-bold text-white transition-colors hover:bg-[#002541]"
-          >
-            Close
-          </button>
+          {adding ? (
+            <AddRun
+              onAdd={async (run) => {
+                if (!(await load(run))) throw new Error('That number and code do not match a delivery. Check them and try again.');
+                setAdding(false);
+              }}
+              onCancel={() => setAdding(false)}
+            />
+          ) : (
+            <button type="button" onClick={() => setAdding(true)} className={actionButton('quiet')}>
+              <Plus className="h-4 w-4" aria-hidden="true" />
+              Add a delivery by its number
+            </button>
+          )}
+
+          {finished.length > 0 && (
+            <section className="space-y-2">
+              <h3 className="text-xs font-bold text-[#5B6773] dark:text-slate-400">Finished</h3>
+              {finished.map((run) => (
+                <div
+                  key={run.id}
+                  className="flex items-center justify-between gap-2 rounded-lg border border-[#E3E9EF] px-3 py-2.5 text-xs dark:border-[#1C2C3A]"
+                >
+                  <span className="min-w-0 truncate">
+                    <strong>{run.trackingNumber}</strong> {run.recipientName}
+                  </span>
+                  <Status status={run.orderStatus} />
+                </div>
+              ))}
+            </section>
+          )}
         </div>
       </div>
 
       <RiderLiveLocation
         isOpen={isLiveLocationOpen}
         onClose={() => setIsLiveLocationOpen(false)}
-        phone={phone.trim()}
-        runs={runs}
+        runs={runs || []}
         onShowToast={onShowToast}
       />
     </div>
+  );
+};
+
+const Status: React.FC<{ status: string }> = ({ status }) => {
+  const style = STATUS[status] || STATUS.placed;
+  return <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold ${style.className}`}>{style.label}</span>;
+};
+
+const row = 'flex items-start gap-2';
+const icon = 'mt-0.5 h-4 w-4 shrink-0 text-[#5B6773] dark:text-slate-400';
+
+/** One delivery, and the one thing the rider does next. */
+const Run: React.FC<{
+  run: RiderRun;
+  onChanged: () => Promise<unknown>;
+  onShowToast?: (msg: string) => void;
+}> = ({ run, onChanged, onShowToast }) => {
+  const [key, setKey] = useState('');
+  const { sending, problem, setProblem, send } = useSend('Could not check the key. Please try again.');
+  const onItsWay = run.orderStatus === 'in_transit';
+  const cash = run.collectSLE ? formatMoney(run.collectSLE, run.currency) : '';
+  const fallback = 'Could not save that. Check your connection and try again.';
+
+  return (
+    <article className="space-y-3 rounded-lg border border-[#DCE1E5] bg-white p-3.5 text-sm dark:border-[#1E2E3D] dark:bg-[#0F1B26]">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-base font-extrabold text-[#0B3B60] dark:text-[#38BDF8]">{run.trackingNumber}</h3>
+        <Status status={run.orderStatus} />
+      </div>
+
+      {!onItsWay &&
+        run.sellers.map((seller, index) => (
+          <div key={index} className={row}>
+            <Store className={icon} aria-hidden="true" />
+            <div className="min-w-0">
+              <p>
+                Collect from <strong>{seller.name}</strong>
+                {seller.place ? `, ${seller.place}` : ''}
+              </p>
+              {seller.phone && <PhoneLink phone={seller.phone} />}
+            </div>
+          </div>
+        ))}
+
+      <div className={row}>
+        <MapPin className={icon} aria-hidden="true" />
+        <div className="min-w-0">
+          <p>
+            Take to <strong>{run.recipientName || 'the buyer'}</strong>,{' '}
+            {[run.streetAddress, run.landmark, run.destinationName].filter(Boolean).join(', ')}
+          </p>
+          {run.phone && <PhoneLink phone={run.phone} />}
+        </div>
+      </div>
+
+      <div className={row}>
+        <Package className={icon} aria-hidden="true" />
+        <p>{run.itemsSummary}</p>
+      </div>
+
+      <div className={row}>
+        <Banknote className={icon} aria-hidden="true" />
+        <p className={cash ? 'font-bold text-[#B8380F] dark:text-orange-300' : undefined}>
+          {cash ? `Take ${cash} in cash` : 'Already paid. Take no money.'}
+        </p>
+      </div>
+
+      {onItsWay && run.sellers.some((seller) => seller.phone) && (
+        <p className="text-xs text-[#5B6773] dark:text-slate-400">
+          Cannot deliver it? Call the seller:{' '}
+          {run.sellers.filter((seller) => seller.phone).map((seller) => <PhoneLink key={seller.phone} phone={seller.phone} />)}
+        </p>
+      )}
+
+      {run.orderStatus === 'placed' && (
+        <p className="text-sm font-semibold text-[#8a4b00] dark:text-amber-200">Wait until the seller has packed it.</p>
+      )}
+      {run.orderStatus === 'disputed' && (
+        <p className="text-sm font-semibold text-[#ba1a1a] dark:text-red-300">
+          The buyer reported a problem. Ask ABU support before you do anything with this parcel.
+        </p>
+      )}
+      {run.orderStatus === 'packed' && (
+        <ActionButton
+          tone="navy"
+          label="I have the parcel"
+          fallback={fallback}
+          onPress={async () => {
+            await api.markRiderPickedUp(run.id, run.code);
+            await onChanged();
+            onShowToast?.(`${run.trackingNumber} is on its way`);
+          }}
+        />
+      )}
+      {onItsWay && !run.needsKey && (
+        <ActionButton
+          tone="green"
+          label="I delivered it"
+          question={cash ? `Did the buyer take the parcel and pay you ${cash}?` : 'Does the buyer have the parcel in their hands?'}
+          fallback={fallback}
+          onPress={async () => {
+            await api.confirmRiderDelivery(run.id, run.code);
+            await onChanged();
+            onShowToast?.(`${run.trackingNumber} is delivered`);
+          }}
+        />
+      )}
+      {onItsWay && run.needsKey && (
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (key.length !== 5) return;
+            void send(async () => {
+              const { message } = await api.verifyDeliveryKey(run.id, key, run.code);
+              await onChanged();
+              onShowToast?.(message);
+            });
+          }}
+        >
+          <p className="text-sm font-semibold">Give the parcel, then type the buyer’s 5-character delivery key.</p>
+          <div className="flex gap-2">
+            <input
+              value={key}
+              onChange={(event) => {
+                setKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5));
+                setProblem('');
+              }}
+              autoComplete="off"
+              autoCapitalize="characters"
+              aria-label={`Delivery key for ${run.trackingNumber}`}
+              placeholder="Delivery key"
+              className={`${BOX} slashed-zero tracking-widest placeholder:tracking-normal`}
+            />
+            <button
+              type="submit"
+              disabled={sending || key.length !== 5}
+              aria-busy={sending}
+              className={`${actionButton('green')} max-w-36`}
+            >
+              <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
+              Delivered
+            </button>
+          </div>
+          {problem && <Problem>{problem}</Problem>}
+        </form>
+      )}
+    </article>
+  );
+};
+
+/** For a rider whose link will not open: the order number and code, read out over the phone. */
+const AddRun: React.FC<{ onAdd: (run: RunKey) => Promise<void>; onCancel: () => void }> = ({ onAdd, onCancel }) => {
+  const [order, setOrder] = useState('');
+  const [code, setCode] = useState('');
+  const { sending, problem, setProblem, send } = useSend('Could not load that delivery. Please try again.');
+
+  return (
+    <form
+      className="space-y-2 rounded-lg border border-[#DCE1E5] p-3.5 dark:border-[#1E2E3D]"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const run = readRunKey(`${order.trim()} ${code.trim()}`);
+        if (!run) return setProblem('Type the order number, such as ABU-SL-7KQ2-M4XZ, and its 6-digit code.');
+        void send(() => onAdd(run));
+      }}
+    >
+      <p className="text-sm">The code is the last 6 digits of the link you were sent.</p>
+      <input
+        value={order}
+        onChange={(event) => setOrder(event.target.value.toUpperCase())}
+        autoCapitalize="characters"
+        autoComplete="off"
+        aria-label="Order number"
+        placeholder="Order number, ABU-SL-…"
+        className={BOX}
+      />
+      <input
+        value={code}
+        onChange={(event) => setCode(event.target.value.replace(/\D/g, '').slice(0, 6))}
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label="Delivery code"
+        placeholder="6-digit code"
+        className={BOX}
+      />
+      {problem && <Problem>{problem}</Problem>}
+      <div className="flex gap-2">
+        <button type="submit" disabled={sending} aria-busy={sending} className={actionButton('navy')}>
+          Open the delivery
+        </button>
+        <button type="button" onClick={onCancel} disabled={sending} className={`${actionButton('quiet')} max-w-28`}>
+          Cancel
+        </button>
+      </div>
+    </form>
   );
 };

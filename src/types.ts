@@ -77,13 +77,28 @@ export interface Product {
   condition?: ItemCondition;
   sellerType?: 'store' | 'individual';
   sellerPhone?: string;
+  /** When it went on sale. The shop shows the newest first. */
+  listedAt?: string;
 }
+
+/** Where an order stands. `completed` and `refunded` are what ABU support decided. */
+export type OrderStatus =
+  | 'placed'
+  | 'packed'
+  | 'in_transit'
+  | 'delivered'
+  | 'completed'
+  | 'cancelled'
+  | 'disputed'
+  | 'refunded';
 
 export interface CartItem {
   product: Product;
   quantity: number;
   /** The chosen size/variant, for listings that offer options. */
   variant?: string;
+  /** On a stored order: the seller could not send this line, or the order was cancelled. */
+  cancelled?: boolean;
 }
 
 /** `anbarr` is the buyer's Anbarr Pay wallet; the others are mobile money and cash. */
@@ -116,6 +131,12 @@ export interface OrderPaymentView {
   instruction: string | null;
   /** Anbarr Pay's page for an open wallet payment. */
   checkoutUrl?: string | null;
+  /** Opens the buyer's Anbarr Pay app, where the payment waits for their PIN. */
+  appUrl?: string | null;
+  /** The last digits of the phone number whose app was asked to approve it. */
+  askedOn?: string | null;
+  /** The buyer turned it down in their app; it can be sent again. */
+  declined?: boolean;
   message: string;
   canRetry: boolean;
   updatedAt: string;
@@ -138,12 +159,18 @@ export interface Order {
   landmark?: string;
   paymentMethod: MobileMoneyProvider;
   paymentStatus: PaymentStatus;
-  orderStatus: 'placed' | 'packed' | 'in_transit' | 'delivered';
-  /**
-   * The stored status, which is richer than the four stages above (confirmed, handed to
-   * rider, completed). Shown to the buyer when the exact label is known.
-   */
+  orderStatus: OrderStatus;
+  /** The status exactly as stored; older orders use a few words of their own. */
   shipmentStatus?: string;
+  /** 'service' is the payment for an artisan's job; everything else is a parcel. */
+  kind?: 'goods' | 'service';
+  /** DealGuard is holding the buyer's payment. */
+  paymentHeld?: boolean;
+  /** What went back to the buyer, and whether it is still on its way. */
+  refundedSLE?: number;
+  refundPending?: boolean;
+  cancelledBy?: 'buyer' | 'seller' | 'system' | 'support';
+  cancelReason?: string;
   /** Courier carrying the parcel, once the merchant has dispatched it. */
   riderName?: string;
   riderPhone?: string;
@@ -181,8 +208,6 @@ export interface VendorStore {
   province: Province;
   streetAddress: string;
   phone: string;
-  payoutProvider: MobileMoneyProvider;
-  payoutPhone: string;
   isVerified: boolean;
   rating: number;
   reviewsCount: number;
@@ -225,7 +250,10 @@ export interface BlueCollarService {
   coverageAreas: string[];
   calloutFeeSLE: number;
   pricingModel: 'flat_callout' | 'hourly' | 'per_job';
+  /** The average of real customers' stars, 0 until the first one. */
   rating: number;
+  reviewCount?: number;
+  /** Jobs completed through ABU. */
   completedJobs: number;
   isAvailableNow: boolean;
   avatar: string;
@@ -234,21 +262,72 @@ export interface BlueCollarService {
   certification?: string;
 }
 
-export interface ServiceBooking {
+export type JobSide = 'customer' | 'artisan';
+
+/** What the person looking at a job can do next. */
+export type JobAction =
+  // The artisan.
+  | 'accept'
+  | 'decline'
+  | 'reprice'
+  | 'start'
+  | 'finish'
+  | 'give_up'
+  // The customer.
+  | 'pay'
+  | 'pay_online'
+  | 'pay_cash'
+  | 'cancel'
+  | 'confirm'
+  | 'report'
+  | 'review';
+
+/** A job: what a customer asked an artisan to do, and where it stands, as one of the two sees it. */
+export interface ServiceJob {
   id: string;
+  side: JobSide;
+  /** `done` is the artisan's word; `completed` means the customer agreed, or let the time pass. */
+  status:
+    | 'requested'
+    | 'undelivered'
+    | 'accepted'
+    | 'declined'
+    | 'started'
+    | 'done'
+    | 'completed'
+    | 'cancelled'
+    | 'disputed'
+    | 'refunded';
   serviceId: string;
   serviceTitle: string;
-  providerName: string;
-  providerPhone: string;
-  customerName: string;
-  customerPhone: string;
+  /** The other person, and the number to call them on. */
+  name: string;
+  phone: string;
+  avatar?: string;
   location: string;
-  preferredTime: string;
-  issueDescription: string;
-  calloutFeeSLE: number;
-  paymentMethod: MobileMoneyProvider;
-  status: 'pending' | 'accepted' | 'completed';
+  preferredTime?: string;
+  issueDescription?: string;
+  calloutFee: number;
+  /** Set by the artisan when they accept. */
+  price: number | null;
+  currency: CurrencyCode;
+  paymentMethod: 'cash' | 'anbarr';
+  /** Where the customer's money is. */
+  money: 'none' | 'to_pay' | 'cash' | 'held' | 'released' | 'returning' | 'returned';
+  /** What has gone back to the customer, or is on its way. */
+  refunded: number;
+  orderId: string | null;
+  /** The ABU-SL-… number to quote to support, once the job is accepted. */
+  number: string | null;
+  note?: string;
+  reason?: string;
+  closedBy?: 'customer' | 'artisan' | 'system' | 'support';
   createdAt: string;
+  updatedAt: string;
+  /** When DealGuard pays the artisan if the customer says nothing. */
+  releaseAt: string | null;
+  can: JobAction[];
+  reviewed: boolean;
 }
 
 // ----------------------------------------------------

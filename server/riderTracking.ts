@@ -1,3 +1,4 @@
+import { requireRun } from './riderRuns.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 
 export interface RiderLocation {
@@ -18,13 +19,10 @@ export interface RiderPosition {
 
 const CLOSED_ORDER_STATUSES = ['delivered', 'completed', 'cancelled', 'refunded'];
 
-function digitsOnly(value: unknown): string {
-  return typeof value === 'string' ? value.replace(/\D/g, '') : '';
-}
-
 export interface RiderPositionInput {
   orderId: unknown;
-  riderPhone: unknown;
+  /** The delivery's own code, from the link the rider was sent. */
+  code: unknown;
   latitude: unknown;
   longitude: unknown;
   accuracy?: unknown;
@@ -33,9 +31,8 @@ export interface RiderPositionInput {
 /**
  * Validates a position upload against the delivery it belongs to.
  *
- * Riders are identified by the phone number the merchant or admin assigned to the run
- * (the same rule the pickup and handover endpoints use), so a position can only be
- * recorded by the courier actually carrying that parcel.
+ * The delivery's code is what the pickup and handover endpoints ask for too, so a position
+ * can only be recorded by the courier who was sent that delivery.
  */
 export async function recordRiderPosition(input: RiderPositionInput): Promise<RiderLocation> {
   if (!isSupabaseConfigured()) throw new Error('Live tracking is not configured');
@@ -54,20 +51,8 @@ export async function recordRiderPosition(input: RiderPositionInput): Promise<Ri
   const accuracy = Number(input.accuracy);
   const safeAccuracy = Number.isFinite(accuracy) && accuracy >= 0 ? Math.min(accuracy, 100_000) : null;
 
-  const { data: order, error } = await supabaseAdmin
-    .from('orders')
-    .select('id, rider_phone, order_status')
-    .eq('id', orderId)
-    .maybeSingle();
-  if (error) throw new Error(`Could not load the delivery: ${error.message}`);
-  if (!order) throw new Error('That delivery does not exist');
-
-  const assigned = digitsOnly(order.rider_phone);
-  if (!assigned) throw new Error('No rider has been assigned to this delivery yet');
-  if (digitsOnly(input.riderPhone) !== assigned) {
-    throw new Error('That phone number is not the rider assigned to this delivery');
-  }
-  if (CLOSED_ORDER_STATUSES.includes(order.order_status)) {
+  const { status } = await requireRun(orderId, input.code);
+  if (CLOSED_ORDER_STATUSES.includes(status)) {
     throw new Error('This delivery is already closed');
   }
 

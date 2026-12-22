@@ -36,10 +36,11 @@ import {
   watchSystemTheme,
   type ThemePreference,
 } from './lib/theme';
-import { getProductOptions } from './lib/productOptions';
+import { getProductOptions, isSoldOut, roomInCart } from './lib/productOptions';
 import { HOMEPAGE_SECTION_CATEGORIES } from './lib/categories';
 import { useCart } from './hooks/useCart';
-import type { UpdateSale } from './components/SaleTracking';
+import type { ListingPatch } from './components/AdminCMSModal';
+import type { SaleChanged } from './components/SaleTracking';
 import { isSavedProduct, useSavedList } from './hooks/useSavedList';
 import { useStorefront } from './hooks/useStorefront';
 import { useVisibilityRefresh } from './hooks/useVisibilityRefresh';
@@ -62,9 +63,10 @@ import {
   readInboxReadIds,
   saveInboxReadIds,
 } from './lib/applicationInbox';
-import { buildOrderInbox } from './lib/orderInbox';
-import { isOrderMilestoneNotification, isSaleNotification } from './lib/orderMilestones';
-import { ADD_PRODUCT_PARAM } from './lib/emptyStore';
+import { buildOrderInbox, saleState } from './lib/orderInbox';
+import { readRunKey } from './lib/riderRuns';
+import { isBookingNotification, isOrderMilestoneNotification, isSaleNotification } from './lib/orderMilestones';
+import { ADD_PRODUCT_PARAM, isEmptyStoreReminder } from './lib/emptyStore';
 import { rankServices, suggestQuery } from './lib/search';
 import {
   MarketProvider,
@@ -110,7 +112,6 @@ import {
   Product, 
   LocationNode, 
   Order, 
-  MobileMoneyProvider,
   VendorStore,
   BlueCollarService,
   UserProfile,
@@ -160,6 +161,7 @@ const OrderTrackingModal = lazyNamed(() => import('./components/OrderTrackingMod
 const RiderRunQueue = lazyNamed(() => import('./components/RiderRunQueue'), 'RiderRunQueue');
 const MerchantHubModal = lazyNamed(() => import('./components/MerchantHubModal'), 'MerchantHubModal');
 const ServiceBookingModal = lazyNamed(() => import('./components/ServiceBookingModal'), 'ServiceBookingModal');
+const BookingsWindow = lazyNamed(() => import('./components/BookingsWindow'), 'BookingsWindow');
 const BlueCollarServicesView = lazyNamed(() => import('./components/BlueCollarServicesView'), 'BlueCollarServicesView');
 const StoresDirectoryView = lazyNamed(() => import('./components/StoresDirectoryView'), 'StoresDirectoryView');
 const PropertyVehiclesView = lazyNamed(() => import('./components/PropertyVehiclesView'), 'PropertyVehiclesView');
@@ -536,6 +538,9 @@ export default function App() {
   const [milestoneNotice, setMilestoneNotice] = useState<AppNotification | null>(null);
   const seenMilestoneIds = useRef<Set<string> | null>(null);
   const dismissMilestone = useCallback(() => setMilestoneNotice(null), []);
+  // Set while the receipt, the tracker or the bookings are open: they show the news themselves,
+  // and the popup would only cover it.
+  const newsIsOnScreen = useRef({ order: false, booking: false });
 
   useEffect(() => {
     seenMilestoneIds.current = null;
@@ -553,7 +558,10 @@ export default function App() {
       (item) => !seenMilestoneIds.current!.has(item.id) && !item.read_at,
     );
     for (const item of milestones) seenMilestoneIds.current.add(item.id);
-    if (fresh) setMilestoneNotice(fresh);
+    const { order, booking } = newsIsOnScreen.current;
+    if (fresh && !(isBookingNotification(fresh) ? booking : order && fresh.entity_type === 'order')) {
+      setMilestoneNotice(fresh);
+    }
   }, [notifications.items, notifications.hasLoaded]);
 
   /** Persists that this merchant has seen everything currently in the inbox. */
@@ -624,9 +632,7 @@ export default function App() {
   // re-read when the tab regains focus and quietly once a minute.
   useVisibilityRefresh(refreshMyStore);
 
-  const newSalesCount = merchantInboxOrders.filter(
-    (order) => order.status === 'placed' && !order.awaitingPayment,
-  ).length;
+  const newSalesCount = merchantInboxOrders.filter((order) => saleState(order) === 'placed').length;
 
   /** Opens the inbox and clears the sale messages it answers from the bell. */
   const openInbox = useCallback(() => {
@@ -665,12 +671,13 @@ export default function App() {
     openInbox();
   }, [wantsInbox, clerkLoaded, activeUser, openInbox]);
 
-  const handleUpdateSale = useCallback<UpdateSale>(
-    async (orderId, next, rider) => {
-      await api.updateMerchantOrderStatus(orderId, next, rider);
+  /** A seller moved an order on from their inbox: show it at once, then read the list again. */
+  const handleSaleChanged = useCallback<SaleChanged>(
+    (orderId, change, message) => {
       setMerchantInboxOrders((previous) =>
-        previous.map((order) => (order.orderId === orderId ? { ...order, status: next } : order)),
+        previous.map((order) => (order.orderId === orderId ? { ...order, ...change } : order)),
       );
+      if (message) showToast(message);
       void refreshMyStore();
     },
     [refreshMyStore],
@@ -1020,7 +1027,6 @@ export default function App() {
   }, [isCartOpen]);
   const [isWishlistOpen, setIsWishlistOpen] = useState(false);
   const [isCheckoutOpen, setIsCheckoutOpen] = useState(false);
-  const [checkoutInitialMethod, setCheckoutInitialMethod] = useState<MobileMoneyProvider>('orange');
   const [isLocationPickerOpen, setIsLocationPickerOpen] = useState(false);
   const [isMerchantHubOpen, setIsMerchantHubOpen] = useState(false);
   const [merchantHubTab, setMerchantHubTab] = useState<'store' | 'single_product' | 'service' | 'applications' | 'dashboard'>('store');
@@ -1032,7 +1038,11 @@ export default function App() {
     setIsMerchantHubOpen(true);
   }, [activeUser, pendingMerchantHub]);
   const [isOrderTrackingOpen, setIsOrderTrackingOpen] = useState(false);
-  const [isRiderQueueOpen, setIsRiderQueueOpen] = useState(false);
+  // A rider arrives by the link they were sent, /?run=<order>.<code>, with no account.
+  const [openedRun] = useState(() =>
+    typeof window === 'undefined' ? null : readRunKey(new URLSearchParams(window.location.search).get('run')),
+  );
+  const [isRiderQueueOpen, setIsRiderQueueOpen] = useState(openedRun !== null);
   const [isLegalModalOpen, setIsLegalModalOpen] = useState(false);
   const [activeLegalDocId, setActiveLegalDocId] = useState('terms-of-service');
   const [confirmedOrder, setConfirmedOrder] = useState<Order | null>(null);
@@ -1046,7 +1056,11 @@ export default function App() {
   const buyerOrders = useBuyerOrders(Boolean(activeUser));
   const allOrders = useMemo(() => {
     const merged = new Map<string, Order>();
-    for (const order of [...buyerOrders.orders, ...orders]) merged.set(order.id, order);
+    // The saved copy wins: it has moved on since the order was placed in this tab. The order
+    // behind a hired job is shown with the bookings.
+    for (const order of [...orders, ...buyerOrders.orders]) {
+      if (order.kind !== 'service') merged.set(order.id, order);
+    }
     return [...merged.values()].sort((a, b) => (b.placedAt || '').localeCompare(a.placedAt || ''));
   }, [buyerOrders.orders, orders]);
   const milestoneOrder = useMemo(
@@ -1490,12 +1504,19 @@ export default function App() {
     return false;
   };
 
+  /** False, with a word to the shopper, when they already have every one the seller has. */
+  const fitsStock = (product: Product): boolean => {
+    if (roomInCart(cartItems, product) > 0) return true;
+    showToast(isSoldOut(product) ? t('Sold out') : t('Your cart has all {count} of these.', { count: product.stockCount }));
+    return false;
+  };
+
   const handleAddToCart = (
     product: Product,
     quantity: number = 1,
     e?: React.MouseEvent,
     variant?: string,
-  ) => {
+  ): boolean => {
     if (e) e.stopPropagation();
     // A clothing listing cannot be ordered in an unspecified size: open the product
     // page so the shopper picks one instead of dropping a size-less line in the cart.
@@ -1503,19 +1524,19 @@ export default function App() {
     if (options && !variant) {
       setSelectedProduct(product);
       showToast(t('Choose a {0} before adding to cart', { '0': t(options.label).toLowerCase() }));
-      return;
+      return false;
     }
-    if (!fitsCartCountry(product)) return;
+    if (!fitsCartCountry(product) || !fitsStock(product)) return false;
     addLine(product, quantity, variant);
     showToast(
       t('Added "{0}..."{1} to cart', { '0': product.title.slice(0, 24), '1': variant ? ` (${variant})` : '' }),
     );
+    return true;
   };
 
   const handleFastBuy = (
     product: Product,
     quantity: number,
-    paymentMethod: MobileMoneyProvider,
     variant?: string,
   ) => {
     const options = getProductOptions(product);
@@ -1526,9 +1547,9 @@ export default function App() {
     }
     if (!fitsCartCountry(product)) return;
     // Instant checkout tops up the cart instead of replacing it, so anything the shopper
-    // added earlier is still in the order they are about to place.
+    // added earlier is still in the order they are about to place. The last one can already be
+    // in there, and then there is nothing to add.
     addLine(product, quantity, variant);
-    setCheckoutInitialMethod(paymentMethod);
     setIsCheckoutOpen(true);
   };
 
@@ -1576,10 +1597,69 @@ export default function App() {
     typeof window === 'undefined' ? null : orderIdFromPath(window.location.pathname),
   );
   const activeUserId = activeUser?.id;
+
+  // The bookings window: null while closed, otherwise the booking to show first ('' for none).
+  // Emails and notifications about a job link here with ?booking=<id>.
+  const [bookingsAt, setBookingsAt] = useState<string | null>(null);
+  const [wantsBookings, setWantsBookings] = useState<string | null>(() =>
+    typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get('booking'),
+  );
+  useEffect(() => {
+    newsIsOnScreen.current = { order: confirmedOrder !== null || isOrderTrackingOpen, booking: bookingsAt !== null };
+  }, [confirmedOrder, isOrderTrackingOpen, bookingsAt]);
+  /** Asks for a sign-in first when needed, then opens the bookings. */
+  const openBookings = (bookingId = '') => {
+    if (activeUser) return setBookingsAt(bookingId);
+    setWantsBookings(bookingId);
+    handleOpenAuthModal('signin');
+  };
+  useEffect(() => {
+    if (wantsBookings === null || !clerkLoaded) return;
+    if (!activeUserId) {
+      // Asked once; closing the sign-in box must not bring it straight back.
+      if (!askedToSignIn.current) handleOpenAuthModal('signin');
+      askedToSignIn.current = true;
+      return;
+    }
+    setWantsBookings(null);
+    const url = new URL(window.location.href);
+    url.searchParams.delete('booking');
+    window.history.replaceState({}, '', url);
+    setBookingsAt(wantsBookings);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [wantsBookings, clerkLoaded, activeUserId]);
+
+  const trackOrder = (order: Order) => {
+    setTrackingOrder(order);
+    setIsOrderTrackingOpen(true);
+  };
+
+  /** Opens what a notification is about; false when it is only news, with nothing to show. */
+  const openNotification = (notification: AppNotification): boolean => {
+    const about = notification.entity_id;
+    if (isSaleNotification(notification)) openInbox();
+    else if (isEmptyStoreReminder(notification)) openAddProduct();
+    else if (isBookingNotification(notification) && about) setBookingsAt(about);
+    else if (notification.entity_type === 'order' && about) {
+      const order = allOrders.find((candidate) => candidate.id === about);
+      if (order) trackOrder(order);
+      else setLinkedOrderId(about);
+    } else return false;
+    setIsNotificationInboxOpen(false);
+    return true;
+  };
+
   useEffect(() => {
     if (!linkedOrderId || !clerkLoaded) return;
     if (!activeUserId) {
       handleOpenAuthModal('signin');
+      return;
+    }
+    // The order behind a job: paying for one also comes back to /order/<id>.
+    if (linkedOrderId.startsWith('job-')) {
+      setLinkedOrderId(null);
+      window.history.replaceState({}, '', '/');
+      setBookingsAt(linkedOrderId);
       return;
     }
     let live = true;
@@ -1592,8 +1672,7 @@ export default function App() {
         showToast(t('We could not open that order just now. Look for it under your orders.'));
         return;
       }
-      setTrackingOrder(order);
-      setIsOrderTrackingOpen(true);
+      trackOrder(order);
     });
     return () => {
       live = false;
@@ -1601,90 +1680,12 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [linkedOrderId, clerkLoaded, activeUserId]);
 
-  // Creation track handlers
-  const handleAddNewProduct = (newProd: Product) => {
-    const normalized = {
-      ...newProd,
-      category: categorizeProduct({
-        category: newProd.category,
-        title: newProd.title,
-        description: newProd.description,
-      }),
-    };
-    setProducts((prev) => [normalized, ...prev]);
-    showToast(t('"{0}..." is now listed live!', { '0': newProd.title.slice(0, 24) }));
-  };
-
-  const handleAddNewStore = (newStore: VendorStore) => {
-    setStores((prev) => [newStore, ...prev]);
-    setUserStore(newStore);
-    try {
-      localStorage.setItem('abu_user_shop', JSON.stringify(newStore));
-    } catch (e) {
-      console.error(e);
-    }
-    showToast(t('Store "{name}" approved! Access it anytime via "My Shop".', { name: newStore.name }));
-    setActiveView('stores');
-  };
-
-  const handleAddNewService = (newSrv: BlueCollarService) => {
-    setServices((prev) => [newSrv, ...prev]);
-    showToast(t('Artisan "{providerName}" registered!', { providerName: newSrv.providerName }));
-    setActiveView('services');
-  };
-
-  // CMS Handlers
-  const handleUpdateProductCMS = (updated: Product) => {
-    setProducts((prev) => {
-      const next = prev.map((p) => (p.id === updated.id ? updated : p));
-      try {
-        localStorage.setItem('abu_cms_products', JSON.stringify(next));
-      } catch (e) {
-        console.error(e);
-      }
-      return next;
-    });
-  };
-
-  const handleCreateProductCMS = (newProd: Product) => {
-    const normalized = {
-      ...newProd,
-      category: categorizeProduct({
-        category: newProd.category,
-        title: newProd.title,
-        description: newProd.description,
-      }),
-    };
-    setProducts((prev) => {
-      const next = [normalized, ...prev];
-      try {
-        localStorage.setItem('abu_cms_products', JSON.stringify(next));
-      } catch (e) {
-        console.error(e);
-      }
-      return next;
-    });
-  };
-
-  const handleDeleteProductCMS = (productId: string) => {
-    setProducts((prev) => {
-      const next = prev.filter((p) => p.id !== productId);
-      try {
-        localStorage.setItem('abu_cms_products', JSON.stringify(next));
-      } catch (e) {
-        console.error(e);
-      }
-      return next;
-    });
-  };
-
-  const handleResetCatalogCMS = () => {
-    try {
-      localStorage.removeItem('abu_cms_products');
-    } catch (e) {
-      console.error(e);
-    }
-    setProducts([]);
+  /** Shows a changed or removed listing at once, ahead of the next read of the catalog. */
+  const handleListingChanged = (id: string, patch: ListingPatch | null) => {
+    const apply = <T extends { id: string }>(list: T[]): T[] =>
+      patch ? list.map((entry) => (entry.id === id ? { ...entry, ...patch } : entry)) : list.filter((entry) => entry.id !== id);
+    setProducts(apply);
+    setServices(apply);
   };
 
   return (
@@ -1705,6 +1706,7 @@ export default function App() {
         onOpenWishlist={() => setIsWishlistOpen(true)}
         onOpenMerchantHub={handleOpenMerchantHub}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
+        onOpenBookings={() => openBookings()}
         searchQuery={searchQuery}
         onSearchChange={handleHeaderSearch}
         selectedCategory={selectedCategory}
@@ -1729,8 +1731,7 @@ export default function App() {
                 onOpenAll: () => setIsNotificationInboxOpen(true),
                 onMarkAllRead: notifications.markAllRead,
                 onRead: notifications.markRead,
-                onOpenSale: openInbox,
-                onOpenAddProduct: openAddProduct,
+                onOpen: openNotification,
               }
             : undefined
         }
@@ -1803,6 +1804,7 @@ export default function App() {
           services={marketServices}
           onBookService={(srv) => setSelectedServiceToBook(srv)}
           onOpenRegisterModal={() => handleOpenMerchantHub('service')}
+          onOpenBookings={() => openBookings()}
           showRegisterCta={intent === 'seller'}
           initialQuery={servicesSearchSeed}
           key={servicesSearchSeed}
@@ -1952,7 +1954,7 @@ export default function App() {
                       )}
                     </div>
                     <p className="text-[11px] text-[#5B6874] dark:text-slate-400 truncate">
-                      {selectedStoreFilter.tagline} · {selectedStoreFilter.locationHub}
+                      {[selectedStoreFilter.tagline, selectedStoreFilter.locationHub].filter(Boolean).join(' · ')}
                     </p>
                     <p className="flex items-center gap-1 text-[10px] text-[#5B6874] dark:text-slate-400">
                       {selectedStoreFilter.reviewsCount > 0 ? (
@@ -2823,8 +2825,10 @@ export default function App() {
 
       {/* Floating Mobile Cart (Positioned above MobileBottomBar on mobile) */}
       {cartItems.length > 0 && (
-        <div 
-          className="md:hidden fixed bottom-14 left-0 right-0 z-30 bg-[#002541]/95 dark:bg-[#091118]/95 backdrop-blur-md text-white px-3 sm:px-4 py-2 shadow-[0_-2px_10px_rgb(var(--shadow-tint)/0.2)] flex items-center justify-between border-t border-[#144b77] transition-all"
+        <div
+          // Sits on top of the bottom bar: its 60px row and the padding under it.
+          style={{ bottom: 'calc(60px + max(0.375rem, env(safe-area-inset-bottom, 0.375rem)))' }}
+          className="md:hidden fixed left-0 right-0 z-30 bg-[#002541]/95 dark:bg-[#091118]/95 backdrop-blur-md text-white px-3 sm:px-4 py-2 shadow-[0_-2px_10px_rgb(var(--shadow-tint)/0.2)] flex items-center justify-between border-t border-[#144b77] transition-all"
         >
           <div>
             <div className="text-[10px] text-[#7ba7cf] font-semibold uppercase tracking-wide">
@@ -2906,7 +2910,24 @@ export default function App() {
           onBookingSuccess={(msg) => showToast(msg)}
           currentUser={activeUser}
           onOpenAuth={() => handleOpenAuthModal('signin')}
+          onOpenBookings={openBookings}
         />
+        </MountWhenOpened>
+      )}
+
+      {/* What this person booked, and the jobs they were booked for */}
+      {bookingsAt !== null && activeUser && (
+        <MountWhenOpened open>
+          <BookingsWindow
+            user={activeUser}
+            focus={bookingsAt || null}
+            onClose={() => setBookingsAt(null)}
+            onFindArtisan={() => {
+              setBookingsAt(null);
+              setActiveView('services');
+            }}
+            onMessage={showToast}
+          />
         </MountWhenOpened>
       )}
 
@@ -2928,7 +2949,7 @@ export default function App() {
       <WishlistDrawer
         isOpen={isWishlistOpen}
         onClose={() => setIsWishlistOpen(false)}
-        wishlist={wishlist}
+        wishlist={wishlist.map((saved) => products.find((product) => product.id === saved.id) ?? saved)}
         onRemoveFromWishlist={handleRemoveFromWishlist}
         onAddToCart={(p) => handleAddToCart(p, 1)}
       />
@@ -2941,7 +2962,6 @@ export default function App() {
           onClose={() => setIsCheckoutOpen(false)}
           cartItems={cartItems}
           currentLocation={currentLocation}
-          initialPaymentMethod={checkoutInitialMethod}
           onOrderSuccess={handleOrderSuccess}
           onOrderPlaced={handleOrderPlaced}
           currentUser={activeUser}
@@ -2957,19 +2977,11 @@ export default function App() {
         orders={activeUser ? allOrders : undefined}
         onOpenOrder={(order) => {
           setIsNotificationInboxOpen(false);
-          setTrackingOrder(order);
-          setIsOrderTrackingOpen(true);
+          trackOrder(order);
         }}
         onMarkAllRead={notifications.markAllRead}
         onRead={notifications.markRead}
-        onOpenSale={() => {
-          setIsNotificationInboxOpen(false);
-          openInbox();
-        }}
-        onOpenAddProduct={() => {
-          setIsNotificationInboxOpen(false);
-          openAddProduct();
-        }}
+        onOpen={openNotification}
       />
       </MountWhenOpened>
 
@@ -2989,7 +3001,7 @@ export default function App() {
             setIsInboxOpen(false);
             handleOpenMerchantHub('applications');
           }}
-          onUpdateSale={handleUpdateSale}
+          onSaleChanged={handleSaleChanged}
           onOpenOrder={!userStore ? undefined : () => {
             markInboxRead();
             setIsInboxOpen(false);
@@ -3013,6 +3025,7 @@ export default function App() {
         onOpenPrivacy={() => setIsLegalModalOpen(true)}
         onOpenAdmin={isAdmin ? handleOpenCMS : undefined}
         onOpenOrderTracking={() => setIsOrderTrackingOpen(true)}
+        onOpenBookings={() => openBookings()}
         onOpenWishlist={() => setIsWishlistOpen(true)}
         wishlistCount={wishlist.length}
         intent={intent}
@@ -3031,8 +3044,7 @@ export default function App() {
         onClose={() => setConfirmedOrder(null)}
         onTrackOrder={(order) => {
           setConfirmedOrder(null);
-          setTrackingOrder(order);
-          setIsOrderTrackingOpen(true);
+          trackOrder(order);
         }}
       />
       </MountWhenOpened>
@@ -3044,23 +3056,27 @@ export default function App() {
           orders={allOrders}
           activeOrder={trackingOrder}
           currentUser={activeUser}
-          onOpenRiderQueue={() => {
-            setIsOrderTrackingOpen(false);
-            setIsRiderQueueOpen(true);
-          }}
           onClose={() => {
             setIsOrderTrackingOpen(false);
             setTrackingOrder(null);
+          }}
+          onOrderChanged={() => {
+            void buyerOrders.refresh();
+            void notifications.refresh();
           }}
         />
         </MountWhenOpened>
       )}
 
-      {/* A courier's assigned runs, read by the dispatch phone number */}
+      {/* A rider's deliveries, each opened from the link they were sent */}
       <MountWhenOpened open={isRiderQueueOpen}>
         <RiderRunQueue
           isOpen={isRiderQueueOpen}
-          onClose={() => setIsRiderQueueOpen(false)}
+          opened={openedRun}
+          onClose={() => {
+            setIsRiderQueueOpen(false);
+            if (openedRun) window.history.replaceState({}, '', '/');
+          }}
           onShowToast={showToast}
         />
       </MountWhenOpened>
@@ -3078,14 +3094,10 @@ export default function App() {
             void refreshMyStore();
             void refreshCatalog();
           }}
-          onAddProduct={handleAddNewProduct}
-          onAddStore={handleAddNewStore}
-          onAddService={handleAddNewService}
           onOpenCMS={isAdmin ? handleOpenCMS : undefined}
           currentUser={activeUser}
-          products={products}
           stores={stores}
-          onOpenAuth={() => handleOpenAuth('login')}
+          onListingChanged={handleListingChanged}
           initialTab={merchantHubTab}
           inboxUnreadCount={inboxUnreadCount}
           onOpenInbox={() => {
@@ -3157,10 +3169,12 @@ export default function App() {
           products={products}
           stores={stores}
           services={services}
-          onUpdateProduct={handleUpdateProductCMS}
-          onCreateProduct={handleCreateProductCMS}
-          onDeleteProduct={handleDeleteProductCMS}
-          onResetCatalog={handleResetCatalogCMS}
+          onListingChanged={handleListingChanged}
+          onAddProduct={() => {
+            handleCloseCMS();
+            setMerchantHubTab('single_product');
+            setIsMerchantHubOpen(true);
+          }}
           onShowToast={showToast}
           onOpenStoreApprovals={handleOpenApprovalsFromCMS}
           onOpenDisputes={handleOpenDisputesFromCMS}
@@ -3204,21 +3218,17 @@ export default function App() {
         <OrderMilestoneToast
           notification={milestoneNotice}
           order={milestoneOrder}
-          onTrack={() => {
-            if (milestoneOrder) {
-              setTrackingOrder(milestoneOrder);
-              setIsOrderTrackingOpen(true);
-            }
-            dismissMilestone();
+          action={{
+            label: isSaleNotification(milestoneNotice)
+              ? t('Open inbox')
+              : isBookingNotification(milestoneNotice)
+                ? t('Open booking')
+                : t('Track order'),
+            run: () => {
+              dismissMilestone();
+              openNotification(milestoneNotice);
+            },
           }}
-          onOpenSale={
-            isSaleNotification(milestoneNotice)
-              ? () => {
-                  dismissMilestone();
-                  openInbox();
-                }
-              : undefined
-          }
           onDismiss={dismissMilestone}
         />
       )}
@@ -3227,7 +3237,7 @@ export default function App() {
         <div
           role="status"
           aria-live="polite"
-          className="fixed bottom-20 sm:bottom-22 right-4 sm:right-6 z-50 bg-[#002541] text-white px-4 py-2.5 rounded shadow-xl border border-[#144b77] flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200 max-w-[calc(100vw-2rem)]"
+          className="fixed bottom-20 sm:bottom-22 right-4 sm:right-6 z-[80] bg-[#002541] text-white px-4 py-2.5 rounded shadow-xl border border-[#144b77] flex items-center gap-2.5 text-xs animate-in slide-in-from-bottom duration-200 max-w-[calc(100vw-2rem)]"
         >
           <CheckCircle2 className="w-4 h-4 text-[#8df7c1] shrink-0" />
           <span className="font-semibold">{toastMessage}</span>

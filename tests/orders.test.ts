@@ -64,13 +64,12 @@ const delivery = {
   paymentMethod: 'cash',
 };
 
-/** In-memory stand-in for the order tables. */
+/** In-memory stand-in for the order tables. Saving an order takes its stock in the same step. */
 function harness(overrides: {
   saveOrder?: (order: PersistedOrder, items: PricedOrderLine[]) => Promise<void>;
   findOrder?: (orderId: string) => Promise<Order | null>;
 } = {}) {
   const saved: Array<{ order: PersistedOrder; items: PricedOrderLine[] }> = [];
-  const stock: Array<{ productId: string; quantity: number }> = [];
   const deps = {
     locations: LOCATIONS,
     loadCatalog: async () => [rice, lamp],
@@ -80,11 +79,8 @@ function harness(overrides: {
         saved.push({ order, items });
       }),
     findOrder: overrides.findOrder ?? (async () => null),
-    decrementStock: async (lines: Array<{ productId: string; quantity: number }>) => {
-      stock.push(...lines);
-    },
   };
-  return { deps, saved, stock };
+  return { deps, saved };
 }
 
 test('the sellable catalog includes approved listings, not just merchant rows', () => {
@@ -101,7 +97,7 @@ test('the sellable catalog includes approved listings, not just merchant rows', 
 });
 
 test('a Pay on Delivery order is priced, persisted and returned as placed', async () => {
-  const { deps, saved, stock } = harness();
+  const { deps, saved } = harness();
 
   const result = await placeOrder(
     { ...delivery, items: [{ product: rice, quantity: 2 }], buyerId: 'user_1' },
@@ -118,8 +114,7 @@ test('a Pay on Delivery order is priced, persisted and returned as placed', asyn
   assert.equal(saved.length, 1);
   assert.equal(saved[0].order.totalSLE, 255);
   assert.equal(saved[0].order.paymentStatus, 'pending_delivery_inspection');
-  assert.equal(saved[0].items[0].product.id, 'prod-rice');
-  assert.deepEqual(stock, [{ productId: 'prod-rice', quantity: 2 }]);
+  assert.deepEqual(saved[0].items.map((line) => [line.product.id, line.quantity]), [['prod-rice', 2]]);
 });
 
 test('a multi-product order to a different destination keeps the right fee', async () => {
@@ -186,18 +181,28 @@ test('an empty cart and missing delivery details never reach persistence', async
   assert.equal(saved.length, 0);
 });
 
-test('an order is not capped by the listed stock count', async () => {
-  const scarce = product({ id: 'prod-scarce', priceSLE: 50, storeId: 'store_1', stockCount: 1 });
-  const { deps, saved, stock } = harness();
+test('the last one going to somebody else is a 409 that names it, and nothing is saved', async () => {
+  // The number on the page can be minutes old, so only the database decides what is left.
+  const scarce = product({ id: 'prod-scarce', priceSLE: 50, title: 'Clay pot', storeId: 'store_1', stockCount: 1 });
+  let writes = 0;
+  const { deps } = harness({
+    saveOrder: async () => {
+      writes += 1;
+      throw Object.assign(new Error('OUT_OF_STOCK'), { soldOut: 'Clay pot' });
+    },
+  });
   (deps as any).loadCatalog = async () => [scarce];
-  const result = await placeOrder(
-    { ...delivery, items: [{ product: scarce, quantity: 3 }] },
-    deps,
+  await assert.rejects(
+    () => placeOrder({ ...delivery, items: [{ product: scarce, quantity: 3 }] }, deps),
+    (error: unknown) => {
+      assert.ok(error instanceof OrderRequestError);
+      assert.equal(error.status, 409);
+      assert.equal(error.code, 'SOLD_OUT');
+      assert.match(error.message, /“Clay pot” has just sold out/);
+      return true;
+    },
   );
-  assert.equal(result.order.items[0].quantity, 3);
-  assert.equal(result.order.totalSLE, 165);
-  assert.equal(saved.length, 1);
-  assert.deepEqual(stock, [{ productId: 'prod-scarce', quantity: 3 }]);
+  assert.equal(writes, 1, 'a sold-out item is not tried again under a new tracking number');
 });
 
 test('two lines for the same product are merged without a units cap', async () => {
@@ -284,7 +289,6 @@ test('a duplicate-key race returns the order that won, without writing twice', a
       lookups += 1;
       return lookups === 1 ? null : existing;
     },
-    decrementStock: async () => {},
   };
   const raced = await placeOrder(
     {
@@ -301,7 +305,7 @@ test('a duplicate-key race returns the order that won, without writing twice', a
 });
 
 test('a database failure is reported as a failure, never as a placed order', async () => {
-  const { deps, stock } = harness({
+  const { deps } = harness({
     saveOrder: async () => {
       throw new Error('connection reset');
     },
@@ -315,8 +319,6 @@ test('a database failure is reported as a failure, never as a placed order', asy
       return true;
     },
   );
-  // No order means no stock movement either.
-  assert.equal(stock.length, 0);
 });
 
 test('a tracking-number collision retries instead of failing the checkout', async () => {
@@ -335,18 +337,6 @@ test('a tracking-number collision retries instead of failing the checkout', asyn
   );
   assert.equal(result.duplicate, false);
   assert.equal(writes, 2);
-});
-
-test('a failed stock decrement or email does not undo a placed order', async () => {
-  const { deps } = harness();
-  (deps as any).decrementStock = async () => {
-    throw new Error('stock service unavailable');
-  };
-  const result = await placeOrder(
-    { ...delivery, items: [{ product: rice, quantity: 1 }] },
-    deps,
-  );
-  assert.equal(result.order.orderStatus, 'placed');
 });
 
 test('stored orders map back into the shape the confirmation and history screens use', () => {
@@ -386,6 +376,43 @@ test('stored orders map back into the shape the confirmation and history screens
   assert.equal(order.items[0].product.title, 'Rice 5kg');
   assert.equal(order.items[0].quantity, 2);
   assert.equal(order.paymentMethod, 'cash');
+  assert.deepEqual([order.kind, order.paymentHeld, order.refundedSLE, order.refundPending], ['goods', false, 0, false]);
+});
+
+test('a stored order says what was turned down, held and given back', () => {
+  const line = { order_id: 'ord-2', store_id: 'store_1', quantity: 1, unit_price_sle: '120' };
+  const order = toApiOrder(
+    {
+      id: 'ord-2',
+      tracking_number: 'ABU-SL-ABCD-2345',
+      buyer_id: 'user_1',
+      recipient_name: 'Fatmata Bangura',
+      phone: '076 123 456',
+      destination_id: 'bo-city',
+      street_address: '24 Campbell Street',
+      landmark: null,
+      payment_method: 'anbarr',
+      payment_status: 'paid',
+      order_status: 'handed_to_rider',
+      escrow_status: 'held',
+      refunded_amount: '120.00',
+      refund_due: true,
+      cancelled_by: null,
+      cancel_reason: null,
+      subtotal_sle: '240',
+      delivery_fee_sle: '40',
+      total_sle: '280',
+      created_at: '2026-12-01T10:00:00.000Z',
+    },
+    [
+      { ...line, product_id: 'prod-rice', title: 'Rice 5kg', fulfillment_status: 'cancelled' },
+      { ...line, product_id: 'prod-lamp', title: 'Solar Lamp', fulfillment_status: 'dispatched' },
+    ],
+    LOCATIONS,
+  );
+  assert.deepEqual(order.items.map((item) => Boolean(item.cancelled)), [true, false]);
+  assert.deepEqual([order.paymentHeld, order.refundedSLE, order.refundPending], [true, 120, true]);
+  assert.equal(order.orderStatus, 'in_transit', 'an older word for the same stage');
 });
 
 test('rider details appear in public tracking view', () => {

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildOrderInbox } from '../src/lib/orderInbox.ts';
+import { buildOrderInbox, saleState } from '../src/lib/orderInbox.ts';
 import { mergeInboxMessages, type InboxMessage } from '../src/lib/inbox.ts';
 import type { MerchantSaleRow } from '../src/services/api.ts';
 
@@ -27,6 +27,19 @@ test('a new order becomes an unread message with its tracking number', () => {
   assert.match(message.body, /12 kg LPG/);
   assert.match(message.body, /Aminata Kamara/);
   assert.match(message.body, /SLE 553/);
+});
+
+test('what happened to the whole order counts before the seller’s own part of it', () => {
+  assert.equal(saleState(sale({ awaitingPayment: true })), 'awaiting_payment');
+  assert.equal(saleState(sale({ status: 'packed', orderStatus: 'cancelled' })), 'cancelled');
+  assert.equal(saleState(sale({ status: 'dispatched', orderStatus: 'disputed' })), 'disputed');
+  assert.equal(saleState(sale({ status: 'cancelled', orderStatus: 'in_transit', awaitingPayment: true })), 'cancelled');
+  assert.equal(saleState(sale({ status: 'delivered', orderStatus: 'in_transit' })), 'delivered');
+
+  const text = (row: Partial<MerchantSaleRow>) => buildOrderInbox([sale(row)], {})[0];
+  assert.match(text({ awaitingPayment: true }).body, /Do not send it until the payment arrives/);
+  assert.equal(text({ orderStatus: 'disputed' }).title, 'The buyer reported a problem');
+  assert.match(text({ orderStatus: 'cancelled' }).body, /Do not send it/);
 });
 
 test('reading an order clears the badge while its status can still update the text', () => {

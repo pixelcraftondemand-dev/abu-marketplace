@@ -12,9 +12,8 @@ interface OrderMilestoneToastProps {
   notification: AppNotification;
   /** The matching order, when the buyer's list has it, so the popup can open the tracker. */
   order?: Order | null;
-  onTrack: () => void;
-  /** Set when the notice is about something this person sold. */
-  onOpenSale?: () => void;
+  /** Opens what the notice is about, and the words for the button that does. */
+  action?: { label: string; run: () => void };
   onDismiss: () => void;
 }
 
@@ -25,8 +24,7 @@ interface OrderMilestoneToastProps {
 export const OrderMilestoneToast: React.FC<OrderMilestoneToastProps> = ({
   notification,
   order,
-  onTrack,
-  onOpenSale,
+  action,
   onDismiss,
 }) => {
   useEffect(() => {
@@ -54,22 +52,13 @@ export const OrderMilestoneToast: React.FC<OrderMilestoneToastProps> = ({
               {order.trackingNumber} · {orderStatusLabel(order)}
             </p>
           )}
-          {order && (
+          {action && (
             <button
               type="button"
-              onClick={onTrack}
-              className="mt-2 inline-flex h-7 items-center rounded-full bg-[#8df7c1] px-3 text-[11px] font-bold text-[#002541] hover:bg-[#a6fbd3]"
+              onClick={action.run}
+              className="mt-2 inline-flex h-8 cursor-pointer items-center rounded-full bg-[#8df7c1] px-3 text-[11px] font-bold text-[#002541] hover:bg-[#a6fbd3]"
             >
-              {t('Track order')}
-            </button>
-          )}
-          {onOpenSale && (
-            <button
-              type="button"
-              onClick={onOpenSale}
-              className="mt-2 inline-flex h-7 items-center rounded-full bg-[#8df7c1] px-3 text-[11px] font-bold text-[#002541] hover:bg-[#a6fbd3]"
-            >
-              {t('Open inbox')}
+              {action.label}
             </button>
           )}
         </div>

@@ -6,10 +6,10 @@ import { createNotification } from './notifications.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 
 /**
- * Booking an artisan. Each request is saved, then goes straight to the artisan who listed the
- * service, in their ABU inbox and by email, with the customer's number, so they can call to
- * agree a time. A booking that reaches nobody is kept as 'undelivered' for support and refused
- * to the customer, never reported as sent.
+ * Asking an artisan for a job. Each request is saved, then goes straight to the artisan who
+ * listed the service, in their ABU inbox and by email, with the customer's number. They accept it
+ * or turn it down from there (server/serviceJobs.ts). A request that reaches nobody is kept as
+ * 'undelivered' for support and refused to the customer, never reported as sent.
  */
 
 export interface ArtisanOwner {
@@ -52,6 +52,8 @@ export interface BookingRequest {
   location: string;
   preferredTime: string;
   issueDescription: string;
+  /** How they want to pay once the job is accepted. */
+  paymentMethod?: 'cash' | 'anbarr';
 }
 
 export interface BookingDelivery {
@@ -64,15 +66,42 @@ export function bookingReachedArtisan(delivery: BookingDelivery): boolean {
   return delivery.inbox || delivery.email === 'sent';
 }
 
+/** The number as it is stored and shown to the artisan: +23276123456. */
+const fullPhone = ({ service }: BookableService, request: BookingRequest) =>
+  internationalPhone(request.customerPhone, listingCountry(service)) || request.customerPhone;
+
+const SAME_REQUEST_MS = 15 * 60 * 1000;
+
+/** The same request, sent by the same customer a few minutes ago and still waiting for its answer. */
+export async function findSameRequest(found: BookableService, request: BookingRequest, customerId: string): Promise<string | null> {
+  if (!isSupabaseConfigured()) return null;
+  const { data, error } = await supabaseAdmin
+    .from('service_bookings')
+    .select('id, customer_phone, location, issue_description')
+    .eq('service_id', found.service.id)
+    .eq('customer_id', customerId)
+    .eq('status', 'requested')
+    .gte('created_at', new Date(Date.now() - SAME_REQUEST_MS).toISOString());
+  if (error) throw new Error(`Could not check your bookings: ${error.message}`);
+  const same = ((data || []) as Array<{ id: string; customer_phone: string; location: string; issue_description: string | null }>).find(
+    (row) =>
+      row.customer_phone === fullPhone(found, request) &&
+      row.location === request.location &&
+      (row.issue_description || '') === request.issueDescription,
+  );
+  return same?.id ?? null;
+}
+
 /**
  * Saves the request before anyone is told, so no booking exists only in a message. Null when
  * the shop runs without a database (local development); a failed save throws.
  */
 export async function saveBooking(
-  { service, owner }: BookableService,
+  found: BookableService,
   request: BookingRequest,
-  customerId: string,
+  customer: { id: string; email: string | null },
 ): Promise<{ id: string } | null> {
+  const { service, owner } = found;
   if (!isSupabaseConfigured()) return null;
   const { data, error } = await supabaseAdmin
     .from('service_bookings')
@@ -81,14 +110,16 @@ export async function saveBooking(
       service_title: service.title,
       artisan_id: owner?.id ?? null,
       artisan_email: owner?.email ?? null,
-      customer_id: customerId,
+      customer_id: customer.id,
+      customer_email: customer.email,
       customer_name: request.customerName,
-      customer_phone: internationalPhone(request.customerPhone, listingCountry(service)) || request.customerPhone,
+      customer_phone: fullPhone(found, request),
       location: request.location,
       preferred_time: request.preferredTime || null,
       issue_description: request.issueDescription || null,
       callout_fee: service.calloutFeeSLE,
       currency: listingCurrency(service),
+      payment_method: request.paymentMethod ?? 'cash',
       status: 'requested',
     })
     .select('id')
@@ -116,14 +147,14 @@ export async function recordBookingDelivery(bookingId: string | null, delivery: 
 }
 
 export async function notifyArtisanOfBooking(
-  { service, owner }: BookableService,
+  found: BookableService,
   request: BookingRequest,
   bookingId: string | null = null,
 ): Promise<BookingDelivery> {
+  const { service, owner } = found;
   const delivery: BookingDelivery = { inbox: false, email: 'none' };
   if (!owner) return delivery;
-  const country = listingCountry(service);
-  const phone = internationalPhone(request.customerPhone, country) || request.customerPhone;
+  const phone = fullPhone(found, request);
   const when = request.preferredTime ? ` · ${request.preferredTime}` : '';
 
   if (owner.id) {
@@ -131,9 +162,9 @@ export async function notifyArtisanOfBooking(
       owner.id,
       'booking_new',
       `New booking request: ${service.title}`,
-      `${request.customerName} (${phone}) wants you at ${request.location}${when}. Call them to agree a time.`,
+      `${request.customerName} (${phone}) wants you at ${request.location}${when}. Accept it or turn it down.`,
       bookingId
-        ? { entityType: 'booking', entityId: bookingId, link: '/services' }
+        ? { entityType: 'booking', entityId: bookingId, link: `/?booking=${bookingId}` }
         : { entityType: 'service', entityId: service.id, link: '/services' },
     );
     delivery.inbox = Boolean(row);
@@ -149,6 +180,8 @@ export async function notifyArtisanOfBooking(
       preferredTime: request.preferredTime,
       issueDescription: request.issueDescription,
       feeText: formatMoneyText(service.calloutFeeSLE, listingCurrency(service)),
+      paysOnline: request.paymentMethod === 'anbarr',
+      bookingId,
     });
     delivery.email = mail.status;
   }

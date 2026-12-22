@@ -1,11 +1,11 @@
 import React from 'react';
 import { X, Trash2, ShoppingBag, ArrowRight, ShieldCheck, MapPin } from 'lucide-react';
-import { CartItem, LocationNode } from '../types';
-import { cartItemKey } from '../lib/productOptions';
+import { CartItem, LocationNode, Product } from '../types';
+import { cartItemKey, isSoldOut, roomInCart } from '../lib/productOptions';
 import { destinationForBasket, useMarket } from '../lib/market';
 import { destinationCountry, formatMoney, listingCurrency } from '../lib/westAfrica';
 import { countryLabel, t } from '../lib/i18n';
-import { sizedImage } from '../lib/imageUrl';
+import { ProductPhoto } from './ProductPhoto';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -36,6 +36,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const sellerDelivers = destinationIn !== 'SL';
   const currency = items.length ? listingCurrency(items[0].product) : market.currency;
   const money = (amount: number) => formatMoney(amount, currency, market.language);
+  // Someone else may have bought some since these went into the cart.
+  const tooMany = (product: Product) =>
+    items.reduce((sum, item) => sum + (item.product.id === product.id ? item.quantity : 0), 0) > product.stockCount;
   const subtotal = items.reduce(
     (sum, item) => sum + item.product.priceSLE * item.quantity,
     0
@@ -52,7 +55,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
         <div className="p-4 bg-[#0B3B60] dark:bg-[#002541] text-white flex items-center justify-between">
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-[#8df7c1]" />
-            <h2 className="font-bold text-base">{t('Your Cart (')}{items.length}{' '}{t('items)')}</h2>
+            <h2 className="font-bold text-base">{t('Shopping Cart')}{items.length > 0 && ` (${items.length})`}</h2>
           </div>
           <button
             onClick={onClose}
@@ -89,21 +92,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               >
                 {/* Thumbnail */}
                 <div className="w-16 h-16 rounded bg-[#F8F9FA] dark:bg-[#15222E] overflow-hidden shrink-0 border border-[#DCE1E5] dark:border-[#1E2E3D] flex items-center justify-center">
-                  {product.image ? (
-                    <img
-                      src={sizedImage(product.image, 160)}
-                      width={64}
-                      height={64}
-                      alt={product.title}
-                      referrerPolicy="no-referrer"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100"><rect fill="%23f1f5f9" width="100" height="100"/><text fill="%230b3b60" font-family="sans-serif" font-size="16" font-weight="bold" x="50%" y="55%" text-anchor="middle">ABU</text></svg>';
-                      }}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-[10px] font-bold text-[#5B6874]">{t('No photo')}</span>
-                  )}
+                  <ProductPhoto product={product} width={160} />
                 </div>
 
                 {/* Info */}
@@ -117,6 +106,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   <div className="text-xs font-extrabold text-[#0B3B60] dark:text-[#38BDF8] tabular-nums mt-0.5">
                     {money(product.priceSLE)}
                   </div>
+                  {tooMany(product) && (
+                    <p role="alert" className="mt-0.5 text-[11px] font-bold text-[#C62828] dark:text-red-300">
+                      {isSoldOut(product) ? t('Sold out') : t('Only {count} left', { count: product.stockCount })}
+                    </p>
+                  )}
                 </div>
 
                 {/* Quantity Controls & Remove */}
@@ -141,6 +135,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     </span>
                     <button
                       onClick={() => onUpdateQuantity(cartItemKey({ product, variant }), quantity + 1)}
+                      disabled={roomInCart(items, product) < 1}
                       className="px-2 py-0.5 text-xs font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:bg-[#eaf5ff] dark:hover:bg-slate-800 disabled:opacity-30 cursor-pointer"
                     >
                       +
@@ -195,11 +190,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
             {/* Checkout Action */}
             <button
+              disabled={items.some(({ product }) => tooMany(product))}
               onClick={() => {
                 onProceedToCheckout();
                 onClose();
               }}
-              className="w-full h-11 bg-[#0B3B60] hover:bg-[#002541] dark:bg-[#00875A] dark:hover:bg-[#00704A] text-white rounded font-bold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
+              className="w-full h-11 disabled:cursor-not-allowed disabled:opacity-50 bg-[#0B3B60] hover:bg-[#002541] dark:bg-[#00875A] dark:hover:bg-[#00704A] text-white rounded font-bold text-sm flex items-center justify-center gap-2 shadow-md transition-colors cursor-pointer"
             >
               <span>{t('Proceed to Checkout')}</span>
               <ArrowRight className="w-4 h-4" />

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { AbuLogo } from './AbuLogo';
 import {
   Building2,
+  CalendarCheck,
   Heart,
   Coins,
   Languages,
@@ -30,6 +31,8 @@ interface HeaderMenuProps {
   onOpenWishlist: () => void;
   wishlistCount: number;
   onOpenOrderTracking?: () => void;
+  /** What this person booked, and the jobs they were booked for. */
+  onOpenBookings?: () => void;
   onOpenMerchantHub?: () => void;
   isShopApproved?: boolean;
   onOpenAdmin?: () => void;
@@ -56,6 +59,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
   onOpenWishlist,
   wishlistCount,
   onOpenOrderTracking,
+  onOpenBookings,
   onOpenMerchantHub,
   isShopApproved = false,
   onOpenAdmin,
@@ -182,6 +186,12 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
               <button type="button" className={row} onClick={go(onOpenOrderTracking)}>
                 <PackageSearch className={icon} aria-hidden="true" />
                 {t('Track an order')}
+              </button>
+            )}
+            {onOpenBookings && (
+              <button type="button" className={row} onClick={go(onOpenBookings)}>
+                <CalendarCheck className={icon} aria-hidden="true" />
+                {t('Bookings')}
               </button>
             )}
             <button type="button" className={row} onClick={go(onOpenStores)}>

@@ -1,3 +1,5 @@
+import { t } from './i18n';
+
 /**
  * Store logo preparation in the browser.
  *
@@ -12,6 +14,18 @@ export const STORE_LOGO_MAX_BYTES = 4 * 1024 * 1024;
 /** Refuse absurd files up front instead of decoding them into a canvas. */
 export const STORE_LOGO_MAX_SOURCE_BYTES = 25 * 1024 * 1024;
 export const STORE_LOGO_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+/** Why a chosen file cannot be used as a picture, or null when it can be. */
+export function describeImageProblem(file: File): string | null {
+  if (!STORE_LOGO_TYPES.includes(file.type)) return t('Choose a JPEG, PNG, or WebP image.');
+  if (!file.size) return t('That image is empty. Choose a different file.');
+  // Anything under the source ceiling is accepted here and shrunk before it is sent, so a
+  // full-resolution phone photo is not turned away over a limit we can compress past.
+  if (file.size > STORE_LOGO_MAX_SOURCE_BYTES) {
+    return t('That image is too large to process. Choose a photo under 25 MB.');
+  }
+  return null;
+}
 
 /** Longest edge of the stored logo. The form previews it at 64px, so 1024 is generous. */
 const LOGO_MAX_EDGE = 1024;

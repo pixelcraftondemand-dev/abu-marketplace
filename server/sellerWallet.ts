@@ -153,6 +153,12 @@ export async function walletSummary(store: WalletStore, ownerId: string, sellerI
   };
 }
 
+/** Money that would be lost sight of if the account or store went away now. */
+export async function moneyStillInWallet(store: WalletStore, ownerId: string, sellerIds: string[]): Promise<number> {
+  const summary = await walletSummary(store, ownerId, sellerIds);
+  return round2(summary.availableSLE + summary.onHoldSLE + summary.pendingSLE);
+}
+
 export async function requestWithdrawal(
   store: WalletStore,
   ownerId: string,
@@ -262,6 +268,7 @@ export function supabaseWalletStore(): WalletStore {
         .from('order_items')
         .select('quantity, unit_price_sle, orders!inner(escrow_status)')
         .in('store_id', sellerIds)
+        .neq('fulfillment_status', 'cancelled')
         .eq('orders.escrow_status', 'held')
         .limit(2000);
       if (error) throw new Error(`Could not load held sales: ${error.message}`);

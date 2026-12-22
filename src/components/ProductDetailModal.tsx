@@ -15,15 +15,15 @@ import {
   Share2,
   Check
 } from 'lucide-react';
-import { Product, LocationNode, MobileMoneyProvider } from '../types';
-import { getProductOptions } from '../lib/productOptions';
+import { Product, LocationNode } from '../types';
+import { LOW_STOCK, getProductOptions, isSoldOut } from '../lib/productOptions';
 import { shareSheet } from '../lib/nativeApp';
 import { ProductReviews } from './ProductReviews';
 import { SHARE_ORIGIN } from '../lib/share';
 import { useListingPrice, useMarket } from '../lib/market';
 import { CURRENCIES, formatAmount, formatMoney } from '../lib/westAfrica';
 import { countryLabel, currencyLabel, t } from '../lib/i18n';
-import { imageSrcSet, sizedImage } from '../lib/imageUrl';
+import { ProductPhoto } from './ProductPhoto';
 
 // A shared product link must point at the public site, not at whatever host the
 // sharer happens to be browsing (a preview or proxy URL). In development the local
@@ -35,7 +35,7 @@ interface ProductDetailModalProps {
   product: Product;
   onClose: () => void;
   onAddToCart: (product: Product, quantity: number, variant?: string) => void;
-  onFastBuy: (product: Product, quantity: number, paymentMethod: MobileMoneyProvider, variant?: string) => void;
+  onFastBuy: (product: Product, quantity: number, variant?: string) => void;
   currentLocation: LocationNode;
   onOpenLocationPicker: () => void;
   isWishlisted: boolean;
@@ -58,6 +58,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
   const [selectedVariant, setSelectedVariant] = useState('');
   const options = getProductOptions(product);
   const needsVariant = Boolean(options && !selectedVariant);
+  const soldOut = isSoldOut(product);
+  const hasSpecs = Object.keys(product.specifications).length > 0;
   const market = useMarket();
   const price = useListingPrice(product);
   const mark = CURRENCIES[price.currency];
@@ -168,19 +170,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           {/* Left Column: Image Showcase (md:col-span-6) */}
           <div className="md:col-span-6 flex flex-col gap-3">
             <div className="relative aspect-square w-full bg-[#F8F9FA] dark:bg-[#091118] rounded border border-[#DCE1E5] dark:border-[#1E2E3D] overflow-hidden flex items-center justify-center">
-              <img
-                src={sizedImage(product.image, 720)}
-                srcSet={imageSrcSet(product.image)}
-                sizes="(min-width: 768px) 480px, 92vw"
-                width={720}
-                height={720}
-                alt={product.title}
-                referrerPolicy="no-referrer"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = 'data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400"><rect fill="%23f1f5f9" width="400" height="400"/><text fill="%230b3b60" font-family="sans-serif" font-size="20" font-weight="bold" x="50%" y="45%" text-anchor="middle">ABU Marketplace</text><text fill="%2364748b" font-family="sans-serif" font-size="14" x="50%" y="55%" text-anchor="middle">Verified Product</text></svg>';
-                }}
-                className="w-full h-full object-cover object-center"
-              />
+              <ProductPhoto product={product} width={720} sizes="(min-width: 768px) 480px, 92vw" />
               <div className="absolute top-3 right-3 flex items-center gap-1.5">
                 <button
                   type="button"
@@ -281,11 +271,14 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   </p>
                 )}
 
-                {/* Stock info */}
-                <div className="mt-1.5 flex items-center gap-1.5 text-xs text-[#00875A] dark:text-emerald-400 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5" />
-                  <span>{t('Available for immediate dispatch from')}{' '}{product.sellerLocation}</span>
-                </div>
+                {soldOut ? (
+                  <p className="mt-1.5 text-xs font-bold text-[#C62828] dark:text-red-300">{t('Sold out')}</p>
+                ) : (
+                  <div className="mt-1.5 flex items-center gap-1.5 text-xs text-[#00875A] dark:text-emerald-400 font-medium">
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                    <span>{t('Available for immediate dispatch from')}{' '}{product.sellerLocation}</span>
+                  </div>
+                )}
               </div>
 
               {/* Delivery outside the shopper's market, or outside Sierra Leone */}
@@ -360,7 +353,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                 </div>
               )}
 
-              {/* Quantity Stepper */}
+              {/* Quantity Stepper, up to what the seller has */}
+              {!soldOut && (
               <div className="flex items-center gap-3 mb-4">
                 <span className="text-xs font-bold text-[#1A242D] dark:text-slate-200">{t('Quantity:')}</span>
                 <div className="flex items-center border border-[#DCE1E5] dark:border-[#1E2E3D] rounded bg-white dark:bg-[#0E1720]">
@@ -376,16 +370,25 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   </span>
                   <button
                     onClick={() => setQuantity(quantity + 1)}
+                    disabled={quantity >= product.stockCount}
                     className="px-2.5 py-1 text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8] hover:bg-[#eaf5ff] dark:hover:bg-slate-800 disabled:opacity-40 cursor-pointer"
                   >
                     +
                   </button>
                 </div>
+                {product.stockCount <= LOW_STOCK && (
+                  <span className="text-xs font-semibold text-[#8a4b00] dark:text-amber-200">
+                    {t('Only {count} left', { count: product.stockCount })}
+                  </span>
+                )}
               </div>
+              )}
             </div>
 
             {/* Fast Action Purchase CTAs */}
             <div className="space-y-2 pt-2 border-t border-[#DCE1E5] dark:border-[#1E2E3D]">
+              {!soldOut && (
+              <>
               {/* Add to Cart */}
               <button
                 disabled={needsVariant}
@@ -406,7 +409,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   disabled={needsVariant}
                   title={needsVariant ? t('Choose a {0} first', { '0': t(options?.label ?? '').toLowerCase() }) : undefined}
                   onClick={() => {
-                    onFastBuy(product, quantity, 'cash', selectedVariant || undefined);
+                    onFastBuy(product, quantity, selectedVariant || undefined);
                     onClose();
                   }}
                   className="w-full h-10 bg-[#00875A] hover:bg-[#00704a] disabled:opacity-50 disabled:cursor-not-allowed text-white rounded font-bold text-xs flex items-center justify-center gap-1.5 shadow-xs transition-colors cursor-pointer"
@@ -415,6 +418,8 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   <span>{t('Order Now (Pay on Delivery)')}</span>
                 </button>
               </div>
+              </>
+              )}
 
               {/* Share via WhatsApp CTA */}
               <button
@@ -461,7 +466,7 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
           </div>
 
           {activeTab === 'specs' ? (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 text-xs">
+            <div className={`grid grid-cols-1 gap-6 text-xs ${hasSpecs ? 'md:grid-cols-2' : ''}`}>
               {/* Left: Description & Key Highlights */}
               <div>
                 <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
@@ -471,44 +476,50 @@ export const ProductDetailModal: React.FC<ProductDetailModalProps> = ({
                   {product.description}
                 </p>
 
-                <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                  {t('Key Features')}
-                </h4>
-                <ul className="space-y-1.5">
-                  {product.features.map((feature, idx) => (
-                    <li key={idx} className="flex items-start gap-2 text-[#41474d] dark:text-slate-300">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] dark:text-emerald-400 shrink-0 mt-0.5" />
-                      <span>{feature}</span>
-                    </li>
-                  ))}
-                </ul>
+                {product.features.length > 0 && (
+                  <>
+                    <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
+                      {t('Key Features')}
+                    </h4>
+                    <ul className="space-y-1.5">
+                      {product.features.map((feature, idx) => (
+                        <li key={idx} className="flex items-start gap-2 text-[#41474d] dark:text-slate-300">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-[#00875A] dark:text-emerald-400 shrink-0 mt-0.5" />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </>
+                )}
               </div>
 
               {/* Right: Technical Specifications Table */}
-              <div>
-                <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
-                  {t('Technical Specifications')}
-                </h4>
-                <div className="border border-[#DCE1E5] dark:border-[#1E2E3D] rounded overflow-hidden">
-                  <table className="w-full text-left text-xs">
-                    <tbody>
-                      {Object.entries(product.specifications).map(([key, val], idx) => (
-                        <tr
-                          key={key}
-                          className={idx % 2 === 0 ? 'bg-white dark:bg-[#111D27]' : 'bg-[#f4f6f8] dark:bg-[#09121A]'}
-                        >
-                          <td className="py-2 px-3 font-semibold text-[#1A242D] dark:text-slate-200 w-2/5 border-b border-[#DCE1E5] dark:border-[#1E2E3D]">
-                            {key}
-                          </td>
-                          <td className="py-2 px-3 text-[#5B6874] dark:text-slate-400 tabular-nums border-b border-[#DCE1E5] dark:border-[#1E2E3D]">
-                            {val}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+              {hasSpecs && (
+                <div>
+                  <h4 className="font-bold text-[#1A242D] dark:text-[#F1F5F9] mb-2 uppercase text-[11px] tracking-wider text-[#0B3B60] dark:text-[#38BDF8]">
+                    {t('Technical Specifications')}
+                  </h4>
+                  <div className="border border-[#DCE1E5] dark:border-[#1E2E3D] rounded overflow-hidden">
+                    <table className="w-full text-left text-xs">
+                      <tbody>
+                        {Object.entries(product.specifications).map(([key, val], idx) => (
+                          <tr
+                            key={key}
+                            className={idx % 2 === 0 ? 'bg-white dark:bg-[#111D27]' : 'bg-[#f4f6f8] dark:bg-[#09121A]'}
+                          >
+                            <td className="py-2 px-3 font-semibold text-[#1A242D] dark:text-slate-200 w-2/5 border-b border-[#DCE1E5] dark:border-[#1E2E3D]">
+                              {key}
+                            </td>
+                            <td className="py-2 px-3 text-[#5B6874] dark:text-slate-400 tabular-nums border-b border-[#DCE1E5] dark:border-[#1E2E3D]">
+                              {val}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
           ) : (
             <ProductReviews product={product} />

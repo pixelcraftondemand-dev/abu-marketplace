@@ -1,7 +1,7 @@
 import React from 'react';
 import { CheckCircle2, ClipboardList, Inbox, MailOpen, Package, ShoppingBag, X, XCircle } from 'lucide-react';
 import type { InboxMessage } from '../lib/inbox';
-import { SaleTracking, type UpdateSale } from './SaleTracking';
+import { SaleTracking, type SaleChanged } from './SaleTracking';
 import { ShareOnWhatsApp } from './ShareOnWhatsApp';
 import { t } from '../lib/i18n';
 
@@ -14,8 +14,8 @@ interface ApplicationInboxProps {
   onOpenApplications: () => void;
   /** Opens the merchant dashboard so the store owner can process the sale. */
   onOpenOrder?: (orderId: string) => void;
-  /** Moves a sale's tracking forward without leaving the inbox. */
-  onUpdateSale: UpdateSale;
+  /** The seller moved an order on, or turned it down, without leaving the inbox. */
+  onSaleChanged: SaleChanged;
 }
 
 const formatMessageDate = (value: string): string => {
@@ -40,7 +40,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
   onMarkAllRead,
   onOpenApplications,
   onOpenOrder,
-  onUpdateSale,
+  onSaleChanged,
 }) => {
   if (!isOpen) return null;
 
@@ -161,7 +161,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
                             <ShareOnWhatsApp link={message.share.link} message={message.share.message} />
                           </div>
                         )}
-                        {message.sale && <SaleTracking sale={message.sale} onUpdate={onUpdateSale} />}
+                        {message.sale && <SaleTracking sale={message.sale} onChanged={onSaleChanged} />}
                         {isOrder && message.orderId && onOpenOrder && (
                           <button
                             type="button"

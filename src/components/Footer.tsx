@@ -6,7 +6,7 @@ import {
   Phone,
   MapPin,
   Store,
-  RotateCcw,
+  Wallet,
   Sliders,
   Clock,
   MessageCircle,
@@ -93,17 +93,17 @@ export const Footer: React.FC<FooterProps> = ({
             <div>
               <h4 className="font-bold text-white text-xs">{t('Pay on Delivery')}</h4>
               <p className="text-[11px] text-[#7ba7cf] mt-0.5 leading-tight">
-                {t('Inspect goods before paying cash. No mobile money initially.')}
+                {t('Look over your order when it arrives, then pay.')}
               </p>
             </div>
           </div>
 
           <div className="flex items-start gap-3 p-3.5 bg-gradient-to-b from-[#082d49] to-[#06263e] rounded-xl border border-[#144b77] hover:border-[#8df7c1]/35 transition-colors">
-            <RotateCcw className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
+            <Wallet className="w-4 h-4 text-[#8df7c1] shrink-0 mt-0.5" />
             <div>
-              <h4 className="font-bold text-white text-xs">{t('Check Before You Pay')}</h4>
+              <h4 className="font-bold text-white text-xs">Anbarr Pay</h4>
               <p className="text-[11px] text-[#7ba7cf] mt-0.5 leading-tight">
-                {t('Look over your order when it arrives, then pay.')}
+                {t('DealGuard holds your money until you have your order.')}
               </p>
             </div>
           </div>
