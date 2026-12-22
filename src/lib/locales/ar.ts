@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "تعذر الفتح. تحقق من اتصالك وحاول مرة أخرى.",
  "Sold out": "نفدت الكمية",
  "Your cart has all {count} of these.": "سلتك تحتوي بالفعل على كل القطع المتوفرة ({count}).",
  "Open booking": "فتح الحجز",
@@ -746,7 +747,7 @@ export const DICTIONARY: Record<string, string> = {
  "Solar & Inverter Technician": "فني أنظمة الطاقة الشمسية والعاكسات",
  "Electrician & Generator": "كهربائي وفني مولدات",
  "AC & Refrigeration": "التكييف والتبريد",
- "Plumbing & Water Tanks": "السباكة وخзаانات المياه",
+ "Plumbing & Water Tanks": "السباكة وخزانات المياه",
  "Auto Mechanic & Diagnostics": "ميكانيكا السيارات وتشخيص الأعطال",
  "Phone & Laptop Repair": "إصلاح الهواتف وأجهزة الكمبيوتر المحمولة",
  "Service Listing Title *": "عنوان قائمة الخدمة *",
@@ -1074,7 +1075,7 @@ export const DICTIONARY: Record<string, string> = {
  "Choose account access": "اختر طريقة الوصول إلى الحساب",
  "Loading sign in": "جاري تحميل تسجيل الدخول",
  "Sign-in could not start": "تعذر بدء تسجيل الدخول",
- "The sign-in service rejected this page. Check your connection and try again.": "رفضت خدمة تسجيل الدخول هذه الصفحة. تحقق من اتصالك و尝试 مرة أخرى.",
+ "The sign-in service rejected this page. Check your connection and try again.": "رفضت خدمة تسجيل الدخول هذه الصفحة. تحقق من اتصالك وحاول مرة أخرى.",
  "The Clerk keys configured for this deployment were rejected on this domain. Check VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY in the deployment environment.": "تم رفض مفاتيح Clerk المُكوّنة لهذا النشر على هذا النطاق. تحقق من VITE_CLERK_PUBLISHABLE_KEY و CLERK_SECRET_KEY في بيئة النشر.",
  "Sign in on the live site instead": "تسجيل الدخول على الموقع المباشر بدلاً من ذلك",
  "By continuing, you agree to our": "من خلال المتابعة، فإنك توافق على",

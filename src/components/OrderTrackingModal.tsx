@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { CheckCircle2, Clock, Eye, EyeOff, KeyRound, MapPin, PackageCheck, Phone, Search, Truck, X } from 'lucide-react';
 import type { Order, UserProfile } from '../types';
 import { api, type RiderLocationSnapshot } from '../services/api';
@@ -10,12 +10,13 @@ import { closedReason, orderReached, orderStatusLabel, orderStopped } from '../l
 import { isOnlineMethod, isWaitingForPayment, paymentMethodLabel } from '../lib/paymentMethods';
 import { formatMoney } from '../lib/westAfrica';
 import { CopyCode } from './CopyCode';
+import { DeferredView, lazyNamed } from './Deferred';
 import { ActionButton, RatingForm, ReasonForm, actionButton } from './FeedbackForms';
 import { OnlinePayment } from './OnlinePayment';
 import { OrderMilestones } from './OrderMilestones';
 
 // The map library is large; it loads only when a rider is actually on the way.
-const LiveTrackingMap = lazy(() => import('./LiveTrackingMap'));
+const LiveTrackingMap = lazyNamed(() => import('./LiveTrackingMap'), 'LiveTrackingMap');
 
 interface OrderTrackingModalProps {
   orders: Order[];
@@ -668,12 +669,12 @@ const CourierMap: React.FC<{ order: Order; now: number; signedIn: boolean }> = (
         </p>
       ) : (
         <>
-          <Suspense fallback={<div className="h-56 w-full animate-pulse bg-[#EEF2F5] dark:bg-[#132536]" aria-hidden="true" />}>
+          <DeferredView card>
             <LiveTrackingMap
               positions={track!.history.length > 0 ? track!.history : [latest]}
               riderName={track!.riderName || order.riderName}
             />
-          </Suspense>
+          </DeferredView>
           {eta && !stale && (
             <p className="px-3 pt-2 font-bold text-[#0B3B60] dark:text-[#38BDF8]">
               {eta.arriving

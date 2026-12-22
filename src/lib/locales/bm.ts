@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "A ma dayɛlɛ. I ka internet lajɛ, ka segin k'a kɛ tugun.",
  "Sold out": "A banna",
  "Your cart has all {count} of these.": "A bɛɛ {count} bɛ i ka segi kɔnɔ kaban.",
  "Open booking": "Baara ɲinini da yɛlɛ",

@@ -13,6 +13,8 @@ import { fakeDatabase, supabaseExports } from './helpers/fakeDatabase.ts';
 const { tables, client } = fakeDatabase(
   {},
   {
+    // As in the live database, whose orders table began with these rules.
+    required: { orders: ['recipient_name', 'phone', 'street_address'], order_payments: ['phone'] },
     steps: {
       close_booking_request: ({ p_booking_id, p_closed_by }) => {
         Object.assign(tables.service_bookings.find((row) => row.id === p_booking_id)!, {
@@ -150,7 +152,7 @@ test('deleting removes the person and keeps the sale without them', async () => 
   const kept = tables.orders.find((o) => o.id === 'ord-done')!;
   assert.deepEqual(
     [kept.buyer_id, kept.buyer_email, kept.recipient_name, kept.phone, kept.street_address, kept.landmark],
-    [null, null, null, null, null, null],
+    [null, null, '', '', '', null],
   );
   assert.equal(kept.total_sle, 500, 'the store keeps what was sold and for how much');
   assert.equal(tables.order_items[0].title, 'Solar lamp');

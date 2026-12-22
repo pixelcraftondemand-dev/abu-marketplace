@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "I nɔ opɛn. Chɛk yu kɔnɛkshɔn ɛn tray igen.",
  "Sold out": "I dɔn sɛl ɔf",
  "Your cart has all {count} of these.": "Ɔl di {count} dɔn de na yu baskit.",
  "Open booking": "Opin di bukin",
@@ -188,7 +189,7 @@ export const DICTIONARY: Record<string, string> = {
  "How do I pay?": "Aw a fiti pe?",
  "Hi {name}! I can find things on ABU, check your orders or book an artisan. What do you need?": "Hay {name}! A fiti fayn tin dɛn na ABU, chɛk yu oda dɛn o buk artisan. Wetin yu nid?",
  "Hi! I can find things on ABU, check your orders or book an artisan. What do you need?": "Hay! A fiti fayn tin dɛn na ABU, chɛk yu oda dɛn o buk artisan. Wetin yu nid?",
- "I could not reach the shop just now. Check your connection and try again.": "I nor ebul mit di shop now. చెక్ your coneshɔn ɛn tray igen.",
+ "I could not reach the shop just now. Check your connection and try again.": "I nɔ ebul rich di shɔp naw. Chɛk yu kɔnɛkshɔn ɛn tray igen.",
  "Ask Kasi, the ABU assistant": "Ask Kasi, di ABU asistant",
  "Kasi, the ABU assistant": "Kasi, di ABU asistant",
  "Kasi · ABU assistant": "Kasi · ABU asistant",
@@ -572,9 +573,9 @@ export const DICTIONARY: Record<string, string> = {
  "View storefront": "Luk stonfrod",
  "Products ({count})": "Produkt ({count})",
  "Store settings": "Stonfrod setin dem",
- "Your store has nothing for sale yet": "Yu stonfrod no gет notin fosem yet",
+ "Your store has nothing for sale yet": "Yu sto nɔ gɛt natin fɔ sel yet",
  "Buyers can visit": "Buye dem ebul visit",
- ", but they cannot order until you add a product. It takes a few minutes: a clear photo, the price and how many you have.": ", bat den no ebul oda ontil yu ad produkt. E tek smol tem: klia foto, di prays en ha mony yu gет.",
+ ", but they cannot order until you add a product. It takes a few minutes: a clear photo, the price and how many you have.": ", bɔt dɛn nɔ ebul ɔda ontil yu ad prodɔkt. I de tek smɔl tɛm: klia foto, di prays ɛn ɔmɔs yu gɛt.",
  "Add your first product": "Ad yu fosi produkt",
  "Revenue (30 days)": "Rivenyu (30 de)",
  "Orders (30 days)": "Oda dem (30 de)",

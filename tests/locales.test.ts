@@ -24,6 +24,18 @@ for (const code of MACHINE_TRANSLATED) {
   });
 }
 
+test('no translation carries stray letters from another alphabet', async () => {
+  const lines: Array<[string, string]> = TRANSLATIONS.flatMap(([, fr, pt]): Array<[string, string]> => [['fr', fr], ['pt', pt]]);
+  for (const code of MACHINE_TRANSLATED) {
+    const { DICTIONARY } = await import(`../src/lib/locales/${code}.ts`);
+    for (const text of Object.values(DICTIONARY) as string[]) lines.push([code, text]);
+  }
+  const strangers = lines.filter(([code, text]) =>
+    (isRightToLeft(code as 'ar') ? /[^\p{Script=Arabic}\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u : /[^\p{Script=Latin}\p{Script=Common}\p{Script=Inherited}]/u).test(text),
+  );
+  assert.deepEqual(strangers, []);
+});
+
 test('every listed language is known, and only Arabic reads right to left', () => {
   for (const { code } of LANGUAGES) assert.ok(isLanguageCode(code), code);
   assert.deepEqual(LANGUAGES.filter(({ code }) => isRightToLeft(code)).map(({ code }) => code), ['ar']);

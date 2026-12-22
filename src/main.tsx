@@ -1,6 +1,7 @@
 import { ClerkProvider } from '@clerk/react';
 import { createRoot } from 'react-dom/client';
 import App from './App.tsx';
+import { PageBoundary } from './components/Deferred';
 // Served from this site and preloaded (vite.config.ts), instead of two extra hosts before any text shows.
 import '@fontsource-variable/plus-jakarta-sans/wght.css';
 import './index.css';
@@ -31,14 +32,16 @@ if (!clerkPublishableKey) {
   const appOrigin = typeof window !== 'undefined' ? window.location.origin : undefined;
 
   root.render(
-    <ClerkProvider
-      publishableKey={clerkPublishableKey}
-      signInUrl="/login"
-      signUpUrl="/register"
-      signInFallbackRedirectUrl={appOrigin}
-      signUpFallbackRedirectUrl={appOrigin}
-    >
-      <App />
-    </ClerkProvider>
+    <PageBoundary>
+      <ClerkProvider
+        publishableKey={clerkPublishableKey}
+        signInUrl="/login"
+        signUpUrl="/register"
+        signInFallbackRedirectUrl={appOrigin}
+        signUpFallbackRedirectUrl={appOrigin}
+      >
+        <App />
+      </ClerkProvider>
+    </PageBoundary>
   );
 }

@@ -147,7 +147,8 @@ export async function deleteAccount(
       'remove your details from past orders',
       await supabaseAdmin
         .from('orders')
-        .update({ buyer_id: null, buyer_email: null, recipient_name: null, phone: null, street_address: null, landmark: null })
+        // The first orders table wants a name, a phone and an address, so those are emptied, not nulled.
+        .update({ buyer_id: null, buyer_email: null, recipient_name: '', phone: '', street_address: '', landmark: null })
         .in('id', orderIds),
     );
     check(

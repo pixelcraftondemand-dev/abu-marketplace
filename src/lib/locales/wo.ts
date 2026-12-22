@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "Ubbikuwul. Seetal sa internet te nga jéemaat.",
  "Sold out": "Jeex na",
  "Your cart has all {count} of these.": "{count} yi yépp nekk nañu ci sa panier.",
  "Open booking": "Ubbi rendez-vous bi",
@@ -734,7 +735,7 @@ export const DICTIONARY: Record<string, string> = {
  "Home & Living": "Home & Living",
  "Fashion & Footwear": "Mod & Paakaay",
  "Item Condition *": "Biir Bi Melni *",
- "Brand New in Box": "M وy Bu Bees ci Paake bi",
+ "Brand New in Box": "Bu bees ci biir boyet bi",
  "Like New / Refurbished": "Melni Bu Bees / Jàppandil nañu ko",
  "Gently Used": "Jëfandikoo nañu ko tuuti",
  "Item Photo": "Nataalu Mbir mi",
@@ -901,7 +902,7 @@ export const DICTIONARY: Record<string, string> = {
  "New listing · No reviews yet": "Mbir mi bees na · Amul benn review",
  "{estimate} in {currency}, at today’s rate. You pay in {payCurrency}.": "{estimate} ci {currency}, ci njaay tay. Fay nga ci {payCurrency}.",
  "Available for immediate dispatch from": "Am na ngir yónnee ko léegi bu dee",
- "ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.": "Kasi ABU yi dañu koy yónnee biir Sierra Leone. Tànnal adresi Sierra Leone ci wàllu fay, ngir yónnee ko مثلا njaboot gi.",
+ "ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.": "Kasi ABU yi dañu koy yónnee biir Sierra Leone. Tànnal adresi Sierra Leone ci wàllu fay, misaal ngir yónnee ko njaboot gi.",
  "The seller delivers inside {deliveredIn}. You pay on delivery, and the seller agrees the delivery cost with you.": "Jaaykat bi da koy yónnee biir {deliveredIn}. Di nga fay bu ñëwée, te jaaykat bi ak yow dangay waxtaan ci njariñu yónnee bi.",
  "Fulfillment to": "Yónnee ci",
  "Change City": "Soppi Dëkk bi",
@@ -1083,7 +1084,7 @@ export const DICTIONARY: Record<string, string> = {
  "Saved Items (": "Yiñ bi ñu denc (",
  "Close wishlist": "Tëj yiñ bi ñu denc",
  "Your wishlist is empty": "Sa yiñ bi ñu denc amul dara",
- "Tap the heart on any product to save items for future purchase.": "Teqal xol bi ci benn产品 ngir denc ay mbir ngir di ko jënd ë lɛ.",
+ "Tap the heart on any product to save items for future purchase.": "Bësal xol bi ci kaw benn mbir ngir denc ko, ba jënd ko ëllëg.",
  "Browse Marketplace": "Wër ABU Marketplace",
  "Move": "Yëngal",
  "Add All Items to Cart": "Yokk lépp ci Panier bi",

@@ -233,6 +233,7 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Enter the town or area where the item is.", "Indiquez la ville ou le quartier où se trouve l’article.", "Indique a cidade ou zona onde está o artigo."],
   ["It was not paid for in time.", "Elle n’a pas été payée à temps.", "Não foi paga a tempo."],
   ["No answer came in time.", "Aucune réponse n’est arrivée à temps.", "Não houve resposta a tempo."],
+  ["This did not open. Check your connection and try again.", "L’ouverture a échoué. Vérifiez votre connexion et réessayez.", "Não foi possível abrir. Verifique a sua ligação e tente novamente."],
   ["All", "Tout", "Tudo"],
   ["Search in {name}...", "Rechercher dans {name}…", "Pesquisar em {name}…"],
   ["Search in {name}", "Rechercher dans {name}", "Pesquisar em {name}"],

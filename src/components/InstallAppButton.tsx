@@ -1,9 +1,11 @@
-import React, { Suspense, lazy, useState } from 'react';
+import React, { useState } from 'react';
 import { Download, Share } from 'lucide-react';
 import { askToInstall, useInstallState } from '../lib/installApp';
-// The install steps load only when someone taps the button.
-const InstallAppSheet = lazy(() => import('./InstallAppSheet').then((m) => ({ default: m.InstallAppSheet })));
 import { t } from '../lib/i18n';
+import { MountWhenOpened, lazyNamed } from './Deferred';
+
+// The install steps load only when someone taps the button.
+const InstallAppSheet = lazyNamed(() => import('./InstallAppSheet'), 'InstallAppSheet');
 
 /**
  * "Install app" in the header, as on Anbarr Pay. On Android phones it opens the window that
@@ -32,9 +34,9 @@ export const InstallAppButton: React.FC<{ className?: string }> = ({ className =
         </button>
       )}
       {sheetOpen && (
-        <Suspense fallback={null}>
+        <MountWhenOpened open>
           <InstallAppSheet onClose={() => setSheetOpen(false)} />
-        </Suspense>
+        </MountWhenOpened>
       )}
     </>
   );

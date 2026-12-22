@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "Ammue. Hwɛ wo intanɛt so na san sɔ hwɛ.",
  "Sold out": "Asa",
  "Your cart has all {count} of these.": "Ne nyinaa {count} wɔ wo kɛntɛn mu dada.",
  "Open booking": "Bue adwuma abisadeɛ no",
@@ -990,7 +991,7 @@ export const DICTIONARY: Record<string, string> = {
  "Ask AI Assistant · drag to move": "Bisa AI Boafo · sɔ mu na twe",
  "Enter your full name.": "Kyerɛ wo din ankasa.",
  "Hello {name}, I just booked you on ABU Marketplace for: {job}. My location: {place}.": "Mema wo akye {name}, mahyɛ wo da wɔ ABU Marketplace sɛ: {job}. Me baabi: {place}.",
- "Request sent to {name}": "Yɛasoma abͺsen ama {name}",
+ "Request sent to {name}": "Yɛde w'abisadeɛ akɔma {name}",
  "Call now": "Frɛ seesei",
  "WhatsApp": "WhatsApp",
  "Done": "Ayɛ wie",
@@ -1198,10 +1199,10 @@ export const DICTIONARY: Record<string, string> = {
  "New on ABU": "Ade foforo wɔ ABU",
  "Drag the button, or use the arrow keys, to move it.": "Tintin kɔɔto no, anaasɛ fa akwanhyia akyerɛwde, na yi wo ho.",
  "What you do *": "Nea woyɛ *",
- "Customers read this before they book you.": "A потребиfo kan ye bere a wotumi kɔ fa no.",
+ "Customers read this before they book you.": "Adetɔfoɔ kenkan yei ansa na wɔafrɛ wo.",
  "e.g. I install and repair solar panels, inverters and batteries in homes and shops around Freetown.": "sɛnea ehia, mepira solar panels, inverters ne batteries wɔ afie ne gua mu wɔ Freetown.",
  "Licence or training (optional)": "Abodin krataa anaasɛ adesuade (sɛ wohia)",
- "Only list one you hold. Customers may ask to see it.": "Kyerɛ baako pɛ a wowɔ. A потребиfo betumi abisa wo sɛ kyerɛ.",
+ "Only list one you hold. Customers may ask to see it.": "Kyerɛw deɛ wowɔ nko ara. Adetɔfoɔ bɛtumi abisa sɛ wɔbɛhwɛ.",
  "e.g. Electrical installation certificate": "sɛnea ehia, Electrical installation certificate",
  "Sending for review…": "Ɛde kɔhwɛ mu...",
  "Send for review": "Fa kɔhwɛ mu",

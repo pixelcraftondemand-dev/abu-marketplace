@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef, lazy } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
 import { useAuth, useUser } from '@clerk/react';
 import { 
   Header 
@@ -170,7 +170,7 @@ const AdminCMSModal = lazyNamed(() => import('./components/AdminCMSModal'), 'Adm
 const AdminDisputes = lazyNamed(() => import('./components/AdminDisputes'), 'AdminDisputes');
 const AdminStoreApprovals = lazyNamed(() => import('./components/AdminStoreApprovals'), 'AdminStoreApprovals');
 const ApplicationInbox = lazyNamed(() => import('./components/ApplicationInbox'), 'ApplicationInbox');
-const PhotographyCreditsView = lazy(() => import('./components/PhotographyCreditsView'));
+const PhotographyCreditsView = lazyNamed(() => import('./components/PhotographyCreditsView'), 'default');
 const PrivacyPolicyView = lazyNamed(() => import('./components/AccountInfoPages'), 'PrivacyPolicyView');
 const DeleteAccountInfoView = lazyNamed(() => import('./components/AccountInfoPages'), 'DeleteAccountInfoView');
 // Dialogs and drawers that open on a tap, kept out of the first download so the shop shows
@@ -188,10 +188,9 @@ const NotificationInbox = lazyNamed(() => import('./components/NotificationInbox
 
 /** Fetches the dialogs a shopper is most likely to open next, once the page has settled. */
 function prefetchLikelyDialogs(): () => void {
+  // One that does not arrive now is asked for again when it is opened.
   const load = () => {
-    void loadProductDetail();
-    void loadCartDrawer();
-    void loadAuthModal();
+    for (const dialog of [loadProductDetail, loadCartDrawer, loadAuthModal]) dialog().catch(() => {});
   };
   const timer = window.setTimeout(() => {
     if ('requestIdleCallback' in window) window.requestIdleCallback(load, { timeout: 5000 });
@@ -201,7 +200,7 @@ function prefetchLikelyDialogs(): () => void {
 }
 
 // A shared product link opens on that product, so its dialog is fetched alongside the app.
-if (typeof window !== 'undefined' && sharedProductIdFrom(window.location)) void loadProductDetail();
+if (typeof window !== 'undefined' && sharedProductIdFrom(window.location)) loadProductDetail().catch(() => {});
 
 /** Addresses that belong to the property track (short stays, estates, land, vehicles). */
 const PROPERTY_PATHS = ['/property', '/properties', '/real-estate', '/vehicles', '/land', '/stays'];

@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "Kò ṣí. Ṣàyẹ̀wò ìsopọ̀ rẹ kí o sì tún gbìyànjú.",
  "Sold out": "Ó ti tán",
  "Your cart has all {count} of these.": "Gbogbo {count} tó wà ti wà nínú kẹ̀kẹ́ rẹ.",
  "Open booking": "Ṣí ìbéèrè iṣẹ́ náà",
@@ -1042,7 +1043,7 @@ export const DICTIONARY: Record<string, string> = {
  "Fetching the current approved merchant directory.": "Ó ń gba àkójọ àwọn oníṣòwò tí a fọwọ́ sí lọ́wọ́lọ́wọ́.",
  "No approved storefronts yet": "Kò sí ilé ìtajà tí a fọwọ́ sí lọ́wọ́lọ́wọ́ sí i",
  "Newly approved merchants will appear here automatically once an admin reviews their store application.": "Àwọn oníṣòwò tuntun tí a fọwọ́ sí yóò hàn níhìn-ín fúnra wọn nígbà tí alákòóso bá ti ṣe àyẹ̀wò ìbéèrè ilé ìtajà wọn.",
- "Counts are specific to each storefront: “Merchant orders” is what that merchant has reported, and “Live listings” is what it currently has on sale. Rating and review counts on a product come from buyers of that item, so they can differ from a store's total order count. A store with no live listings is still open for contact and will show its products here once the merchant publishes them.": "Àwọn iye jẹ́ àkànṣe fún ilé ìtajà kọọkan: “Àwọn ìbéèrè oníṣòwò” ni ohun tí oníṣòwò náà ti ròyìn, àti “Àwọn ọjà tí ó wà lórí afẹ́fẹ́” ni ohun tí ó ní fún títա títí di báyìí. Iye ìṣàyẹ̀wò àti àyẹ̀wò lórí ọjà wá láti ọ̀dọ̀ àwọn olùrà ọjà náà, nitorinaa wọn le yato sí iye ìbéèrè lápapọ̀ ti ilé ìtajà. Ilé ìtajà tí kò ní ọjà lórí afẹ́fẹ́ síì ṣílẹ̀ fún ìbánisọ̀rọ̀ yóò sì fi àwọn ọjà rẹ̀ hàn níhìn-ín nígbà tí oníṣòwò bá tẹ́ wọn jáde.",
+ "Counts are specific to each storefront: “Merchant orders” is what that merchant has reported, and “Live listings” is what it currently has on sale. Rating and review counts on a product come from buyers of that item, so they can differ from a store's total order count. A store with no live listings is still open for contact and will show its products here once the merchant publishes them.": "Àwọn iye jẹ́ àkànṣe fún ilé ìtajà kọọkan: “Àwọn ìbéèrè oníṣòwò” ni ohun tí oníṣòwò náà ti ròyìn, àti “Àwọn ọjà tí ó wà lórí afẹ́fẹ́” ni ohun tí ó ní fún títà títí di báyìí. Iye ìṣàyẹ̀wò àti àyẹ̀wò lórí ọjà wá láti ọ̀dọ̀ àwọn olùrà ọjà náà, nitorinaa wọn le yato sí iye ìbéèrè lápapọ̀ ti ilé ìtajà. Ilé ìtajà tí kò ní ọjà lórí afẹ́fẹ́ síì ṣílẹ̀ fún ìbánisọ̀rọ̀ yóò sì fi àwọn ọjà rẹ̀ hàn níhìn-ín nígbà tí oníṣòwò bá tẹ́ wọn jáde.",
  "New": "Tuntun",
  "Est.": "Bẹ́ẹ̀ ni",
  "Rating": "Ìṣàyẹ̀wò",
@@ -1057,7 +1058,7 @@ export const DICTIONARY: Record<string, string> = {
  "{count} items": "Àwọn ọjà {count}",
  "Browse Store Products": "Ṣàwárí Àwọn Ọjà Ilé Ìtajà",
  "All Stores": "Gbogbo Ilé Ìtajà",
- "Opening soon, nothing for sale yet": "Ó ń ṣílẹ̀ láìpẹ́, kò sí nǹkan fún títա fún báyìí",
+ "Opening soon, nothing for sale yet": "Ó ń ṣílẹ̀ láìpẹ́, kò sí nǹkan fún títà fún báyìí",
  "Visit": "Bẹ",
  "Light": "Ìmọ́lẹ̀",
  "Dark": "Òkùnkùn",

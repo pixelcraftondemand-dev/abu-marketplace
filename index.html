@@ -104,6 +104,16 @@
         } catch (e) {}
       })();
     </script>
+
+    <!-- If the shop's own files do not arrive, say so instead of leaving a white page. -->
+    <script>
+      window.addEventListener('error', function(event) {
+        var file = event.target, root = document.getElementById('root');
+        if (!file || file.tagName !== 'SCRIPT' || file.type !== 'module' || !root || root.firstChild) return;
+        root.innerHTML = '<div role="alert" style="min-height:100vh;box-sizing:border-box;display:grid;place-content:center;justify-items:center;gap:20px;padding:28px;text-align:center;background:#002541;color:#fff;font:600 16px/1.5 system-ui,sans-serif"><p style="margin:0;max-width:30ch">ABU did not open. Check your connection and try again.</p><button type="button" style="border:0;border-radius:999px;padding:12px 26px;background:#fff;color:#002541;font:inherit;cursor:pointer">Try again</button></div>';
+        root.querySelector('button').onclick = function() { location.reload(); };
+      }, true);
+    </script>
   </head>
   <body class="bg-[#F4F6F8] text-[#0f1d26] antialiased">
     <div id="root"></div>

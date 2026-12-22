@@ -9,6 +9,8 @@ type Step = (args: Row) => unknown;
 interface Options {
   /** The columns that make a row unique, for `upsert` and for refusing a duplicate `insert`. */
   unique?: Record<string, string[]>;
+  /** The columns a table refuses to set to null. */
+  required?: Record<string, string[]>;
   steps?: Record<string, Step>;
 }
 
@@ -24,7 +26,7 @@ const same = (a: unknown, b: unknown) => (a ?? null) === (b ?? null);
 const read = (row: Row, column: string) => column.split('.').reduce<any>((at, key) => at?.[key], row);
 const compare = (a: any, b: any) => (same(a, b) ? 0 : (a ?? '') < (b ?? '') ? -1 : 1);
 
-export function fakeDatabase(tables: Record<string, Row[]>, { unique = {}, steps = {} }: Options = {}) {
+export function fakeDatabase(tables: Record<string, Row[]>, { unique = {}, required = {}, steps = {} }: Options = {}) {
   const calls: Array<{ step: string; args: Row }> = [];
   let ids = 0;
   /** Tables (or steps) that answer with an error, as a database that is down would. */
@@ -43,6 +45,8 @@ export function fakeDatabase(tables: Record<string, Row[]>, { unique = {}, steps
     const run = (): { data: any; error: { message: string; code?: string } | null; count: number | null } => {
       if (broken.has(table)) return { data: null, error: { message: `${table} is not answering` }, count: null };
       const rows = (tables[table] ??= []);
+      const empty = required[table]?.find((column) => values.some((value) => value[column] === null));
+      if (empty) return { data: null, error: { message: `null value in column "${empty}" violates not-null constraint`, code: '23502' }, count: null };
       const keys = unique[table];
       const twin = (value: Row) => keys && rows.find((row) => keys.every((key) => same(row[key], value[key])));
       let hit: Row[];

@@ -180,12 +180,17 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
     deliveryIssue: null,
     patches: [],
     reportReason: null,
+    disputed: false,
+  };
+  const orderStatus = () => {
+    if (state.disputed) return 'disputed';
+    return state.status === 'dispatched' ? 'in_transit' : state.status;
   };
   const createdAt = new Date(now - 30 * 60 * 1000).toISOString();
   // The dashboard renders the same milestone object the API returns, not a flat list.
   const timeline = () => {
     const milestones = [{ status: 'placed', label: 'Order placed', at: createdAt, message: null, actorRole: null, storeName: null }];
-    if (state.status === 'packed' || state.status === 'dispatched') {
+    if (state.status !== 'placed') {
       milestones.push({
         status: 'packed',
         label: 'Packed and ready',
@@ -195,7 +200,7 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
         storeName: null,
       });
     }
-    if (state.status === 'dispatched') {
+    if (state.status === 'dispatched' || state.status === 'delivered') {
       milestones.push({
         status: 'dispatched',
         label: 'Handed to courier',
@@ -228,6 +233,7 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
     orderId: 'ord-browser-1',
     trackingNumber: 'ABU-BROWSER-0001',
     status: state.status,
+    orderStatus: orderStatus(),
     recipientName: 'Browser Buyer',
     itemsSummary: 'Browser Test Item',
     quantity: 1,
@@ -236,7 +242,12 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
     phone: '076000002',
     streetAddress: '5 Listing Road, by the mosque',
     destinationName: 'Freetown (Central / CBD)',
+    // Paid through Anbarr Pay, so DealGuard holds the money until the buyer has the parcel.
+    paymentMethod: 'anbarr',
+    paymentHeld: true,
     awaitingPayment: false,
+    // The rider's way in exists only while there is something to carry.
+    ...(['packed', 'dispatched'].includes(state.status) ? { riderPhone: state.riderPhone, riderCode: '482913' } : {}),
     timeline: timeline(),
   });
   const awaiting = () => (['placed', 'packed'].includes(state.status) ? [sale()] : []);
@@ -357,16 +368,22 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
       awaitingDispatchCount: awaiting().length,
     },
   });
-  const trackedOrder = () => ({
+  /** The buyer's own view, or what anyone holding the tracking number is shown. */
+  const trackedOrder = (own) => ({
     id: 'ord-browser-1',
     trackingNumber: 'ABU-BROWSER-0001',
-    orderStatus: state.status === 'dispatched' ? 'in_transit' : state.status,
+    orderStatus: orderStatus(),
+    shipmentStatus: orderStatus(),
     placedAt: '11:50 AM',
     estimatedDelivery: 'Same-Day (2–4 hrs)',
-    destination: { name: 'Freetown (Central / CBD)', hubName: 'Freetown Hub' },
+    destination: { id: 'freetown-central', name: 'Freetown (Central / CBD)', hubName: 'Freetown Hub' },
     itemCount: 1,
-    paymentStatus: 'pending',
-    paymentMethod: 'cash_on_delivery',
+    paymentStatus: 'paid',
+    paymentMethod: 'anbarr',
+    timeline: timeline().milestones,
+    ...(own
+      ? { recipientName: 'Browser Buyer', phone: '076000002', streetAddress: '5 Listing Road, by the mosque', paymentHeld: true }
+      : {}),
     ...(state.riderName ? { riderName: state.riderName } : {}),
     ...(state.riderPhone ? { riderPhone: state.riderPhone } : {}),
     ...(state.dispatchedAt ? { dispatchedAt: state.dispatchedAt } : {}),
@@ -466,10 +483,7 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
           json: {
             success: true,
             message: 'Order updated',
-            data: {
-              status: state.status,
-              orderStatus: state.status === 'dispatched' ? 'in_transit' : state.status,
-            },
+            data: { status: state.status, orderStatus: orderStatus(), changed: true },
           },
         });
       }
@@ -506,10 +520,11 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
           body = {};
         }
         state.reportReason = body.reason || '';
+        state.disputed = true;
         return route.fulfill({ json: { success: true, message: 'Problem reported successfully' } });
       }
       if (path === '/api/orders/ABU-BROWSER-0001') {
-        return route.fulfill({ json: { success: true, data: trackedOrder() } });
+        return route.fulfill({ json: { success: true, data: trackedOrder(Boolean(request.headers().authorization)) } });
       }
       // Anything else the marketplace shell asks for is an empty, successful list.
       return route.fulfill({ json: { success: true, count: 0, data: [] } });
@@ -519,77 +534,85 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
   return { state, install };
 }
 
-/** A packed run assigned to a rider, so the dashboard's pickup and delivery actions can run. */
+/**
+ * Two deliveries for one rider: one paid through DealGuard, which closes with the buyer's key,
+ * and one to be paid in cash at the door. Each opens only with its own number and code.
+ */
 function riderApiMock() {
-  const state = { status: 'packed', deliveredAt: null, positions: [], verifiedKey: null, verifiedPhone: null };
-  const run = () => ({
-    id: 'ord-rider-1',
-    trackingNumber: 'ABU-RIDER-0001',
-    recipientName: 'Rider Test Buyer',
+  const base = {
     phone: '076000001',
     destinationId: 'freetown-central',
-    streetAddress: '2 Rider Street, Freetown',
     landmark: 'By the depot',
-    orderStatus: state.status,
-    paymentMethod: 'cash',
-    totalSLE: 20000,
-    riderName: 'Musa Browser Courier',
-    riderPhone: '076123456',
-    dispatchedAt: state.status === 'in_transit' ? new Date(now).toISOString() : null,
-    deliveredAt: state.deliveredAt,
-    deliveryConfirmedBy: state.status === 'delivered' ? 'rider' : null,
-    createdAt: new Date(now - 20 * 60 * 1000).toISOString(),
-    itemsSummary: '1× Rider Test Item',
+    orderStatus: 'packed',
     quantity: 1,
-  });
+    currency: 'SLE',
+    sellers: [{ name: 'Browser Merchant Store', phone: '076000777', place: '1 Browser Test Street, Freetown' }],
+    dispatchedAt: null,
+    deliveredAt: null,
+    createdAt: new Date(now - 20 * 60 * 1000).toISOString(),
+  };
+  const runs = [
+    {
+      ...base,
+      id: 'ord-rider-1',
+      code: '482913',
+      trackingNumber: 'ABU-RIDER-0001',
+      recipientName: 'Rider Test Buyer',
+      streetAddress: '2 Rider Street, Freetown',
+      itemsSummary: '1× Rider Test Item',
+      collectSLE: null,
+      needsKey: true,
+    },
+    {
+      ...base,
+      id: 'ord-rider-2',
+      code: '731204',
+      trackingNumber: 'ABU-RIDER-0002',
+      recipientName: 'Cash Test Buyer',
+      streetAddress: '9 Cash Road, Freetown',
+      itemsSummary: '1× Cash Test Item',
+      collectSLE: 20000,
+      needsKey: false,
+    },
+  ];
+  const state = { runs, positions: [], key: null, codes: [] };
+  const byId = (id) => runs.find((run) => run.id === id);
+  const readBody = (request) => {
+    try {
+      return JSON.parse(request.postData() || '{}');
+    } catch {
+      return {};
+    }
+  };
 
   async function install(page) {
     await page.route('**/api/**', async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
-      if (path === '/api/rider/orders') {
-        return route.fulfill({ json: { success: true, count: 1, data: [run()] } });
+      const body = request.method() === 'POST' ? readBody(request) : {};
+      if (path === '/api/rider/runs') {
+        const asked = Array.isArray(body.runs) ? body.runs : [];
+        const data = runs.filter((run) => asked.some((one) => one.order === run.trackingNumber && one.code === run.code));
+        return route.fulfill({ json: { success: true, count: data.length, data } });
       }
-      if (request.method() === 'POST' && path === '/api/rider/positions') {
-        let body = {};
-        try {
-          body = JSON.parse(request.postData() || '{}');
-        } catch {
-          body = {};
-        }
+      if (path === '/api/rider/positions') {
         state.positions.push(body);
         return route.fulfill({ json: { success: true } });
       }
-      if (request.method() === 'POST' && path === '/api/orders/ord-rider-1/verify-delivery-key') {
-        let body = {};
-        try {
-          body = JSON.parse(request.postData() || '{}');
-        } catch {
-          body = {};
+      const step = path.match(/^\/api\/(?:rider\/)?orders\/(ord-rider-\d)\/(pickup|confirm|verify-delivery-key)$/);
+      if (step) {
+        const run = byId(step[1]);
+        state.codes.push(body.code || body.riderCode);
+        if (step[2] === 'pickup') {
+          run.orderStatus = 'in_transit';
+          run.dispatchedAt = new Date(now).toISOString();
+        } else {
+          if (step[2] === 'verify-delivery-key') state.key = body.key;
+          run.orderStatus = 'delivered';
+          run.deliveredAt = new Date(now).toISOString();
         }
-        state.verifiedKey = body.key || null;
-        state.verifiedPhone = body.riderPhone || null;
-        return route.fulfill({ json: { success: true, message: 'Delivery confirmed successfully' } });
-      }
-      if (request.method() === 'POST' && path === '/api/rider/orders/ord-rider-1/pickup') {
-        state.status = 'in_transit';
         return route.fulfill({
-          json: {
-            success: true,
-            message: 'Run picked up. The buyer can now follow it.',
-            data: { orderStatus: 'in_transit', lineStatus: 'dispatched', changed: true },
-          },
-        });
-      }
-      if (request.method() === 'POST' && path === '/api/rider/orders/ord-rider-1/confirm') {
-        state.status = 'delivered';
-        state.deliveredAt = new Date(now).toISOString();
-        return route.fulfill({
-          json: {
-            success: true,
-            message: 'Handover confirmed.',
-            data: { orderStatus: 'delivered', confirmedBy: 'rider' },
-          },
+          json: { success: true, message: 'Delivery confirmed. The seller has been paid.', data: { complete: true, orderStatus: run.orderStatus } },
         });
       }
       return route.fulfill({ json: { success: true, count: 0, data: [] } });
@@ -645,7 +668,7 @@ const browser = await chromium.launch({
   headless: true,
 });
 
-async function open(viewport, isMobile, initScript, contextOptions = {}) {
+async function open(viewport, isMobile, initScript, contextOptions = {}, initValue = undefined) {
   const context = await browser.newContext({
     ...contextOptions,
     serviceWorkers: 'block', // mocked replies must not depend on the installed app
@@ -658,7 +681,7 @@ async function open(viewport, isMobile, initScript, contextOptions = {}) {
   });
   const page = await context.newPage();
   page.setDefaultTimeout(15000);
-  if (initScript) await page.addInitScript(initScript);
+  if (initScript) await page.addInitScript(initScript, initValue);
   if (MOCK_API) await mockMarketplaceApi(page);
   page.on('pageerror', (err) => consoleErrors.push(`pageerror: ${err.message}`));
   page.on('response', (res) => {
@@ -1086,11 +1109,14 @@ async function openDark() {
   }
 }
 
-async function openRider() {
+async function openRider(viewport, label) {
   const mock = riderApiMock();
+  const [paid, cash] = mock.state.runs;
   const context = await browser.newContext({
     serviceWorkers: 'block', // mocked replies must not depend on the installed app
-    viewport: { width: 1440, height: 1000 },
+    viewport,
+    isMobile: viewport.width < 768,
+    hasTouch: viewport.width < 768,
     reducedMotion: 'reduce',
     permissions: ['geolocation'],
     geolocation: { latitude: 8.4849, longitude: -13.2344, accuracy: 15 },
@@ -1098,66 +1124,91 @@ async function openRider() {
   const page = await context.newPage();
   page.setDefaultTimeout(20000);
   await mock.install(page);
-  page.on('pageerror', (err) => consoleErrors.push(`rider pageerror: ${err.message}`));
+  page.on('pageerror', (err) => consoleErrors.push(`${label} pageerror: ${err.message}`));
+  const dashboard = page.getByRole('dialog', { name: 'Rider dashboard' });
+  const card = (run) => dashboard.locator('article').filter({ hasText: run.trackingNumber });
 
   try {
-    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
-    await chooseIntent(page, 'Shop products');
-    await page.getByRole('button', { name: /Rider Dashboard/i }).click();
-    await page.getByRole('heading', { name: 'Dispatch rider dashboard' }).waitFor({ state: 'visible' });
+    // The link the seller sent opens the delivery with no account and no phone number to type.
+    await page.goto(`${BASE}/?run=${paid.trackingNumber}.${paid.code}`, { waitUntil: 'domcontentloaded' });
+    await card(paid).waitFor({ state: 'visible', timeout: 30000 });
+    const told = await card(paid).innerText();
+    check(`${label}: the link opens the delivery with no sign-in`, told.includes('Ready to collect'));
+    check(`${label}: it says where to collect it and where it goes`, told.includes('1 Browser Test Street') && told.includes('2 Rider Street'));
+    check(`${label}: a paid parcel says to take no money`, told.includes('Already paid. Take no money.'));
+    check(`${label}: another delivery is not shown`, !(await dashboard.innerText()).includes(cash.trackingNumber));
+    await page.screenshot({ path: `${OUT}/${label}-delivery.png` });
 
-    await page.getByLabel('Rider phone number').fill('076123456');
-    await page.getByRole('button', { name: /Find my runs/i }).click();
-    await page.getByText('ABU-RIDER-0001', { exact: false }).waitFor({ state: 'visible' });
-    check('rider: dashboard lists the assigned run', true);
-    check('rider: packed run is ready for pickup', await visible(page, page.getByText('Ready for pickup', { exact: false })));
-    await page.screenshot({ path: `${OUT}/rider-dashboard.png` });
+    await card(paid).getByRole('button', { name: 'I have the parcel' }).click();
+    await card(paid).getByText('Out for delivery').waitFor({ state: 'visible' });
+    check(`${label}: collecting it puts it on its way`, paid.orderStatus === 'in_transit');
+    check(`${label}: the delivery's own code allows it`, mock.state.codes.at(-1) === paid.code);
 
-    await page.getByRole('button', { name: /Mark picked up/i }).click();
-    await page.getByRole('button', { name: /Mark delivered/i }).waitFor({ state: 'visible' });
-    check('rider: pickup moves the run out for delivery', mock.state.status === 'in_transit');
-    await page.screenshot({ path: `${OUT}/rider-picked-up.png` });
-
-    // Live location page: the rider starts GPS sharing and the fix reaches the API.
-    await page.getByRole('button', { name: /Share live location for 1 run/i }).click();
-    await page.getByRole('heading', { name: 'Live location' }).waitFor({ state: 'visible' });
-    check('rider live: page names the parcel out for delivery', await visible(page, page.getByText('ABU-RIDER-0001', { exact: false })));
-    await page.getByRole('button', { name: /Start sharing location/i }).click();
-    await page.getByText('Sharing your location').waitFor({ state: 'visible' });
-    await page.waitForFunction(
-      () => document.body.innerText.includes('Sent '),
-      null,
-      { timeout: 20000 },
-    ).catch(() => {});
+    // The buyer follows the rider on the map while this page is sharing.
+    await dashboard.getByRole('button', { name: 'Show buyers where I am' }).click();
+    const live = page.getByRole('dialog', { name: 'Live location' });
+    await live.getByRole('button', { name: 'Start sharing location' }).click();
+    await live.getByText('Sharing your location').waitFor({ state: 'visible' });
+    await live.getByText(/^Sent /).waitFor({ state: 'visible' }).catch(() => {});
     const posted = mock.state.positions.at(-1) || {};
-    check('rider live: a GPS fix is posted for the run', posted.orderId === 'ord-rider-1');
-    check('rider live: the assigned phone authorises the upload', posted.riderPhone === '076123456');
+    check(`${label}: the position is sent for this delivery, with its code`, posted.orderId === paid.id && posted.code === paid.code);
     check(
-      'rider live: the posted position is the phone fix',
-      typeof posted.latitude === 'number' && typeof posted.longitude === 'number',
+      `${label}: it is where the phone is`,
+      Math.abs(posted.latitude - 8.4849) < 0.01 && Math.abs(posted.longitude + 13.2344) < 0.01,
       JSON.stringify({ latitude: posted.latitude, longitude: posted.longitude }),
     );
-    await page.screenshot({ path: `${OUT}/rider-live-location.png` });
-    await page.getByRole('button', { name: /Stop sharing/i }).click();
-    await page.getByRole('button', { name: /Close live location/i }).click();
+    await page.screenshot({ path: `${OUT}/${label}-live-location.png` });
+    await live.getByRole('button', { name: 'Stop sharing' }).click();
+    await live.getByRole('button', { name: 'Close live location' }).click();
 
-    // The buyer reads the 5-character key; the assigned rider enters it here.
-    await page.getByRole('button', { name: /Use delivery key/i }).click();
-    await page.getByLabel('Delivery key for ABU-RIDER-0001').fill('AB12C');
-    await page.getByRole('button', { name: 'Confirm', exact: true }).click();
-    await page.getByText(/Delivery key accepted for ABU-RIDER-0001/i).waitFor({ state: 'visible' });
-    check('rider key: the key screen posts the 5-character key', mock.state.verifiedKey === 'AB12C');
-    check('rider key: the assigned phone authorises the confirmation', mock.state.verifiedPhone === '076123456');
-    await page.screenshot({ path: `${OUT}/rider-delivery-key.png` });
+    // DealGuard holds this payment, so only the buyer's key closes the delivery.
+    check(`${label}: a paid parcel cannot be closed without the key`, !(await visible(page, card(paid).getByRole('button', { name: 'I delivered it' }))));
+    const done = card(paid).getByRole('button', { name: 'Delivered' });
+    await card(paid).getByLabel(`Delivery key for ${paid.trackingNumber}`).fill('ab1');
+    check(`${label}: half a key cannot be sent`, await done.isDisabled());
+    await card(paid).getByLabel(`Delivery key for ${paid.trackingNumber}`).fill('ab12c');
+    await done.click();
+    await dashboard.getByRole('heading', { name: 'Finished' }).waitFor({ state: 'visible' });
+    check(`${label}: the buyer's key closes the delivery`, mock.state.key === 'AB12C' && mock.state.codes.at(-1) === paid.code);
 
-    await page.getByRole('button', { name: /Mark delivered/i }).click();
-    await page.getByText('Completed (1)', { exact: false }).waitFor({ state: 'visible' });
-    check('rider: delivery closes the run', mock.state.status === 'delivered');
-    check('rider: delivery is recorded against the rider', Boolean(mock.state.deliveredAt));
-    await page.screenshot({ path: `${OUT}/rider-delivered.png` });
+    // A link that will not open: the number and code are typed instead.
+    await dashboard.getByRole('button', { name: 'Add a delivery by its number' }).click();
+    await dashboard.getByLabel('Order number').fill(cash.trackingNumber);
+    await dashboard.getByLabel('Delivery code').fill('000000');
+    await dashboard.getByRole('button', { name: 'Open the delivery' }).click();
+    check(
+      `${label}: a wrong code opens nothing`,
+      await dashboard.getByText('That number and code do not match a delivery', { exact: false }).waitFor({ state: 'visible' }).then(() => true, () => false),
+    );
+    await dashboard.getByLabel('Delivery code').fill(cash.code);
+    await dashboard.getByRole('button', { name: 'Open the delivery' }).click();
+    await card(cash).waitFor({ state: 'visible' });
+    check(`${label}: a cash parcel says how much to take`, /Take \S+\s20,000 in cash/.test(await card(cash).innerText()), await card(cash).innerText());
+    await card(cash).getByRole('button', { name: 'I have the parcel' }).click();
+    const delivered = card(cash).getByRole('button', { name: 'I delivered it' });
+    await delivered.click();
+    check(
+      `${label}: it asks about the cash before closing`,
+      (await visible(page, card(cash).getByText(/Did the buyer take the parcel and pay you/))) && cash.orderStatus === 'in_transit',
+    );
+    await page.screenshot({ path: `${OUT}/${label}-cash.png` });
+    await delivered.click();
+    await dashboard.getByText('No deliveries to make').waitFor({ state: 'visible' });
+    check(`${label}: confirming closes the cash delivery`, cash.orderStatus === 'delivered');
+    const fits = await overflow(page);
+    check(`${label}: the dashboard fits the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
+
+    // The deliveries stay on this phone, so the footer's button is enough next time.
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await chooseIntent(page, 'Shop products');
+    const entry = page.getByRole('button', { name: 'Rider Dashboard' });
+    if (!(await entry.isVisible())) await page.getByRole('button', { name: 'Services & Portals' }).click();
+    await entry.click();
+    await dashboard.getByText(cash.trackingNumber).waitFor({ state: 'visible' });
+    check(`${label}: the phone remembers its deliveries`, await visible(page, dashboard.getByText(paid.trackingNumber)));
   } catch (err) {
-    check('rider flow completed without throwing', false, err.message);
-    await page.screenshot({ path: `${OUT}/rider-failure.png`, fullPage: true }).catch(() => {});
+    check(`${label} flow completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
   } finally {
     await context.close();
   }
@@ -1218,8 +1269,9 @@ async function openMerchant() {
 
     await page.getByRole('button', { name: /Open in my store/i }).click();
     await page.getByText('ABU Merchant & Trade Hub').waitFor({ state: 'visible' });
-    await page.getByRole('button', { name: /Mark packed/i }).waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: 'Mark as packed' }).waitFor({ state: 'visible' });
     check('merchant: process order opens the awaiting order', true);
+    check('merchant: a paid order says DealGuard holds the money', await visible(page, page.getByText('The buyer has paid. DealGuard pays you after delivery.')));
 
     const storeShare = decodeURIComponent(
       (await page.getByRole('link', { name: 'Share store' }).first().getAttribute('href')) || '',
@@ -1242,23 +1294,31 @@ async function openMerchant() {
     );
     // The dashboard opens on Home, which holds the orders to send (it was called Sales).
     await page.getByRole('button', { name: 'Home', exact: true }).filter({ visible: true }).first().click();
-    await page.getByRole('button', { name: /Mark packed/i }).waitFor({ state: 'visible' });
-
-    await page.getByRole('button', { name: /Mark packed/i }).click();
+    await page.getByRole('button', { name: 'Mark as packed' }).click();
     await page.getByText('Packed', { exact: true }).first().waitFor({ state: 'visible' });
     check('merchant: packing updates the dashboard', mock.state.status === 'packed');
     check('merchant: packing reaches the status API', mock.state.patches.at(-1)?.status === 'packed');
     await page.screenshot({ path: `${OUT}/merchant-packed.png` });
 
-    await page.getByRole('button', { name: /Hand to courier/i }).click();
+    await page.getByRole('button', { name: 'Send it out' }).click();
     await page.getByLabel('Courier name').fill('Musa Browser Courier');
+    await page.getByRole('button', { name: /on the way/i }).click();
+    check(
+      'merchant: a courier without a phone number is refused',
+      (await visible(page, page.getByText('Add both the name and the phone number', { exact: false }))) && mock.state.status === 'packed',
+    );
     await page.getByLabel('Courier phone').fill('076123456');
-    await page.getByRole('button', { name: /Confirm handover/i }).click();
-    await page.getByText('With courier', { exact: true }).first().waitFor({ state: 'visible' });
+    await page.getByRole('button', { name: /on the way/i }).click();
+    await page.getByText('On the way', { exact: true }).first().waitFor({ state: 'visible' });
     const handover = mock.state.patches.at(-1) || {};
     check('merchant: handover saves the courier name', mock.state.riderName === 'Musa Browser Courier');
     check('merchant: handover sends the courier phone', handover.riderPhone === '076123456');
     check('merchant: handover moves the order to the courier', mock.state.status === 'dispatched');
+    // The rider needs no account: the seller sends them this delivery's own link.
+    const riderLink = decodeURIComponent(
+      (await page.locator('a[href^="https://wa.me/23276123456"]').first().getAttribute('href').catch(() => '')) || '',
+    );
+    check('merchant: the rider is sent the link to this delivery', riderLink.includes('/?run=ABU-BROWSER-0001.482913'), riderLink || 'no link');
     await page.screenshot({ path: `${OUT}/merchant-handover.png` });
 
     // Tracking timeline: the store sees the same milestones the buyer sees.
@@ -1295,7 +1355,7 @@ async function openMerchant() {
     await page.getByRole('button', { name: /Track Order Shipment/i }).click();
     await page.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
     await page.getByRole('button', { name: 'Track', exact: true }).click();
-    await page.getByText('In Transit', { exact: false }).first().waitFor({ state: 'visible' });
+    await page.getByText('On the way', { exact: true }).first().waitFor({ state: 'visible' });
     await page.locator('.leaflet-container').first().waitFor({ state: 'visible' });
     await page.locator('.abu-rider-marker').first().waitFor({ state: 'visible' });
     check('tracking: Leaflet live map renders for an in-transit parcel', true);
@@ -1316,6 +1376,7 @@ async function openMerchant() {
     await page.getByText('This order is under dispute', { exact: false }).waitFor({ state: 'visible' });
     check('tracking: report a problem posts the buyer reason', (mock.state.reportReason || '').includes('damaged'));
     check('tracking: the order shows as under dispute after reporting', true);
+    check('tracking: the delivery key is put away while support decides', !(await visible(page, page.getByRole('button', { name: /Show my delivery key/i }))));
     await page.screenshot({ path: `${OUT}/tracking-dispute.png` });
     await page.getByRole('button', { name: /Close order tracker/i }).click();
 
@@ -1382,7 +1443,8 @@ async function openMerchant() {
 
   if (!handedOver) return;
 
-  // The shopper tracker is a separate, signed-out visit using the same mocked order.
+  // The shopper tracker is a separate, signed-out visit using the same mocked order, on the road.
+  mock.state.disputed = false;
   const trackContext = await browser.newContext({
     serviceWorkers: 'block', // mocked replies must not depend on the installed app
     viewport: { width: 1440, height: 1000 },
@@ -1398,8 +1460,13 @@ async function openMerchant() {
     await trackPage.getByRole('button', { name: /Track Order Shipment/i }).click();
     await trackPage.getByPlaceholder(/Enter tracking number/i).fill('ABU-BROWSER-0001');
     await trackPage.getByRole('button', { name: 'Track', exact: true }).click();
-    await trackPage.getByText('In Transit', { exact: false }).first().waitFor({ state: 'visible' });
+    await trackPage.getByText('On the way', { exact: true }).first().waitFor({ state: 'visible' });
     check('tracking: handover shows the parcel in transit', true);
+    check(
+      'tracking: a tracking number alone gives no address, key or way to cancel',
+      !(await visible(trackPage, trackPage.getByText('5 Listing Road', { exact: false }))) &&
+        !(await visible(trackPage, trackPage.getByRole('button', { name: /Show my delivery key|I received this order|Cancel order/ }))),
+    );
     check(
       'tracking: names the courier from the handover',
       await visible(trackPage, trackPage.getByText(/Musa Browser Courier/)),
@@ -1414,54 +1481,42 @@ async function openMerchant() {
 }
 
 async function openAdminDisputes() {
+  // One order per place the money can be: held by DealGuard, or paid in cash at the door.
+  const report = (id, minutesAgo, reason, order = {}) => ({
+    id,
+    order_id: `ord-${id}`,
+    opened_by: 'user_buyer_1',
+    opened_by_role: 'buyer',
+    reason,
+    status: 'open',
+    resolution: null,
+    resolved_at: null,
+    created_at: new Date(now - minutesAgo * 60 * 1000).toISOString(),
+    order: {
+      trackingNumber: `ABU-${id.toUpperCase()}`,
+      kind: 'goods',
+      stoodAt: 'delivered',
+      totalSLE: 1000,
+      refundedSLE: 0,
+      currency: 'SLE',
+      paymentMethod: 'anbarr',
+      held: true,
+      buyerName: 'Browser Buyer',
+      buyerPhone: '076000002',
+      items: [{ title: 'Browser Test Item', quantity: 1, amountSLE: 965, status: 'delivered' }],
+      sellers: [{ name: 'Browser Merchant Store', phone: '076000777', email: 'seller@example.test' }],
+      ...order,
+    },
+  });
   const rows = [
+    report('dsp-damaged', 45, 'Damaged parcel on arrival'),
+    report('dsp-missing', 30, 'Missing item in parcel'),
+    report('dsp-late', 20, 'Parcel arrived very late', { paymentMethod: 'cash', held: false }),
     {
-      id: 'dsp-open',
-      order_id: 'ord-admin-1',
-      opened_by: 'user_buyer_1',
-      opened_by_role: 'buyer',
-      reason: 'Damaged parcel on arrival',
-      status: 'open',
-      resolution: null,
-      resolved_by: null,
-      resolved_at: null,
-      created_at: new Date(now - 45 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'dsp-open-2',
-      order_id: 'ord-admin-3',
-      opened_by: 'user_buyer_3',
-      opened_by_role: 'buyer',
-      reason: 'Missing item in parcel',
-      status: 'open',
-      resolution: null,
-      resolved_by: null,
-      resolved_at: null,
-      created_at: new Date(now - 30 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'dsp-open-3',
-      order_id: 'ord-admin-4',
-      opened_by: 'user_buyer_4',
-      opened_by_role: 'buyer',
-      reason: 'Parcel arrived very late',
-      status: 'open',
-      resolution: null,
-      resolved_by: null,
-      resolved_at: null,
-      created_at: new Date(now - 20 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'dsp-resolved',
-      order_id: 'ord-admin-2',
-      opened_by: 'user_buyer_2',
-      opened_by_role: 'buyer',
-      reason: 'Resolved delivery dispute',
+      ...report('dsp-closed', 180, 'Resolved delivery dispute', { held: false, refundedSLE: 1000 }),
       status: 'resolved',
       resolution: 'Refund issued to the buyer.',
-      resolved_by: 'user_admin',
       resolved_at: new Date(now - 2 * 60 * 60 * 1000).toISOString(),
-      created_at: new Date(now - 3 * 60 * 60 * 1000).toISOString(),
     },
   ];
   const context = await browser.newContext({
@@ -1523,7 +1578,8 @@ async function openAdminDisputes() {
         row.resolved_at = new Date(now).toISOString();
       }
       actions.push({ id: disputeAction[1], ...body });
-      return route.fulfill({ json: { success: true, message: 'Dispute updated' } });
+      const what = !row?.order.held ? '' : body.action === 'resolve' ? ': the buyer has been refunded' : ': the seller has been paid';
+      return route.fulfill({ json: { success: true, message: `Report closed${what}.` } });
     }
     return route.fulfill({ json: { success: true, count: 0, data: [] } });
   });
@@ -1545,40 +1601,56 @@ async function openAdminDisputes() {
     await dialog.getByText('Resolved delivery dispute').waitFor({ state: 'visible' });
     check('admin: the resolved filter shows closed disputes', true);
 
-    // Resolve the first open case: this refunds the buyer from escrow.
+    // Everything support needs to decide is on the report itself.
     await dialog.getByRole('button', { name: 'Open', exact: true }).click();
-    await dialog.getByText('Damaged parcel on arrival').waitFor({ state: 'visible' });
-    await dialog.getByRole('button', { name: /Resolve & refund/i }).first().click();
-    await dialog.getByLabel('Resolution note').fill('Refund approved after the buyer sent photos.');
-    await dialog.getByRole('button', { name: /Confirm resolve/i }).click();
-    await dialog.getByText('Dispute resolved and the buyer refunded.').waitFor({ state: 'visible' });
+    const card = (reason) => dialog.locator('article').filter({ hasText: reason });
+    const damaged = card('Damaged parcel on arrival');
+    await damaged.waitFor({ state: 'visible' });
+    const facts = await damaged.innerText();
     check(
-      'admin: resolving posts the action and the resolution note',
-      actions[0]?.action === 'resolve' && (actions[0]?.resolution || '').includes('photos'),
+      'admin: a report shows what was bought, who to call and where the money is',
+      facts.includes('Browser Test Item') && facts.includes('076000002') && facts.includes('076000777') && /DealGuard holds \S+\s1,000/.test(facts),
+      facts,
     );
 
-    // Dismiss the remaining case: this pays the vendor from escrow.
-    await dialog.getByText('Missing item in parcel').waitFor({ state: 'visible' });
-    await dialog
-      .locator('article')
-      .filter({ hasText: 'Missing item in parcel' })
-      .getByRole('button', { name: /Dismiss & release funds/i })
-      .click();
-    await dialog.getByRole('button', { name: /Confirm dismiss/i }).click();
-    await dialog.getByText('Dispute dismissed and the vendor paid.').waitFor({ state: 'visible' });
-    check('admin: dismissing posts the dismiss action', actions[1]?.action === 'dismiss');
-
-    // A case settled outside ABU is closed without moving escrow.
-    await dialog.getByText('Parcel arrived very late').waitFor({ state: 'visible' });
-    await dialog.getByRole('button', { name: /Resolve & refund/i }).click();
-    await dialog.getByLabel(/Payment was already settled outside ABU/i).check();
-    await dialog.getByLabel('Resolution note').fill('Refund was paid in cash at the shop.');
-    await dialog.getByRole('button', { name: /Confirm resolve/i }).click();
-    await dialog.getByText('Dispute closed as settled outside ABU.').waitFor({ state: 'visible' });
+    // The buyer is right, but keeps part of it: some goes back and the seller gets the rest.
+    await damaged.getByRole('button', { name: 'Refund the buyer' }).click();
+    check('admin: it says what will happen before anyone confirms', await visible(page, damaged.getByText('All the money goes back to the buyer.')));
+    await damaged.getByRole('button', { name: 'Confirm', exact: true }).click();
     check(
-      'admin: manual settlement closes without moving escrow',
-      actions[2]?.action === 'resolve' && actions[2]?.settleInEscrow === false,
+      'admin: a refund needs a reason both sides can read',
+      (await visible(page, damaged.getByText('Say what you decided and why.', { exact: false }).last())) && actions.length === 0,
     );
+    await damaged.getByLabel('Amount to give back').fill('400');
+    check('admin: part of the money can go back', await visible(page, damaged.getByText(/400 goes back to the buyer and the seller is paid the rest/)));
+    await damaged.getByLabel('What you decided and why').fill('Part refund agreed after the buyer sent photos.');
+    await damaged.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await dialog.getByText('Report closed: the buyer has been refunded.').waitFor({ state: 'visible' });
+    check(
+      'admin: the decision goes out with its reason and amount',
+      actions[0]?.action === 'resolve' && actions[0]?.refundAmount === 400 && (actions[0]?.resolution || '').includes('photos'),
+      JSON.stringify(actions[0]),
+    );
+
+    // The seller is right: closing without a refund pays them.
+    const missing = card('Missing item in parcel');
+    await missing.getByRole('button', { name: 'Close without a refund' }).click();
+    check('admin: closing says the seller is paid', await visible(page, missing.getByText('The seller is paid and the order is finished.')));
+    await missing.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await dialog.getByText('Report closed: the seller has been paid.').waitFor({ state: 'visible' });
+    check('admin: closing without a refund posts the dismiss action', actions[1]?.action === 'dismiss');
+
+    // Paid in cash at the door: ABU holds nothing, so nothing is moved.
+    const late = card('Parcel arrived very late');
+    await late.getByRole('button', { name: 'Refund the buyer' }).click();
+    check(
+      'admin: a cash order says ABU holds no money',
+      (await visible(page, late.getByText('Paid in cash, so ABU holds no money'))) && !(await visible(page, late.getByLabel('Amount to give back'))),
+    );
+    await late.getByLabel('What you decided and why').fill('The seller gives the cash back at the shop.');
+    await late.getByRole('button', { name: 'Confirm', exact: true }).click();
+    await dialog.getByText('Report closed.', { exact: true }).waitFor({ state: 'visible' });
+    check('admin: and none is asked to move', actions[2]?.action === 'resolve' && actions[2]?.settleInEscrow === false);
     check('admin: no open disputes remain after all actions', await visible(page, dialog.getByText(/No open disputes right now/i)));
     await page.screenshot({ path: `${OUT}/admin-disputes.png` });
   } catch (err) {
@@ -1669,8 +1741,14 @@ async function openSingleListingSeller(viewport, label) {
     check(`${label}: the courier is saved for the buyer`, sent.riderName === 'Musa Browser Courier' && sent.riderPhone === '076123456');
 
     await dialog().getByRole('button', { name: 'Mark as delivered' }).click();
+    check(
+      `${label}: it asks before closing the order`,
+      (await visible(page, dialog().getByText('Does the buyer have it in their hands?'))) && mock.state.status === 'dispatched',
+    );
+    await dialog().getByRole('button', { name: 'Mark as delivered' }).click();
     await dialog().getByText('Order delivered', { exact: false }).first().waitFor({ state: 'visible' });
     check(`${label}: delivery reaches the tracking`, mock.state.patches.at(-1)?.status === 'delivered');
+    check(`${label}: and says when the money comes`, await visible(page, dialog().getByText('DealGuard pays you when the buyer confirms, or 3 days after delivery.')));
     const { scrollWidth, innerWidth } = await overflow(page);
     check(`${label}: nothing runs off the side`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
     await page.screenshot({ path: `${OUT}/${label}-inbox-delivered.png` });
@@ -2069,6 +2147,84 @@ async function openLanguageRetry(viewport, label) {
 }
 
 /**
+ * A part of the shop that does not arrive (a dropped connection, or a page left open during an
+ * update) must never take the page with it: the shopper keeps the page and can try again.
+ */
+async function openWeakNetwork(viewport, label) {
+  if (!MOCK_API) return;
+  const { context, page } = await open(viewport, viewport.width < 768, () => localStorage.setItem('abu_visitor_intent', 'buyer'));
+  const shelf = page.locator('section').filter({ has: page.getByRole('heading', { name: 'Latest on ABU' }) }).first();
+  const notice = page.getByRole('alert').filter({ hasText: 'This did not open. Check your connection and try again.' });
+  const tryAgain = notice.getByRole('button', { name: 'Try again' });
+  const cart = page.getByRole('button', { name: /^(Open )?(shopping )?cart/i }).filter({ visible: true }).first();
+  const emptyCart = page.getByText('Your cart is empty').first();
+  let cartFile = 'gone', asked = 0, shopFile = 'gone';
+  await page.route(/\/assets\/index-[^/]*\.js/, (route) => (shopFile === 'gone' ? route.abort('connectionreset') : route.continue()));
+  await page.route(/\/assets\/CartDrawer-[^/]*\.js/, (route) => {
+    asked += 1;
+    if (cartFile === 'gone') return route.abort('connectionreset');
+    if (cartFile === 'once') { cartFile = 'here'; return route.abort('connectionreset'); }
+    return route.continue();
+  });
+  // What the live host answers for a file that an update has replaced: the home page.
+  await page.route(/\/assets\/LocationPickerModal-[^/]*\.js/, (route) => route.fulfill({ status: 200, contentType: 'text/html', body: '<!doctype html><title>ABU</title>' }));
+  try {
+    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+    const nothing = page.getByRole('alert').filter({ hasText: 'ABU did not open. Check your connection and try again.' });
+    await nothing.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: a shop that cannot load says so instead of staying white`, await visible(page, nothing));
+    await page.screenshot({ path: `${OUT}/${label}-shop.png` });
+    shopFile = 'here';
+    await nothing.getByRole('button', { name: 'Try again' }).click();
+    await shelf.waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: trying again opens the shop`, await visible(page, shelf));
+
+    await cart.click();
+    await notice.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: a cart that does not arrive says so`, await visible(page, notice));
+    check(`${label}: it was asked for three times first`, asked >= 3, String(asked));
+    check(`${label}: the page behind it is still there`, await visible(page, shelf));
+    const size = await overflow(page);
+    check(`${label}: the message fits the screen`, size.scrollWidth <= size.innerWidth, JSON.stringify(size));
+    await page.screenshot({ path: `${OUT}/${label}-cart.png` });
+    await notice.getByRole('button', { name: 'Close', exact: true }).click();
+    await notice.waitFor({ state: 'hidden' });
+    check(`${label}: it can be closed, and the shop is still there`, await visible(page, shelf));
+
+    cartFile = 'once';
+    await cart.click();
+    await emptyCart.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: a connection that drops once is not even noticed`, (await visible(page, emptyCart)) && !(await visible(page, notice)));
+    await page.keyboard.press('Escape');
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await shelf.waitFor({ state: 'visible', timeout: 30000 });
+
+    cartFile = 'gone';
+    await cart.click();
+    await notice.waitFor({ state: 'visible', timeout: 15000 });
+    cartFile = 'here';
+    await tryAgain.click();
+    await emptyCart.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
+    check(`${label}: with the connection back, "Try again" opens the cart`, (await visible(page, emptyCart)) && !(await visible(page, notice)));
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await shelf.waitFor({ state: 'visible', timeout: 30000 });
+
+    await page.evaluate(() => { window.beforeTheUpdate = true; });
+    await page.getByRole('button', { name: /Deliver to/i }).filter({ visible: true }).first().click();
+    await notice.waitFor({ state: 'visible', timeout: 15000 });
+    await tryAgain.click();
+    const fresh = await page.waitForFunction(() => !window.beforeTheUpdate && document.readyState !== 'loading', null, { timeout: 15000 }).then(() => true, () => false);
+    await shelf.waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: on a page from before an update, "Try again" fetches the new shop`, fresh);
+  } catch (err) {
+    check(`${label} completed without throwing`, false, err.message);
+    await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
+/**
  * French and Portuguese: the language picker translates the shop, the choice survives a
  * reload, country names follow the language, and a French-speaking browser starts in French.
  */
@@ -2249,12 +2405,7 @@ async function openAccountDeletion(viewport, label) {
   }
 }
 
-/**
- * Paying with Anbarr Pay: the checkout hands the buyer to Anbarr Pay's own page, which sends
- * them back to /order/<id>. Coming back without paying keeps the order and offers to carry on;
- * coming back paid shows it as paid.
- */
-/** Paying straight from a mobile-money phone: no Anbarr Pay account, no sign-in page. */
+/** Hiring an artisan from the home page: what is missing, what was refused, what was sent. */
 async function openServiceBooking(viewport, label) {
   const state = { attempts: 0, body: null };
   const { context, page } = await open(viewport, viewport.width < 768, () => {
@@ -2375,10 +2526,47 @@ async function openMovableAssistant(viewport, label) {
   }
 }
 
-async function openMobileMoneyCheckout(viewport, label) {
+/** Fills the basket and the delivery form, up to the choice of payment. */
+async function reachPaymentStep(page) {
+  await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
+  const card = page.locator('article').filter({ hasText: 'Marble Tiles' }).filter({ visible: true }).first();
+  await card.waitFor({ state: 'visible', timeout: 30000 });
+  await card.getByRole('button', { name: 'Add to cart' }).click();
+  await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
+  await page.getByRole('button', { name: 'Proceed to Checkout' }).click();
+  await page.getByPlaceholder('Enter mobile number').fill('076123456');
+  await page.getByPlaceholder('e.g. 24 Campbell Street, Brookfields').fill('24 Campbell Street');
+  await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
+  await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
+}
+
+/** What the server answers for an order placed with this checkout form. */
+const placedOrder = (id, trackingNumber, body, payment) => ({
+  id,
+  trackingNumber,
+  items: body.items,
+  subtotalSLE: 15000,
+  deliveryFeeSLE: 35,
+  totalSLE: 15035,
+  recipientName: body.recipientName,
+  phone: body.phone,
+  destination: { id: 'freetown-central', name: 'Freetown (Central)', hubName: 'Freetown Hub', transitTime: 'Same-Day (2–4 hrs)', deliveryFeeSLE: 35 },
+  streetAddress: body.streetAddress,
+  landmark: body.landmark,
+  ...payment,
+  orderStatus: 'placed',
+  shipmentStatus: 'placed',
+  placedAt: '10:00',
+  estimatedDelivery: 'Same-Day (2–4 hrs)',
+});
+
+const basketIsEmpty = async (page) =>
+  !(await page.evaluate(() => localStorage.getItem('abu_cart') || '')).includes('prod-browser-marble');
+
+/** Pay on Delivery: one tap places the order. Orange Money and Afrimoney are never offered apart. */
+async function openCashCheckout(viewport, label) {
   if (!MOCK_API) return;
-  const state = { body: null, paid: false, signInPage: false };
-  // Signed in to ABU only: the buyer has no Anbarr Pay account.
+  const state = { bodies: [] };
   const { context, page } = await open(viewport, viewport.width < 768, () => {
     localStorage.setItem('abu_visitor_intent', 'buyer');
     window.__ABU_BROWSER_USER__ = {
@@ -2389,78 +2577,44 @@ async function openMobileMoneyCheckout(viewport, label) {
       createdAt: new Date(),
     };
   });
-  const payment = () => ({
-    status: state.paid ? 'paid' : 'processing',
-    method: 'orange',
-    attempt: 1,
-    instruction: state.paid ? null : 'Dial *715*1*0123456# on 076 123456 and approve with your Orange Money PIN.',
-    checkoutUrl: null,
-    message: '',
-    canRetry: false,
-    updatedAt: new Date().toISOString(),
-  });
-  const order = () => ({
-    id: 'ord-browser-phone',
-    trackingNumber: 'ABU-SL-PAY2-TEST',
-    items: state.body.items,
-    subtotalSLE: 15000,
-    deliveryFeeSLE: 35,
-    totalSLE: 15035,
-    recipientName: state.body.recipientName,
-    phone: state.body.phone,
-    destination: { id: 'freetown-central', name: 'Freetown (Central)', hubName: 'Freetown Hub', transitTime: 'Same-Day (2–4 hrs)', deliveryFeeSLE: 35 },
-    streetAddress: state.body.streetAddress,
-    landmark: state.body.landmark,
-    paymentMethod: 'orange',
-    paymentStatus: payment().status,
-    orderStatus: 'placed',
-    placedAt: '10:00',
-    estimatedDelivery: 'Same-Day (2–4 hrs)',
-  });
-  await page.route('https://pay.example/**', (route) => {
-    state.signInPage = true;
-    return route.fulfill({ contentType: 'text/html', body: '<h1>Sign in to pay</h1>' });
-  });
+  const order = () =>
+    placedOrder('ord-browser-cash', 'ABU-SL-CASH-TEST', state.bodies[0], {
+      paymentMethod: 'cash',
+      paymentStatus: 'pending_delivery_inspection',
+    });
+  // Even a server that still lists the networks must not bring them back.
   await page.route('**/api/payments/options', (route) =>
     route.fulfill({ json: { success: true, data: { methods: ['cash', 'anbarr', 'orange', 'afrimoney'] } } }));
   await page.route('**/api/notifications**', (route) =>
     route.fulfill({ json: { success: true, data: [], unreadCount: 0, count: 0 } }));
   await page.route('**/api/orders**', (route) => {
     const request = route.request();
-    const path = new URL(request.url()).pathname;
-    if (path === '/api/orders/ord-browser-phone/payment') {
-      return route.fulfill({ json: { success: true, data: { paymentMethod: 'orange', payment: payment() } } });
+    if (request.method() === 'POST') {
+      state.bodies.push(JSON.parse(request.postData() || '{}'));
+      return route.fulfill({ status: 201, json: { success: true, data: { ...order(), payment: null } } });
     }
-    if (path === '/api/orders' && request.method() === 'POST') {
-      state.body = JSON.parse(request.postData() || '{}');
-      return route.fulfill({ status: 201, json: { success: true, data: order(), payment: payment() } });
-    }
-    return route.fulfill({ json: { success: true, count: state.body ? 1 : 0, data: state.body ? [order()] : [] } });
+    const mine = state.bodies.length ? [order()] : [];
+    return route.fulfill({ json: { success: true, count: mine.length, data: mine } });
   });
   try {
-    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-    const card = page.locator('article').filter({ hasText: 'Marble Tiles' }).filter({ visible: true }).first();
-    await card.waitFor({ state: 'visible', timeout: 30000 });
-    await card.getByRole('button', { name: 'Add to cart' }).click();
-    await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
-    await page.getByRole('button', { name: 'Proceed to Checkout' }).click();
-    await page.getByPlaceholder('Enter mobile number').fill('076123456');
-    await page.getByPlaceholder('e.g. 24 Campbell Street, Brookfields').fill('24 Campbell Street');
-    await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
-    await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
-
-    // Checkout is Anbarr Pay or Pay on Delivery only: no phone to charge from ABU itself.
-    const anbarr = page.getByRole('button', { name: /Anbarr Pay.*Approve in your Anbarr Pay app/ });
-    await anbarr.waitFor({ state: 'visible' });
+    await reachPaymentStep(page);
+    await page.getByRole('button', { name: /Anbarr Pay.*Approve in your Anbarr Pay app/ }).waitFor({ state: 'visible' });
     check(`${label}: Anbarr Pay is offered`, true);
     check(`${label}: Pay on Delivery is offered`, await visible(page, page.getByText('Pay on Delivery / Pickup')));
     check(`${label}: Orange Money and Afrimoney are not separate choices`,
       !(await visible(page, page.getByRole('button', { name: /Orange Money|Afrimoney|^(OM|AM)\b/ }))));
-    await anbarr.click();
-    check(`${label}: ABU asks for no phone to charge`, !(await visible(page, page.locator('#payer-phone'))));
     const fits = await overflow(page);
     check(`${label}: the payment step fits the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
     await page.screenshot({ path: `${OUT}/${label}-choose.png` });
+
+    await page.getByRole('button', { name: 'Confirm Order with Pay on Delivery' }).click();
+    await page.getByRole('heading', { name: 'Order Confirmed!' }).waitFor({ state: 'visible' });
+    check(`${label}: one tap places the order`, state.bodies.length === 1 && state.bodies[0].paymentMethod === 'cash');
+    check(`${label}: no phone number is charged`, !state.bodies[0].paymentPhone);
+    check(`${label}: the receipt gives the tracking number`, await visible(page, page.getByText('ABU-SL-CASH-TEST')));
+    check(`${label}: and says to pay in cash on delivery`, await visible(page, page.getByText('Pay in cash after inspecting your items on delivery.', { exact: false })));
+    check(`${label}: the ordered basket is empty`, await basketIsEmpty(page));
+    await page.screenshot({ path: `${OUT}/${label}-placed.png` });
   } catch (err) {
     check(`${label} flow completed without throwing`, false, err.message);
     await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});
@@ -2469,10 +2623,16 @@ async function openMobileMoneyCheckout(viewport, label) {
   }
 }
 
+/**
+ * Anbarr Pay without a second sign-in: the buyer gives their number, approves the payment in
+ * their own app with their PIN, and this page notices. Turning it down, sending it to another
+ * number, leaving and coming back, and Anbarr Pay's own page all lead to the same order.
+ */
 async function openAnbarrPayCheckout(viewport, label) {
   if (!MOCK_API) return;
   const payPage = 'https://pay.example/?mode=gateway&session=CHK-BROWSER';
-  const state = { order: null, body: null, paid: false };
+  const app = 'https://pay.example/?approve=CHK-BROWSER';
+  const state = { body: null, asked: [], declined: false, paid: false };
   const { context, page } = await open(viewport, viewport.width < 768, () => {
     localStorage.setItem('abu_visitor_intent', 'buyer');
     window.__ABU_BROWSER_USER__ = {
@@ -2489,10 +2649,19 @@ async function openAnbarrPayCheckout(viewport, label) {
     attempt: 1,
     instruction: null,
     checkoutUrl: state.paid ? null : payPage,
+    appUrl: state.paid || state.declined ? null : app,
+    askedOn: state.paid || state.declined ? null : state.asked.at(-1)?.replace(/\D/g, '').slice(-3) || null,
+    declined: state.declined,
     message: '',
     canRetry: false,
     updatedAt: new Date().toISOString(),
   });
+  const order = () =>
+    placedOrder('ord-browser-pay', 'ABU-SL-PAY1-TEST', state.body, {
+      paymentMethod: 'anbarr',
+      paymentStatus: payment().status,
+      paymentHeld: state.paid,
+    });
   await page.route('https://pay.example/**', (route) =>
     route.fulfill({ contentType: 'text/html', body: '<title>Anbarr Pay</title><h1>Pay ABU Marketplace</h1>' }));
   await page.route('**/api/payments/options', (route) =>
@@ -2502,82 +2671,86 @@ async function openAnbarrPayCheckout(viewport, label) {
   await page.route('**/api/orders**', (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
+    if (path === '/api/orders/ord-browser-pay/payment/approval') {
+      state.asked.push(JSON.parse(request.postData() || '{}').phone);
+      state.declined = false;
+      return route.fulfill({ json: { success: true, data: { paymentMethod: 'anbarr', payment: payment() } } });
+    }
     if (path === '/api/orders/ord-browser-pay/payment') {
       return route.fulfill({ json: { success: true, data: { paymentMethod: 'anbarr', payment: payment() } } });
     }
     if (path === '/api/orders' && request.method() === 'POST') {
       state.body = JSON.parse(request.postData() || '{}');
-      state.order = {
-        id: 'ord-browser-pay',
-        trackingNumber: 'ABU-SL-PAY1-TEST',
-        items: state.body.items,
-        subtotalSLE: 15000,
-        deliveryFeeSLE: 35,
-        totalSLE: 15035,
-        recipientName: state.body.recipientName,
-        phone: state.body.phone,
-        destination: { id: 'freetown-central', name: 'Freetown (Central)', hubName: 'Freetown Hub', transitTime: 'Same-Day (2–4 hrs)', deliveryFeeSLE: 35 },
-        streetAddress: state.body.streetAddress,
-        landmark: state.body.landmark,
-        paymentMethod: 'anbarr',
-        paymentStatus: 'awaiting_payment',
-        orderStatus: 'placed',
-        placedAt: '10:00',
-        estimatedDelivery: 'Same-Day (2–4 hrs)',
-      };
-      return route.fulfill({ status: 201, json: { success: true, data: state.order, payment: payment() } });
+      state.asked.push(state.body.paymentPhone);
+      return route.fulfill({ status: 201, json: { success: true, data: order(), payment: payment() } });
     }
-    const mine = state.order ? [{ ...state.order, paymentStatus: payment().status }] : [];
+    if (path === '/api/orders/ABU-SL-PAY1-TEST') {
+      const timeline = [{ status: 'placed', label: 'Order placed', at: new Date(now).toISOString(), message: null }];
+      return route.fulfill({ json: { success: true, data: { ...order(), timeline } } });
+    }
+    const mine = state.body ? [order()] : [];
     return route.fulfill({ json: { success: true, count: mine.length, data: mine } });
   });
+  const approve = page.getByRole('heading', { name: /Approve \S+\s15,035 in your Anbarr Pay app/ });
   try {
-    await page.goto(`${BASE}/`, { waitUntil: 'domcontentloaded' });
-    const card = page.locator('article').filter({ hasText: 'Marble Tiles' }).filter({ visible: true }).first();
-    await card.waitFor({ state: 'visible', timeout: 30000 });
-    await card.getByRole('button', { name: 'Add to cart' }).click();
-    await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
-    await page.getByRole('button', { name: 'Proceed to Checkout' }).click();
-
-    await page.getByPlaceholder('Enter mobile number').fill('076123456');
-    await page.getByPlaceholder('e.g. 24 Campbell Street, Brookfields').fill('24 Campbell Street');
-    await page.getByPlaceholder('Near Youyi Building / Total Station').fill('Near Youyi Building');
-    await page.getByRole('button', { name: /Continue to Payment Method/ }).click();
-
+    await reachPaymentStep(page);
     const anbarr = page.getByRole('button', { name: /Anbarr Pay.*Approve in your Anbarr Pay app/ });
     await anbarr.waitFor({ state: 'visible' });
     check(`${label}: the checkout offers Anbarr Pay`, await anbarr.isEnabled());
-    check(
-      `${label}: Orange Money and Afrimoney are not offered`,
-      !(await visible(page, page.getByRole('button', { name: /Orange Money|Afrimoney/ }))),
-    );
     check(`${label}: with its logo`, await visible(page, anbarr.getByRole('img', { name: 'Anbarr Pay' })));
     await anbarr.click();
-    check(`${label}: it says what happens next`, await visible(page, page.getByText(/Anbarr Pay opens next/)));
-    check(`${label}: and asks for no phone number to charge`, !(await visible(page, page.locator('#payer-phone'))));
+    const number = page.getByLabel('Your Anbarr Pay number');
+    check(`${label}: it starts with the buyer's own number`, (await number.inputValue()).replace(/\D/g, '').endsWith('76123456'), await number.inputValue());
+    check(`${label}: it says no second sign-in is needed`, await visible(page, page.getByText('Approve it there with your PIN, without signing in here.', { exact: false })));
+    check(`${label}: it says DealGuard protects the money`, await visible(page, page.getByText(/Protected by DealGuard\. The seller is paid only after you receive your order/)));
     const { scrollWidth, innerWidth } = await overflow(page);
     check(`${label}: the payment step fits the screen`, scrollWidth <= innerWidth + 1, `${scrollWidth} > ${innerWidth}`);
     await page.screenshot({ path: `${OUT}/${label}-choose.png` });
 
-    await page.getByRole('button', { name: /Pay .* with Anbarr Pay/ }).click();
-    await page.waitForURL('https://pay.example/**', { timeout: 15000 });
-    check(`${label}: paying opens the Anbarr Pay page`, page.url() === payPage, page.url());
-    check(`${label}: the order was sent as an Anbarr Pay order`, state.body?.paymentMethod === 'anbarr' && !state.body?.paymentPhone);
+    const pay = page.getByRole('button', { name: /Pay .* with Anbarr Pay/ });
+    await number.fill('12');
+    await pay.click();
+    check(
+      `${label}: a number that is too short is not sent`,
+      (await visible(page, page.getByText('Enter the phone number of your Anbarr Pay account.'))) && state.body === null,
+    );
+    await number.fill('078 999 111');
+    await pay.click();
+    await approve.waitFor({ state: 'visible' });
+    check(`${label}: the order goes out with the number to ask`, state.body?.paymentMethod === 'anbarr' && state.body?.paymentPhone === '078 999 111');
+    check(`${label}: the buyer stays on ABU`, page.url().startsWith(BASE), page.url());
+    check(`${label}: it says which phone to look at`, await visible(page, page.getByText(/number ending 111/)));
+    check(`${label}: and opens the app at the payment`, (await page.getByRole('link', { name: 'Open Anbarr Pay' }).getAttribute('href')) === app);
+    check(`${label}: the ordered basket is empty`, await basketIsEmpty(page));
+    await page.screenshot({ path: `${OUT}/${label}-approve.png` });
 
-    // Back without paying: the order is there, still payable, and the basket is empty.
+    // Turned down in the app: nothing is charged and it can be sent again, to another number.
+    state.declined = true;
+    await page.getByText('You turned it down in your app. Nothing was charged.').waitFor({ state: 'visible' });
+    check(`${label}: turning it down is said plainly`, true);
+    await number.fill('077 222 333');
+    await page.getByRole('button', { name: 'Send to my Anbarr Pay app' }).click();
+    await page.getByText(/number ending 333/).waitFor({ state: 'visible' });
+    check(`${label}: it can be sent to another number`, state.asked.at(-1) === '077 222 333', JSON.stringify(state.asked));
+
+    // Left and came back: the order is there, still payable.
     await page.goto(`${BASE}/order/ord-browser-pay`, { waitUntil: 'domcontentloaded' });
-    const carryOn = page.getByRole('link', { name: 'Open Anbarr Pay' });
-    await carryOn.waitFor({ state: 'visible', timeout: 30000 }).catch(() => {});
-    check(`${label}: coming back unpaid offers to carry on`, (await carryOn.getAttribute('href').catch(() => '')) === payPage);
+    await approve.waitFor({ state: 'visible', timeout: 30000 });
+    check(`${label}: coming back unpaid offers to carry on`, true);
     check(`${label}: or to pay on delivery`, await visible(page, page.getByRole('button', { name: 'Pay on Delivery instead' })));
-    check(`${label}: the ordered basket is empty`, !(await page.evaluate(() => localStorage.getItem('abu_cart') || '')).includes('prod-browser-marble'));
     await page.screenshot({ path: `${OUT}/${label}-unpaid.png` });
+    await page.getByRole('button', { name: /Pay on Anbarr Pay/ }).click();
+    await page.waitForURL('https://pay.example/**', { timeout: 15000 });
+    check(`${label}: Anbarr Pay's own page is one tap away`, page.url() === payPage, page.url());
 
     // The payment lands while the order is open: the screen says so by itself.
+    await page.goto(`${BASE}/order/ord-browser-pay`, { waitUntil: 'domcontentloaded' });
+    await approve.waitFor({ state: 'visible', timeout: 30000 });
     state.paid = true;
     const paid = page.getByText('Paid with Anbarr Pay');
     await paid.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     check(`${label}: the order turns paid by itself`, await visible(page, paid));
-    check(`${label}: and stops asking for money`, !(await visible(page, carryOn)));
+    check(`${label}: and stops asking for money`, !(await visible(page, approve)));
 
     // The usual way back: already paid when the buyer returns.
     await page.goto(`${BASE}/order/ord-browser-pay`, { waitUntil: 'domcontentloaded' });
@@ -2639,8 +2812,10 @@ async function openServicesForms(viewport, label) {
       createdAt: new Date(),
     };
   });
-  const state = { bookMode: 'unreachable', booking: null, bookingAuth: '', registration: null };
+  const state = { bookMode: 'unreachable', booking: null, bookingAuth: '', registration: null, listing: null, changes: [] };
   try {
+    await page.route('**/api/payments/options', (route) =>
+      route.fulfill({ json: { success: true, data: { methods: ['cash', 'anbarr'] } } }));
     await page.route('**/api/custom-auth/me', (route) =>
       route.fulfill({
         json: {
@@ -2664,10 +2839,31 @@ async function openServicesForms(viewport, label) {
     await page.route('**/api/services', (route) => {
       if (route.request().method() !== 'POST') return route.fallback();
       state.registration = JSON.parse(route.request().postData() || '{}');
-      return route.fulfill({
-        status: 201,
-        json: { success: true, emailStatus: 'logged', data: { id: 'sub-browser-1', kind: 'service', name: state.registration.title, status: 'pending', payload: null } },
-      });
+      state.listing = {
+        id: 'sub-browser-1',
+        kind: 'service',
+        name: state.registration.title,
+        status: 'pending',
+        review_note: null,
+        logo: null,
+        created_store_id: null,
+        created_at: new Date(now).toISOString(),
+        payload: { ...state.registration, isAvailableNow: true },
+      };
+      return route.fulfill({ status: 201, json: { success: true, emailStatus: 'logged', data: state.listing } });
+    });
+    await page.route('**/api/stores/submissions/mine', (route) =>
+      route.fulfill({ json: { success: true, data: state.listing ? [state.listing] : [] } }));
+    await page.route('**/api/listings/**', (route) => {
+      const request = route.request();
+      if (request.method() === 'DELETE') {
+        Object.assign(state.listing, { status: 'rejected', review_note: 'Taken down by you.' });
+        return route.fulfill({ json: { success: true } });
+      }
+      const change = JSON.parse(request.postData() || '{}');
+      state.changes.push(change);
+      Object.assign(state.listing.payload, change);
+      return route.fulfill({ json: { success: true, data: change } });
     });
 
     await page.goto(`${BASE}/services`, { waitUntil: 'domcontentloaded' });
@@ -2714,16 +2910,21 @@ async function openServicesForms(viewport, label) {
     check(`${label}: the request is sent signed in`, state.bookingAuth.startsWith('Bearer '), state.bookingAuth);
     await page.screenshot({ path: `${OUT}/${label}-booking-unreachable.png` });
 
+    // Cash is chosen to begin with; Anbarr Pay is one tap, and nothing is paid yet either way.
+    check(`${label}: paying in cash is the usual way`, await dialog.getByRole('radio', { name: 'Cash' }).isChecked());
+    await dialog.getByRole('radio', { name: 'Anbarr Pay' }).check();
+    check(`${label}: it says when Anbarr Pay is charged`, await visible(page, dialog.getByText(/Nothing to pay now\. You pay when they accept/)));
+
     state.bookMode = 'ok';
     await send.click();
-    const done = dialog.getByText(/They will call you on \+232 76 123 456 to agree a time/);
+    const done = dialog.getByText(/They may call you on \+232 76 123 456/);
     await done.waitFor({ state: 'visible' });
     check(`${label}: a sent request confirms the customer's own number`, true);
     await dialog.getByRole('button', { name: 'Done' }).click();
     await dialog.waitFor({ state: 'hidden' });
     check(`${label}: Done closes the booking window`, true);
     check(`${label}: the request carries the details`, state.booking?.location === '15 Main Motor Road, Congo Cross' && state.booking?.serviceId === fixtureService.id);
-    check(`${label}: no made-up payment choice is sent`, state.booking && !('paymentMethod' in state.booking));
+    check(`${label}: the way to pay the customer chose is sent`, state.booking?.paymentMethod === 'anbarr', state.booking?.paymentMethod);
 
     await page.getByRole('button', { name: 'Book Consultation' }).first().click();
     await dialog.waitFor({ state: 'visible' });
@@ -2739,7 +2940,7 @@ async function openServicesForms(viewport, label) {
     await page.evaluate(() => localStorage.setItem('abu_visitor_intent', 'seller'));
     await page.goto(`${BASE}/services`, { waitUntil: 'domcontentloaded' });
     await page.getByRole('button', { name: 'Register as a Service Provider' }).click({ timeout: 30000 });
-    const hub = page.getByText('Blue-Collar Artisan & Technician Registration');
+    const hub = page.getByText('Offer your skill.', { exact: false });
     await hub.waitFor({ state: 'visible' });
     const submit = page.getByRole('button', { name: 'Send for review' });
     await submit.click();
@@ -2761,15 +2962,221 @@ async function openServicesForms(viewport, label) {
     check(`${label}: it sends the description`, sent.description === 'I install and repair solar panels and inverters in Freetown.');
     check(`${label}: no made-up certificate, photo or skills`, !('certification' in sent) && !('avatar' in sent) && Array.isArray(sent.skills) && sent.skills.length === 0, JSON.stringify(sent));
     check(`${label}: the fee is the one typed`, sent.calloutFeeSLE === 150);
-    check(`${label}: the form empties for the next one`, (await page.getByLabel('Service Listing Title *').inputValue()) === '');
     const fits = await overflow(page);
     check(`${label}: the services forms fit the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
     await page.screenshot({ path: `${OUT}/${label}-artisan-sent.png` });
+
+    // What was sent is followed in My listings, and run from there once ABU approves it.
+    const listing = page.getByRole('listitem').filter({ hasText: 'Solar wiring and repair' });
+    await listing.getByText('Pending review').waitFor({ state: 'visible' });
+    check(`${label}: it waits in My listings, with nothing to press yet`, (await listing.getByRole('button').count()) === 0);
+    Object.assign(state.listing, { status: 'approved', created_store_id: 'srv-browser-1' });
+    await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+    await listing.getByText('Live', { exact: true }).waitFor({ state: 'visible' });
+    await listing.getByRole('button', { name: 'Stop taking jobs for now' }).click();
+    await listing.getByText('Not taking jobs').waitFor({ state: 'visible' });
+    check(`${label}: a live service can be paused`, state.changes.at(-1)?.isAvailableNow === false, JSON.stringify(state.changes));
+    await listing.getByRole('button', { name: 'Edit', exact: true }).click();
+    await listing.getByLabel(/^Visit fee/).fill('200');
+    await listing.getByRole('button', { name: 'Save changes' }).click();
+    await listing.getByText(/\b200\b/).first().waitFor({ state: 'visible' });
+    check(`${label}: only what was changed is sent`, JSON.stringify(state.changes.at(-1)) === '{"calloutFeeSLE":200}', JSON.stringify(state.changes.at(-1)));
+    await listing.getByRole('button', { name: 'Take down' }).click();
+    check(
+      `${label}: taking it down asks first`,
+      (await visible(page, listing.getByText(/Take this off ABU\?/))) && state.listing.status === 'approved',
+    );
+    await listing.getByRole('button', { name: 'Take down' }).click();
+    await listing.getByText('Taken down', { exact: true }).waitFor({ state: 'visible' });
+    check(`${label}: then it is off ABU`, true);
+    await page.screenshot({ path: `${OUT}/${label}-my-listings.png` });
   } catch (err) {
     check(`${label} services forms completed without throwing`, false, err.message);
     await page.screenshot({ path: `${OUT}/${label}-services-failure.png`, fullPage: true }).catch(() => {});
   } finally {
     await context.close();
+  }
+}
+
+/**
+ * One job seen from both sides: the artisan accepts it with a price, the customer pays through
+ * Anbarr Pay, the artisan does the work, and the customer confirms it and gives the stars.
+ */
+async function openHiring(viewport, label) {
+  if (!MOCK_API) return;
+  const job = { status: 'requested', money: 'none', price: null, note: '', reviewed: false };
+  const state = { steps: [], asked: null };
+  /** The steps the server offers each side at this point. */
+  const can = (side) => {
+    const paid = job.money === 'held';
+    const steps =
+      side === 'artisan'
+        ? {
+            requested: ['accept', 'decline'],
+            accepted: paid ? ['start', 'finish', 'give_up'] : ['reprice', 'give_up'],
+            started: ['finish', 'give_up'],
+          }
+        : {
+            requested: ['cancel'],
+            accepted: paid ? ['confirm', 'cancel'] : ['pay', 'pay_cash', 'cancel'],
+            started: ['confirm', 'report'],
+            done: ['confirm', 'report', 'review'],
+            completed: job.reviewed ? ['report'] : ['report', 'review'],
+          };
+    return steps[job.status] || [];
+  };
+  const view = (side) => ({
+    id: 'bk-browser-1',
+    side,
+    status: job.status,
+    serviceId: fixtureService.id,
+    serviceTitle: fixtureService.title,
+    name: side === 'customer' ? fixtureService.providerName : 'Aminata Browser',
+    phone: side === 'customer' ? '+23276000009' : '+23276123456',
+    location: '15 Main Motor Road, Congo Cross',
+    issueDescription: 'Inverter beeps and shuts off',
+    calloutFee: 250,
+    price: job.price,
+    currency: 'SLE',
+    paymentMethod: 'anbarr',
+    money: job.money,
+    refunded: 0,
+    orderId: job.price ? 'job-bk-browser-1' : null,
+    number: job.price ? 'ABU-SL-JOB1-TEST' : null,
+    ...(job.note ? { note: job.note } : {}),
+    createdAt: new Date(now - 60 * 60 * 1000).toISOString(),
+    updatedAt: new Date(now).toISOString(),
+    releaseAt: job.status === 'done' ? new Date(now + 3 * 24 * 60 * 60 * 1000).toISOString() : null,
+    can: can(side),
+    reviewed: job.reviewed,
+  });
+  const take = (action, body) => {
+    state.steps.push({ action, ...body });
+    if (action === 'accept') Object.assign(job, { status: 'accepted', money: 'to_pay', price: body.price, note: body.note });
+    if (action === 'start') job.status = 'started';
+    if (action === 'finish') job.status = 'done';
+    if (action === 'confirm') Object.assign(job, { status: 'completed', money: 'released' });
+    if (action === 'review') job.reviewed = true;
+  };
+  const payment = () => ({
+    status: job.money === 'to_pay' ? 'awaiting_payment' : 'paid',
+    method: 'anbarr',
+    attempt: 1,
+    instruction: null,
+    checkoutUrl: 'https://pay.example/?mode=gateway&session=CHK-JOB',
+    appUrl: 'https://pay.example/?approve=CHK-JOB',
+    askedOn: state.asked?.slice(-3) || null,
+    message: '',
+    canRetry: false,
+    updatedAt: new Date().toISOString(),
+  });
+
+  /** Signs one side in on their own phone and opens the booking from its email link. */
+  const visit = async (side) => {
+    const { context, page } = await open(viewport, viewport.width < 768, (who) => {
+      localStorage.setItem('abu_visitor_intent', 'buyer');
+      window.__ABU_BROWSER_USER__ = who;
+    }, {}, {
+      id: `user_browser_${side}`,
+      fullName: side === 'customer' ? 'Aminata Browser' : 'Musa Browser',
+      primaryEmailAddress: { emailAddress: `${side}@example.test` },
+      imageUrl: '/abu-logo.svg',
+    });
+    await page.route('**/api/bookings**', (route) => {
+      const request = route.request();
+      const step = new URL(request.url()).pathname.match(/^\/api\/bookings\/bk-browser-1\/(\w+)$/);
+      if (request.method() === 'POST' && step) {
+        take(step[1], JSON.parse(request.postData() || '{}'));
+        return route.fulfill({ json: { success: true, data: view(side) } });
+      }
+      const mine = [view(side)];
+      return route.fulfill({
+        json: { success: true, data: { bookings: side === 'customer' ? mine : [], jobs: side === 'artisan' ? mine : [], isArtisan: side === 'artisan' } },
+      });
+    });
+    await page.route('**/api/orders/job-bk-browser-1/payment**', (route) => {
+      if (route.request().method() === 'POST') state.asked = JSON.parse(route.request().postData() || '{}').phone;
+      return route.fulfill({ json: { success: true, data: { paymentMethod: 'anbarr', payment: payment() } } });
+    });
+    const card = page.getByRole('dialog', { name: 'Bookings' }).getByRole('listitem').filter({ hasText: fixtureService.title });
+    const show = async () => {
+      await page.goto(`${BASE}/?booking=bk-browser-1`, { waitUntil: 'domcontentloaded' });
+      await card.waitFor({ state: 'visible', timeout: 30000 });
+    };
+    return { context, page, card, show };
+  };
+
+  const artisan = await visit('artisan');
+  const customer = await visit('customer');
+  try {
+    await artisan.show();
+    const asked = await artisan.card.innerText();
+    check(`${label}: the artisan reads the fault and where to go`, asked.includes('Inverter beeps') && asked.includes('15 Main Motor Road'));
+    await artisan.card.getByRole('button', { name: 'Accept' }).click();
+    const price = artisan.card.getByLabel(/Your price for the job/);
+    check(`${label}: the price starts at the consultation fee`, (await price.inputValue()) === '250');
+    await price.fill('600');
+    await artisan.card.getByLabel(/Note for the customer/).fill('Bringing a new battery.');
+    await artisan.page.screenshot({ path: `${OUT}/${label}-accept.png` });
+    await artisan.card.getByRole('button', { name: 'Accept' }).click();
+    await artisan.card.getByText('Awaiting payment').waitFor({ state: 'visible' });
+    check(`${label}: accepting sends the price and the note`, job.price === 600 && job.note === 'Bringing a new battery.');
+    check(
+      `${label}: the artisan is told to wait for the payment`,
+      (await visible(artisan.page, artisan.card.getByText(/Wait for the payment before you start/))) &&
+        !(await visible(artisan.page, artisan.card.getByRole('button', { name: 'Start the job' }))),
+    );
+
+    await customer.show();
+    check(`${label}: the customer reads the artisan's note`, await visible(customer.page, customer.card.getByText('Bringing a new battery.')));
+    await customer.card.getByRole('button', { name: /Pay \S+\s600 with Anbarr Pay/ }).click();
+    await customer.card.getByLabel('Your Anbarr Pay number').fill('078999111');
+    await customer.card.getByRole('button', { name: 'Send to my Anbarr Pay app' }).click();
+    await customer.card.getByRole('heading', { name: /Approve \S+\s600 in your Anbarr Pay app/ }).waitFor({ state: 'visible' });
+    check(`${label}: the payment is asked for on the customer's phone`, state.asked === '078999111');
+    await customer.page.screenshot({ path: `${OUT}/${label}-pay.png` });
+    job.money = 'held';
+    await customer.card.getByText(/DealGuard is holding \S+\s600/).waitFor({ state: 'visible' });
+    check(`${label}: once approved, DealGuard holds the money`, true);
+
+    await artisan.show();
+    await artisan.card.getByRole('button', { name: 'Start the job' }).click();
+    await artisan.card.getByText('In progress').waitFor({ state: 'visible' });
+    await artisan.card.getByRole('button', { name: 'The job is finished' }).click();
+    await artisan.card.getByText('Waiting for the customer to confirm', { exact: false }).waitFor({ state: 'visible' });
+    check(`${label}: the artisan starts and finishes the job`, job.status === 'done');
+
+    await customer.show();
+    check(`${label}: no stars before the customer says it is done`, !(await visible(customer.page, customer.card.getByRole('button', { name: 'Rate this job' }))));
+    const confirm = customer.card.getByRole('button', { name: 'Yes, the job is done' });
+    await confirm.click();
+    check(
+      `${label}: confirming says who is paid and how much`,
+      (await visible(customer.page, customer.card.getByText(/This pays Musa Solar Works \S+\s600 now/))) && job.status === 'done',
+    );
+    await confirm.click();
+    await customer.card.getByRole('button', { name: 'Rate this job' }).click();
+    check(`${label}: confirming pays the artisan`, job.money === 'released');
+    await customer.card.getByRole('button', { name: '5 stars' }).click();
+    await customer.card.getByLabel('Review comment').fill('Fast and clean work.');
+    await customer.card.getByRole('button', { name: 'Submit rating' }).click();
+    await customer.card.getByText('Thank you! Your review is on their page.').waitFor({ state: 'visible' });
+    const review = state.steps.at(-1);
+    check(`${label}: the stars and the comment are sent`, review.action === 'review' && review.rating === 5 && review.comment === 'Fast and clean work.', JSON.stringify(review));
+    check(`${label}: and cannot be given twice`, !(await visible(customer.page, customer.card.getByRole('button', { name: 'Rate this job' }))));
+    const fits = await overflow(customer.page);
+    check(`${label}: the bookings fit the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
+    await customer.page.screenshot({ path: `${OUT}/${label}-done.png` });
+
+    await artisan.show();
+    check(`${label}: the artisan sees the money in their wallet`, await visible(artisan.page, artisan.card.getByText('The money is in your ABU wallet.')));
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await artisan.page.screenshot({ path: `${OUT}/${label}-artisan-failure.png` }).catch(() => {});
+    await customer.page.screenshot({ path: `${OUT}/${label}-customer-failure.png` }).catch(() => {});
+  } finally {
+    await artisan.context.close();
+    await customer.context.close();
   }
 }
 
@@ -2907,10 +3314,12 @@ try {
   await openShopInFrench({ width: 390, height: 844 }, 'french-phone');
   await openShopInFrench({ width: 1440, height: 900 }, 'french-desktop');
   await openLanguageRetry({ width: 390, height: 844 }, 'language-retry-phone');
+  await openWeakNetwork({ width: 390, height: 844 }, 'weak-network-phone');
+  await openWeakNetwork({ width: 1440, height: 900 }, 'weak-network-desktop');
   await openAnbarrPayCheckout({ width: 390, height: 844 }, 'anbarr-pay-phone');
   await openAnbarrPayCheckout({ width: 1440, height: 900 }, 'anbarr-pay-desktop');
-  await openMobileMoneyCheckout({ width: 390, height: 844 }, 'mobile-money-phone');
-  await openMobileMoneyCheckout({ width: 1440, height: 900 }, 'mobile-money-desktop');
+  await openCashCheckout({ width: 390, height: 844 }, 'cash-phone');
+  await openCashCheckout({ width: 1440, height: 900 }, 'cash-desktop');
   await openServiceBooking({ width: 390, height: 844 }, 'service-booking-phone');
   await openServiceBooking({ width: 1440, height: 900 }, 'service-booking-desktop');
   await openMovableAssistant({ width: 390, height: 844 }, 'assistant-phone');
@@ -2919,6 +3328,8 @@ try {
   await openAccountDeletion({ width: 1440, height: 900 }, 'account-deletion-desktop');
   await openServicesForms({ width: 390, height: 844 }, 'services-phone');
   await openServicesForms({ width: 1440, height: 900 }, 'services-desktop');
+  await openHiring({ width: 390, height: 844 }, 'hiring-phone');
+  await openHiring({ width: 1440, height: 900 }, 'hiring-desktop');
   await openAssistantPlacement({ width: 390, height: 844 }, 'assistant-placement-phone');
   await openAssistantCards({ width: 390, height: 844 }, 'assistant-cards-phone');
   await openAssistantCards({ width: 1440, height: 900 }, 'assistant-cards-desktop');
@@ -2928,7 +3339,8 @@ try {
   await openStorefrontLoading();
   await openDark();
   await openMerchant();
-  await openRider();
+  await openRider({ width: 390, height: 844 }, 'rider-phone');
+  await openRider({ width: 1440, height: 1000 }, 'rider-desktop');
   await openAdminDisputes();
 } finally {
   await browser.close();

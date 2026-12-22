@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "O megheghị. Lelee njikọ gị wee nwaa ọzọ.",
  "Sold out": "Erechaala",
  "Your cart has all {count} of these.": "{count} niile dị adị nọ na nkata gị.",
  "Open booking": "Mepee arịrịọ ọrụ ahụ",
@@ -133,7 +134,7 @@ export const DICTIONARY: Record<string, string> = {
  "Enter the town or area where the item is.": "Tinye obodo ma ọ bụ mpaghara ebe ihe ahụ dị.",
  "It was not paid for in time.": "A kwụghị ụgwọ ya n'oge.",
  "No answer came in time.": "Azịza abịaghị n'oge.",
- "Switch to the Services or Selling experience to use seller tools": "Gbanwee gaa na ngalaba Ọrụ ma ọしくは Zụrụ na-ere iji jiri ngwa ọrụ ndị na-ere ahịa",
+ "Switch to the Services or Selling experience to use seller tools": "Gbanwee gaa na ngalaba Ọrụ ma ọ bụ Ịre Ahịa iji jiri ngwa ọrụ ndị na-ere ahịa",
  "Admin access required": "Achọrọ ikike onye nlekọta",
  "That listing is no longer on ABU. Here is what is for sale now.": "Ndepụta ahụ adịkwaghị na ABU. Nke a bụ ihe na-ere ugbu a.",
  "Shopping in {0} — change it anytime from the location picker.": "Na-azụ ahịa na {0} — gbanwee ya n'oge ọ bụla site na nhọrọ ebe.",
@@ -1091,7 +1092,7 @@ export const DICTIONARY: Record<string, string> = {
  "Enter the recipient’s mobile number.": "Tinye nọmba ekwentị onye nnata.",
  "Enter an 8-digit Sierra Leone mobile number (for example 76 123 456).": "Tinye nọmba ekwentị Sierra Leone nwere ọnụ ọgụgụ 8 (dị ka 76 123 456).",
  "Enter a {country} mobile number (for example {example}).": "Tinye nọmba ekwentị {country} (dị ka {example}).",
- "Enter the street, quarter or address for delivery.": "Tinye okporo ámá, agbata obi ma ọ جائے۔ adreesị ebe a ga-ebugefe ya.",
+ "Enter the street, quarter or address for delivery.": "Tinye okporo ámá, agbata obi ma ọ bụ adreesị ebe a ga-ebugefe ya.",
  "Add a nearby landmark so the rider can find the address.": "Tinye ebe ama ama dị nso ka onye na-agba ịnyịnya ígwè wee chọta adreesị ahụ.",
  "Add a nearby landmark so the seller can find the address.": "Tinye ebe ama ama dị nso ka onye na-ere ahịa wee chọta adreesị ahụ.",
  "The market is up early with you. Whatever you came looking for, we hope you find it — and something that makes you smile.": "Ahịa ebiliwo n'ụtụtụ gị. Ihe ọ bụla i bịara chọọ, anyị nwere olileanya na ị ga-ahụ ya — nakwa ihe ga-eme ka ị mụmụọ ọnụ ọchị.",

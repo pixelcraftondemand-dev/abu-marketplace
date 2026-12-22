@@ -2,6 +2,7 @@
 // shop's AI model on 2026-12-21; a native speaker should review it.
 // Anything missing shows in English.
 export const DICTIONARY: Record<string, string> = {
+ "This did not open. Check your connection and try again.": "Ɗum udditaaki. Ƴeew jokkondiral maa, eto kadi.",
  "Sold out": "Gasii",
  "Your cart has all {count} of these.": "Ɗi fof, {count}, ina e nder kaɓirgal maa.",
  "Open booking": "Uddit noddaango golle ngoo",
@@ -788,7 +789,7 @@ export const DICTIONARY: Record<string, string> = {
  "Loading notifications": "Ina loowoo tintine",
  "No notifications yet": "Alaa tintine haa jooni",
  "Your sales and order updates will appear here.": "Coodgu maa e kese jaŋtooji maa feeñrata ko ɗoo.",
- "View all notifications": "Yi’ tintine fടുത്തു",
+ "View all notifications": "Yi’ tintine fof",
  "Could not load your notifications": "Waawaa loowde tintine maa",
  "Could not load more notifications": "Waawaa loowde tintine goɗɗe",
  "Could not mark your notifications as read": "Waawaa hollude tintine maa ko njiyaama",
@@ -816,7 +817,7 @@ export const DICTIONARY: Record<string, string> = {
  "Orange Money (*144#)": "Orange Money (*144#)",
  "Afrimoney (*161#)": "Afrimoney (*161#)",
  "Amount Due on Delivery:": "Kaalis Joofirɗo e Ngooondinaari:",
- "Total:": "Fടുത്തു fof:",
+ "Total:": "Denndaangal:",
  "Estimated Delivery Time": "Waktu Nde Jeyaa",
  "{when} via {hub}": "{when} e {hub}",
  "Track Live Delivery Status": "Topita Nde Jeyaa Tongol",
@@ -901,7 +902,7 @@ export const DICTIONARY: Record<string, string> = {
  "New listing · No reviews yet": "Geɗal kesal · Alaako miijooji haa jooni",
  "{estimate} in {currency}, at today’s rate. You pay in {payCurrency}.": "{estimate} e {currency}, e limngal hannde ngal. A yobirta ko {payCurrency}.",
  "Available for immediate dispatch from": "Ina woodi ngam neldude jooni e",
- "ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.": "Topooɓe ABU ina ndokka ɗum 内 Sierra Leone. Suɓo aderes Sierra Leone nde yaltata, yeru ngam neldude ɗum e ɓesngu.",
+ "ABU riders deliver it inside Sierra Leone. Choose the Sierra Leone address at checkout, for example to send it to family.": "Topooɓe ABU ina ndokka ɗum nder Sierra Leone. Suɓo aderes Sierra Leone nde yaltata, yeru ngam neldude ɗum e ɓesngu.",
  "The seller delivers inside {deliveredIn}. You pay on delivery, and the seller agrees the delivery cost with you.": "Nyottowo ina nela nder {deliveredIn}. A yobirta ko nde yottii, kadi nyottowo ina nanondiri e maa e njeenaari neldgol ndii.",
  "Fulfillment to": "Neldgol haa",
  "Change City": "Waylu Wuro",
