@@ -153,7 +153,6 @@ export type SaleEvent =
   /** The buyer cancelled. */
   | 'cancelled'
   /** Nobody paid in time, so ABU cancelled it. */
-  | 'unpaid'
   /** Still not packed. */
   | 'reminder'
   /** The buyer reported a problem. */
@@ -194,7 +193,6 @@ export function saleMessage(
     trackingNumber: string;
     recipientName?: string;
     destinationName?: string;
-    awaitingPayment?: boolean;
     currency?: CurrencyCode;
   },
   details: SaleDetails = {},
@@ -230,13 +228,6 @@ export function saleMessage(
   if (event === 'dispute_closed') {
     return { type: 'order_disputed', title: 'The report is closed', body: details.reason ?? '' };
   }
-  if (event === 'unpaid') {
-    return {
-      type: 'order_cancelled',
-      title: 'Order cancelled',
-      body: `${items} was never paid for, so the order is cancelled. Do not send it. Order ${order.trackingNumber}.`,
-    };
-  }
   if (event === 'paid') {
     return {
       type: 'order_paid_in_escrow',
@@ -264,10 +255,7 @@ export function saleMessage(
     title: 'You made a sale',
     body:
       `${items} for ${total}${who ? `, going to ${who}` : ''}. ` +
-      (order.awaitingPayment
-        ? 'Wait for the payment message before you pack it.'
-        : 'Pack it and update the tracking from your inbox.') +
-      ` Order ${order.trackingNumber}.`,
+      `Pack it and update the tracking from your inbox. Order ${order.trackingNumber}.`,
   };
 }
 
@@ -282,7 +270,6 @@ export async function notifySellers(
     trackingNumber: string;
     recipientName?: string;
     destinationName?: string;
-    awaitingPayment?: boolean;
     currency?: CurrencyCode;
   },
   lines: SaleLine[],
@@ -317,8 +304,8 @@ export async function notifySellersOfStoredOrder(
   event: SaleEvent,
   orderId: string,
   details: SaleDetails = {},
-): Promise<void> {
-  if (!isSupabaseConfigured()) return;
+): Promise<Array<{ seller: Seller; lines: SaleLine[] }>> {
+  if (!isSupabaseConfigured()) return [];
   const [{ data: order, error: orderError }, { data: items, error: itemsError }] = await Promise.all([
     supabaseAdmin.from('orders').select('id, tracking_number, recipient_name, destination_id').eq('id', orderId).maybeSingle(),
     supabaseAdmin
@@ -327,9 +314,9 @@ export async function notifySellersOfStoredOrder(
       .eq('order_id', orderId),
   ]);
   if (orderError || itemsError) throw new Error((orderError || itemsError)!.message);
-  if (!order) return;
+  if (!order) return [];
   // These come after the lines were closed, so there the caller names who to tell.
-  const closed = ['cancelled', 'unpaid', 'dispute_closed'].includes(event);
+  const closed = ['cancelled', 'dispute_closed'].includes(event);
   const lines = (
     (items || []) as Array<{
       store_id: string | null;
@@ -343,7 +330,7 @@ export async function notifySellersOfStoredOrder(
       (closed || item.fulfillment_status !== 'cancelled') &&
       (!details.onlySellers || (item.store_id !== null && details.onlySellers.includes(item.store_id))),
   );
-  await notifySellers(
+  return notifySellers(
     event,
     {
       id: order.id,

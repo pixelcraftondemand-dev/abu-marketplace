@@ -152,6 +152,7 @@ import {
   PackagePlus
 } from 'lucide-react';
 import { countryLabel, t } from './lib/i18n';
+import { checkoutOutcome, forgetUnpaidCheckout, loadUnpaidCheckout, rememberUnpaidCheckout } from './lib/unpaidCheckout';
 import { orderIdFromPath } from './lib/paymentMethods';
 import { sizedImage } from './lib/imageUrl';
 
@@ -1003,6 +1004,7 @@ export default function App() {
     updateQuantity: handleUpdateQuantity,
     removeLine: handleRemoveFromCart,
     clear: clearCart,
+    removeOrdered,
     totalCount: totalCartCount,
     totalAmount: totalCartAmount,
   } = useCart(products);
@@ -1575,7 +1577,14 @@ export default function App() {
   // Order Placement Success
   const handleOrderSuccess = (newOrder: Order) => {
     setOrders((prev) => [newOrder, ...prev]);
-    clearCart();
+    // Paid after waiting: only what that order was for leaves the basket.
+    const unpaid = loadUnpaidCheckout(activeUser?.id);
+    if (unpaid?.order.id === newOrder.id) {
+      removeOrdered(unpaid.lines);
+      forgetUnpaidCheckout();
+    } else if (!settledOrders.current.has(newOrder.id)) {
+      clearCart();
+    }
     setIsCheckoutOpen(false);
     setConfirmedOrder(newOrder);
     // Pull the receipt notification now rather than at the next quiet poll, so the inbox
@@ -1584,11 +1593,27 @@ export default function App() {
     void notifications.refresh();
   };
 
-  /** Saved, with its online payment still open: the basket must not be ordered twice. */
-  const handleOrderPlaced = () => {
-    clearCart();
+  /** Saved, with its online payment still open: the basket stays until the money arrives. */
+  const handleOrderPlaced = (order: Order) => {
+    if (activeUser) rememberUnpaidCheckout(activeUser.id, order, cartItems);
     void buyerOrders.refresh();
   };
+
+  // The payment can also arrive while the checkout is closed: on Anbarr Pay's page, or in the
+  // tracker. The basket is emptied then, and kept if the order was called off instead.
+  const settledOrders = useRef(new Set<string>());
+  useEffect(() => {
+    const unpaid = loadUnpaidCheckout(activeUser?.id);
+    const order = unpaid && buyerOrders.orders.find((candidate) => candidate.id === unpaid.order.id);
+    if (!unpaid || !order) return;
+    const outcome = checkoutOutcome(order);
+    if (outcome === 'waiting') return;
+    if (outcome === 'settled') {
+      settledOrders.current.add(order.id);
+      removeOrdered(unpaid.lines);
+    }
+    forgetUnpaidCheckout();
+  }, [buyerOrders.orders, activeUser?.id, removeOrdered]);
 
   // An /order/<id> address opens that order's tracker. Anbarr Pay sends the buyer back to
   // one, whether they paid or changed their mind.

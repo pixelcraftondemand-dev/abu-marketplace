@@ -67,12 +67,6 @@ test('a new sale puts one message in each live seller’s inbox, with only their
   assert.equal(inbox('pending1').length, 0, 'a listing not yet approved is not told');
 });
 
-test('a mobile-money sale tells the seller to wait for payment before packing', async () => {
-  tables.notifications.length = 0;
-  await notifySellers('sold', { ...order, awaitingPayment: true }, [lines[1]]);
-  assert.match(tables.notifications[0].body, /Wait for the payment message before you pack it/);
-});
-
 test('payment, delivery and cancellation on a stored order reach the same sellers', async () => {
   tables.orders.push({ id: 'ord-test-1', tracking_number: 'ABU-SL-12345', recipient_name: 'Aminata' });
   tables.order_items.push(
@@ -105,7 +99,7 @@ test('a listing taken down keeps its seller: what was sold is still theirs to se
   assert.equal(tables.notifications.length, 1);
 });
 
-test('reminders, reports and orders nobody paid for each say what to do', () => {
+test('reminders, reports and cancelled orders each say what to do', () => {
   const parcel = { trackingNumber: 'ABU-SL-12345' };
   const say = (event: Parameters<typeof saleMessage>[0], details = {}) => saleMessage(event, [lines[0]], parcel, details);
   assert.match(say('reminder', { held: true }).title, /A paid order is waiting/);
@@ -113,7 +107,6 @@ test('reminders, reports and orders nobody paid for each say what to do', () => 
   assert.match(say('reminder').body, /is not packed yet/);
   assert.match(say('disputed', { reason: 'One is cracked', held: true }).body, /“One is cracked” DealGuard keeps the payment held/);
   assert.match(say('disputed', { reason: 'One is cracked' }).body, /ABU support will contact you both/);
-  assert.match(say('unpaid').body, /never paid for.*Do not send it/);
   assert.match(say('cancelled').body, /The buyer cancelled.*Do not send it/);
   assert.equal(say('dispute_closed', { reason: 'SLE 50 went back to the buyer.' }).body, 'SLE 50 went back to the buyer.');
 });

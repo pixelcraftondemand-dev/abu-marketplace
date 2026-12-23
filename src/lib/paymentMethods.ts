@@ -57,7 +57,7 @@ export function isWaitingForPayment(
 ): boolean {
   return (
     isOnlineMethod(order.paymentMethod) &&
-    ['awaiting_payment', 'processing', 'failed', 'expired'].includes(order.paymentStatus) &&
+    ['awaiting_payment', 'processing', 'failed', 'expired', 'cancelled'].includes(order.paymentStatus) &&
     !['cancelled', 'canceled'].includes(String(order.shipmentStatus || order.orderStatus))
   );
 }

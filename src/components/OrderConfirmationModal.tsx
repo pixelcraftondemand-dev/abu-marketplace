@@ -18,6 +18,8 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
   onTrackOrder,
 }) => {
   if (!order) return null;
+  // Never say an online order is paid unless it is.
+  const unpaid = order.paymentMethod !== 'cash' && order.paymentStatus !== 'paid';
 
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-[#002541]/75 backdrop-blur-xs flex items-center justify-center p-3 sm:p-4 animate-in fade-in duration-200">
@@ -30,11 +32,13 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
           <div className="w-14 h-14 bg-white rounded-full flex items-center justify-center mx-auto mb-3 shadow">
             <CheckCircle2 className="w-8 h-8 text-[#00875A]" />
           </div>
-          <h2 className="text-xl font-extrabold">{t('Order Confirmed!')}</h2>
+          <h2 className="text-xl font-extrabold">{unpaid ? t('Awaiting payment') : t('Order Confirmed!')}</h2>
           <p className="text-xs text-white/90 mt-1">
             {order.paymentMethod === 'cash'
               ? t('Order placed. Pay in cash after inspecting your items on delivery.')
-              : t('Payment verified. Your merchant is preparing dispatch.')}
+              : unpaid
+                ? order.trackingNumber
+                : t('Payment verified. Your merchant is preparing dispatch.')}
           </p>
           <CopyCode
             code={order.trackingNumber}
@@ -98,7 +102,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
 
             {/* WhatsApp Receipt & Direct Updates */}
             <a
-              href={`https://wa.me/${SITE_CONTACT.whatsappNumber}?text=${encodeURIComponent(`Hello ABU Marketplace! I just placed order ${order.trackingNumber} for ${order.recipientName}. Total: ${formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')} (${order.paymentMethod === 'cash' ? 'Pay on Delivery' : 'paid with Anbarr Pay'}). Please send dispatch updates to my WhatsApp!`)}`}
+              href={`https://wa.me/${SITE_CONTACT.whatsappNumber}?text=${encodeURIComponent(`Hello ABU Marketplace! I just placed order ${order.trackingNumber} for ${order.recipientName}. Total: ${formatMoney(order.totalSLE, isCurrencyCode(order.currency) ? order.currency : 'SLE')} (${order.paymentMethod === 'cash' ? 'Pay on Delivery' : unpaid ? 'not paid yet' : 'paid with Anbarr Pay'}). Please send dispatch updates to my WhatsApp!`)}`}
               target="_blank"
               rel="noopener noreferrer"
               className="w-full h-10 bg-[#25D366] hover:bg-[#1EBE5D] text-[#002541] rounded font-bold text-xs flex items-center justify-center gap-2 shadow-xs transition-colors"

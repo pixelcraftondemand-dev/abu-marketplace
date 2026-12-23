@@ -127,13 +127,15 @@ export interface OrderActor {
 export type Confirmer = 'customer' | 'rider' | 'merchant';
 
 /** What happened to an artisan's job, for server/serviceJobs.ts to tell the customer and the artisan. */
-export type JobEvent = SaleEvent | 'declined' | 'refunded';
+export type JobEvent = SaleEvent | 'declined' | 'refunded' | 'unpaid';
 
 export interface OrderFlowDeps {
   gateway: AnbarrClient | null;
   payments: PaymentStore;
   /** The "order confirmed" email; an online order gets it once its money has arrived. */
   sendReceipt?: (orderId: string) => Promise<unknown>;
+  /** The "new order" email to the sellers; for an online order, only once its money has arrived. */
+  emailSellers?: (orderId: string, sales: Awaited<ReturnType<typeof notifySellersOfStoredOrder>>) => Promise<unknown>;
   /** The "delivered" email. */
   sendDelivered?: (orderId: string) => Promise<unknown>;
   tellJob?: (event: JobEvent, order: FlowOrder, details: SaleDetails) => Promise<unknown>;
@@ -277,7 +279,11 @@ export function createOrderFlow(deps: OrderFlowDeps) {
     if (order.kind === 'service') {
       await quietly('telling the artisan', deps.tellJob?.('paid', order, { amountSLE: Math.min(paid, total) }));
     } else {
-      await quietly('telling the seller', notifySellersOfStoredOrder('paid', order.id));
+      // This is the first the seller hears of an online order: until now it was only a basket.
+      await quietly(
+        'telling the seller',
+        notifySellersOfStoredOrder('paid', order.id).then((sales) => deps.emailSellers?.(order.id, sales)),
+      );
       await quietly('telling the buyer', sendDeliveryKey(order, key, `We received ${amountText(order, paid)} for`));
     }
     await quietly('the paid-order receipt', deps.sendReceipt?.(order.id));
@@ -591,7 +597,10 @@ export function createOrderFlow(deps: OrderFlowDeps) {
             (result.refundDue ? `Your ${amountText(order, amount)} is going back to you.` : 'Nothing was charged.'),
         ),
       );
-      await quietly('telling the seller', notifySellersOfStoredOrder('cancelled', orderId, { onlySellers: sellersOf(lines) }));
+      // An online order nobody paid for was never announced to its sellers.
+      if (order.payment_method === 'cash' || result.refundDue) {
+        await quietly('telling the seller', notifySellersOfStoredOrder('cancelled', orderId, { onlySellers: sellersOf(lines) }));
+      }
     }
     return { refund, amountSLE: amount, paymentMethod: order.payment_method || 'cash' };
   }
@@ -611,7 +620,6 @@ export function createOrderFlow(deps: OrderFlowDeps) {
         return false;
       }
     }
-    const lines = await activeLines(orderId);
     try {
       await orderStep('cancel_order', {
         p_order_id: orderId,
@@ -636,7 +644,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
           `Order ${order.tracking_number} was not paid for within a day, so we cancelled it. Nothing was charged. You can order again any time.`,
         ),
       );
-      await quietly('telling the seller', notifySellersOfStoredOrder('unpaid', orderId, { onlySellers: sellersOf(lines) }));
+      // Its sellers were never told about it, so there is nothing to take back.
     }
     return true;
   }

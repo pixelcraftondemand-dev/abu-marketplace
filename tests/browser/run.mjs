@@ -2632,7 +2632,7 @@ async function openAnbarrPayCheckout(viewport, label) {
   if (!MOCK_API) return;
   const payPage = 'https://pay.example/?mode=gateway&session=CHK-BROWSER';
   const app = 'https://pay.example/?approve=CHK-BROWSER';
-  const state = { body: null, asked: [], declined: false, paid: false };
+  const state = { body: null, asked: [], declined: false, paid: false, posts: 0, cancelled: 0 };
   const { context, page } = await open(viewport, viewport.width < 768, () => {
     localStorage.setItem('abu_visitor_intent', 'buyer');
     window.__ABU_BROWSER_USER__ = {
@@ -2676,12 +2676,17 @@ async function openAnbarrPayCheckout(viewport, label) {
       state.declined = false;
       return route.fulfill({ json: { success: true, data: { paymentMethod: 'anbarr', payment: payment() } } });
     }
+    if (path === '/api/orders/ord-browser-pay/cancel') {
+      state.cancelled += 1;
+      return route.fulfill({ json: { success: true, data: { refund: 'none' } } });
+    }
     if (path === '/api/orders/ord-browser-pay/payment') {
       return route.fulfill({ json: { success: true, data: { paymentMethod: 'anbarr', payment: payment() } } });
     }
     if (path === '/api/orders' && request.method() === 'POST') {
       state.body = JSON.parse(request.postData() || '{}');
       state.asked.push(state.body.paymentPhone);
+      state.posts += 1;
       return route.fulfill({ status: 201, json: { success: true, data: order(), payment: payment() } });
     }
     if (path === '/api/orders/ABU-SL-PAY1-TEST') {
@@ -2721,8 +2726,24 @@ async function openAnbarrPayCheckout(viewport, label) {
     check(`${label}: the buyer stays on ABU`, page.url().startsWith(BASE), page.url());
     check(`${label}: it says which phone to look at`, await visible(page, page.getByText(/number ending 111/)));
     check(`${label}: and opens the app at the payment`, (await page.getByRole('link', { name: 'Open Anbarr Pay' }).getAttribute('href')) === app);
-    check(`${label}: the ordered basket is empty`, await basketIsEmpty(page));
+    check(`${label}: nothing is confirmed before the money arrives`, !(await visible(page, page.getByText('Order Confirmed!'))));
+    check(`${label}: and the basket is still there`, !(await basketIsEmpty(page)));
     await page.screenshot({ path: `${OUT}/${label}-approve.png` });
+
+    // Closing the checkout and opening it again carries on with the same order.
+    await page.getByRole('button', { name: 'Close checkout' }).click();
+    await page.getByRole('button', { name: 'Cart' }).filter({ visible: true }).first().click();
+    await page.getByRole('button', { name: 'Proceed to Checkout' }).click();
+    await approve.waitFor({ state: 'visible' });
+    check(`${label}: opening the checkout again carries on with the same payment`, state.posts === 1, String(state.posts));
+
+    // Called off before paying: the basket is as it was, ready to order again.
+    await page.getByRole('button', { name: 'Cancel order' }).click();
+    await pay.waitFor({ state: 'visible' });
+    check(`${label}: calling it off keeps the basket`, state.cancelled === 1 && !(await basketIsEmpty(page)));
+    await pay.click();
+    await approve.waitFor({ state: 'visible' });
+    check(`${label}: and it can be ordered again`, state.posts === 2, String(state.posts));
 
     // Turned down in the app: nothing is charged and it can be sent again, to another number.
     state.declined = true;
@@ -2751,6 +2772,8 @@ async function openAnbarrPayCheckout(viewport, label) {
     await paid.waitFor({ state: 'visible', timeout: 15000 }).catch(() => {});
     check(`${label}: the order turns paid by itself`, await visible(page, paid));
     check(`${label}: and stops asking for money`, !(await visible(page, approve)));
+    await page.waitForFunction(() => !(localStorage.getItem('abu_cart') || '').includes('prod-browser-marble'), null, { timeout: 10000 }).catch(() => {});
+    check(`${label}: the paid basket is empty`, await basketIsEmpty(page));
 
     // The usual way back: already paid when the buyer returns.
     await page.goto(`${BASE}/order/ord-browser-pay`, { waitUntil: 'domcontentloaded' });
@@ -2785,6 +2808,20 @@ async function openAnbarrPayCheckout(viewport, label) {
       .then(() => true, () => false);
     check(`${label}: Paste fills in the tracking number`, pasted, await box.inputValue());
     await page.screenshot({ path: `${OUT}/${label}-milestones.png` });
+
+    // Watched from the checkout: it is confirmed when the money arrives, and not before.
+    state.paid = false;
+    await reachPaymentStep(page);
+    await anbarr.click();
+    await pay.click();
+    await approve.waitFor({ state: 'visible' });
+    const confirmed = page.getByRole('heading', { name: 'Order Confirmed!' });
+    await page.waitForTimeout(5000);
+    check(`${label}: waiting for the money confirms nothing`, !(await visible(page, confirmed)) && !(await basketIsEmpty(page)));
+    state.paid = true;
+    await confirmed.waitFor({ state: 'visible', timeout: 15000 });
+    check(`${label}: the money arriving confirms the order`, await visible(page, page.getByText('Payment verified. Your merchant is preparing dispatch.')));
+    check(`${label}: and only then empties the basket`, await basketIsEmpty(page));
   } catch (err) {
     check(`${label} flow completed without throwing`, false, err.message);
     await page.screenshot({ path: `${OUT}/${label}-failure.png`, fullPage: true }).catch(() => {});

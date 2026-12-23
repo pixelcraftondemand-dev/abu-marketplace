@@ -366,6 +366,7 @@ const orderFlow = createOrderFlow({
   sendReceipt: sendStoredOrderReceipt,
   sendDelivered: (orderId) => notifyBuyerOfOrderStatus(orderId, 'delivered'),
   tellJob,
+  emailSellers: emailSellersOfStoredOrder,
 });
 
 /** Artisans' jobs: an accepted booking has an order, and its money goes through `orderFlow` too. */
@@ -1096,23 +1097,30 @@ async function notifyBuyerOfOrderStatus(
 }
 
 /**
- * Tells everyone who sold something on a new order: first a message in their inbox, then
- * an email with only their own lines and total. It does not matter whether they run a
- * store or listed a single product.
- *
- * The order is already saved when this runs, so a failure here can lose a notice but
- * never the sale.
+ * An order nobody has to wait for any more: its buyer hears that ABU has it, and each seller that
+ * they sold something. Pay on Delivery gets here as it is placed. An online order does only if the
+ * buyer switches it to cash; paid online, `orderFlow.secure` tells everyone once the money is held.
+ * It never fails the sale.
  */
+async function announceOrder(order: Order, buyerId: string): Promise<void> {
+  const told = await Promise.allSettled([
+    notifyBuyerOfMilestone(order.id, 'placed', { buyerId }),
+    tellSellersAboutNewOrder(order),
+  ]);
+  for (const outcome of told) {
+    if (outcome.status === 'rejected') console.error('[orders] inbox message failed:', outcome.reason);
+  }
+}
+
+/** The inbox message and the email to every seller with something on this order. */
 async function tellSellersAboutNewOrder(order: Order): Promise<void> {
-  const destinationName = order.destination?.name || 'Sierra Leone';
   const sales = await notifySellers(
     'sold',
     {
       id: order.id,
       trackingNumber: order.trackingNumber,
       recipientName: order.recipientName,
-      destinationName,
-      awaitingPayment: isOnlineMethod(order.paymentMethod),
+      destinationName: order.destination?.name || 'Sierra Leone',
       currency: order.currency,
     },
     order.items.map((line) => ({
@@ -1122,29 +1130,37 @@ async function tellSellersAboutNewOrder(order: Order): Promise<void> {
       unitPriceSLE: line.product.priceSLE,
     })),
   );
-  afterReply(
-    Promise.all(
-      sales
-        .filter(({ seller }) => seller.email)
-        .map(({ seller, lines }) =>
-          sendMerchantNewOrder({
-            to: seller.email,
-            ownerName: seller.ownerName,
-            storeName: seller.name,
-            trackingNumber: order.trackingNumber,
-            recipientName: order.recipientName,
-            phone: order.phone,
-            destinationName: [order.streetAddress, order.landmark, destinationName].filter(Boolean).join(', '),
-            items: lines.map(({ title, quantity, unitPriceSLE }) => ({ title, quantity, unitPriceSLE })),
-            totalSLE:
-              Math.round(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0) * 100) / 100,
-            paymentMethod: order.paymentMethod,
-            currency: order.currency,
-          }),
-        ),
-    ),
-    'seller order emails',
+  afterReply(emailSellers(order, sales), 'seller order emails');
+}
+
+type Sales = Awaited<ReturnType<typeof notifySellers>>;
+
+function emailSellers(order: Order, sales: Sales): Promise<unknown> {
+  return Promise.all(
+    sales
+      .filter(({ seller }) => seller.email)
+      .map(({ seller, lines }) =>
+        sendMerchantNewOrder({
+          to: seller.email,
+          ownerName: seller.ownerName,
+          storeName: seller.name,
+          trackingNumber: order.trackingNumber,
+          recipientName: order.recipientName,
+          phone: order.phone,
+          destinationName: [order.streetAddress, order.landmark, order.destination?.name || 'Sierra Leone'].filter(Boolean).join(', '),
+          items: lines.map(({ title, quantity, unitPriceSLE }) => ({ title, quantity, unitPriceSLE })),
+          totalSLE: Math.round(lines.reduce((sum, line) => sum + line.quantity * line.unitPriceSLE, 0) * 100) / 100,
+          paymentMethod: order.paymentMethod,
+          currency: order.currency,
+        }),
+      ),
   );
+}
+
+/** The same email, for an order whose payment has just arrived. */
+async function emailSellersOfStoredOrder(orderId: string, sales: Sales): Promise<void> {
+  const stored = await findStoredOrder(orderId);
+  if (stored) await emailSellers(toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS) as Order, sales);
 }
 
 app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Response) => {
@@ -1258,15 +1274,13 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     }
 
     // The inbox messages are written before the reply: the buyer and the seller must find
-    // them there, and the storefront re-reads the inbox as soon as the order lands.
-    if (!result.duplicate) {
-      const told = await Promise.allSettled([
-        notifyBuyerOfMilestone(result.order.id, 'placed', { buyerId: buyer.id }),
-        tellSellersAboutNewOrder(result.order),
-      ]);
-      for (const outcome of told) {
-        if (outcome.status === 'rejected') console.error('[orders] inbox message failed:', outcome.reason);
-      }
+    // them there, and the storefront re-reads the inbox as soon as the order lands. An online
+    // order is not announced to anyone until its money has arrived.
+    const online = isOnlineMethod(result.order.paymentMethod);
+    if (!result.duplicate && !online) await announceOrder(result.order, buyer.id);
+    // Never leave the checkout guessing: with no payment to show, it is not paid.
+    if (online && !payment) {
+      payment = { status: 'failed', message: 'The payment could not be started. Please try again.', canRetry: true };
     }
 
     res.status(result.duplicate ? 200 : 201).json({
@@ -1281,8 +1295,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
     // only lose the email, never the sale or the confirmation screen.
     // A mobile-money order is not confirmed until the money arrives: its email is sent
     // then (orderFlow.secure), or when the buyer switches to Pay on Delivery.
-    const awaitingOnlinePayment = Boolean(payment) && !(payment && 'status' in payment && payment.status === 'paid');
-    if (!result.duplicate && !awaitingOnlinePayment) {
+    if (!result.duplicate && !online) {
       const receiptTo = String(body.email || buyer.email || '').trim().toLowerCase();
       if (/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(receiptTo) && receiptTo.length <= 254) {
         afterReply(sendOrderConfirmation({
@@ -1875,7 +1888,12 @@ app.post('/api/orders/:orderId/payment', requireSupabaseForBearer, async (req: R
     if (method === 'cash') {
       await switchToCash(order.id, { store: paymentStore, gateway: anbarrGateway });
       if (order.kind === 'service') await serviceJobs.paidInCash(order.id);
-      else afterReply(sendStoredOrderReceipt(order.id), 'order receipt email');
+      else if (order.paymentMethod !== 'cash') {
+        // Now it stands: until here nobody was told about it.
+        const stored = await findStoredOrder(order.id);
+        if (stored) await announceOrder(toApiOrder(stored.order, stored.items, ORDER_DESTINATIONS) as Order, buyer.id);
+        afterReply(sendStoredOrderReceipt(order.id), 'order receipt email');
+      }
       return res.json({ success: true, data: { paymentMethod: 'cash', payment: null } });
     }
     if (!isOnlineMethod(method)) {

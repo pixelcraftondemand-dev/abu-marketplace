@@ -1,6 +1,7 @@
 import { useCallback, useMemo } from 'react';
 import { isSavedProduct, useSavedList } from './useSavedList';
 import { cartItemKey, withAddedCartLine } from '../lib/productOptions';
+import { withoutOrdered } from '../lib/unpaidCheckout';
 import type { CartItem, Product } from '../types';
 
 export interface UseCartResult {
@@ -12,6 +13,8 @@ export interface UseCartResult {
   updateQuantity: (lineKey: string, quantity: number) => void;
   removeLine: (lineKey: string) => void;
   clear: () => void;
+  /** Takes out what an order has just paid for, and leaves anything added since. */
+  removeOrdered: (lines: Array<{ key: string; quantity: number }>) => void;
   totalCount: number;
   totalAmount: number;
 }
@@ -60,6 +63,10 @@ export function useCart(products: Product[]): UseCartResult {
   );
 
   const clear = useCallback(() => setCartItems([]), []);
+  const removeOrdered = useCallback(
+    (ordered: Array<{ key: string; quantity: number }>) => setCartItems((prev) => withoutOrdered(prev, ordered)),
+    [],
+  );
 
   const totalCount = useMemo(
     () => cartItems.reduce((sum, item) => sum + item.quantity, 0),
@@ -70,5 +77,5 @@ export function useCart(products: Product[]): UseCartResult {
     [cartItems],
   );
 
-  return { cartItems, addLine, updateQuantity, removeLine, clear, totalCount, totalAmount };
+  return { cartItems, addLine, updateQuantity, removeLine, clear, removeOrdered, totalCount, totalAmount };
 }

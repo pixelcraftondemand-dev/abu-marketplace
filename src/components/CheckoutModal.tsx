@@ -16,7 +16,8 @@ import {
 import { CartItem, LocationNode, MobileMoneyProvider, Order, OrderPaymentView, UserProfile } from '../types';
 import { AnbarrNumberField, OnlinePayment, looksLikeANumber } from './OnlinePayment';
 import { PaymentMark } from './PaymentMark';
-import { CHECKOUT_METHODS, ONLINE_PAYMENTS, paymentMethodLabel } from '../lib/paymentMethods';
+import { forgetUnpaidCheckout, loadUnpaidCheckout } from '../lib/unpaidCheckout';
+import { CHECKOUT_METHODS, ONLINE_PAYMENTS, isOnlineMethod, paymentMethodLabel } from '../lib/paymentMethods';
 import { SIERRA_LEONE_LOCATIONS, detectCarrier } from '../data/mockData';
 import { destinationForBasket, useMarket } from '../lib/market';
 import {
@@ -26,6 +27,7 @@ import {
   hasAbuDelivery,
   listingCurrency,
 } from '../lib/westAfrica';
+import { cartItemKey } from '../lib/productOptions';
 import { ApiError, api } from '../services/api';
 import {
   DeliveryErrors,
@@ -48,7 +50,7 @@ interface CheckoutModalProps {
   cartItems: CartItem[];
   currentLocation: LocationNode;
   onOrderSuccess: (order: Order) => void;
-  /** The order is saved but its online payment is not finished: the basket is now an order. */
+  /** The order is saved but its online payment is not finished. It is not confirmed yet. */
   onOrderPlaced?: (order: Order) => void;
   currentUser?: UserProfile | null;
   /** Opens the sign-in dialog when a signed-out visitor reaches the checkout. */
@@ -126,14 +128,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
   React.useEffect(() => {
     if (!isOpen) return;
     setOrderError('');
-    // A payment left half-way stays with its order in the tracker; this is a new basket.
-    if (step === 'awaiting_payment') {
+    // A payment left half-way is carried on with, never ordered a second time.
+    const unpaid = loadUnpaidCheckout(currentUser?.id);
+    if (unpaid) {
+      setPendingOrder(unpaid.order);
+      setPendingPayment(null);
+      setStep('awaiting_payment');
+    } else if (step === 'awaiting_payment') {
       setStep('details');
       setPendingOrder(null);
       setPendingPayment(null);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [isOpen]);
+  }, [isOpen, currentUser?.id]);
 
   // The order goes to the basket's country: the shopper's chosen area when they shop
   // there, otherwise that country's delivery (picked again whenever the checkout opens).
@@ -295,11 +302,11 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
         ...(payWithAnbarr ? { wallet: walletPhone } : {}),
       });
       const { payment, ...placed } = backendOrder;
-      if (chosenMethod !== 'cash' && payment && payment.status !== 'paid') {
-        // The order is saved and the payment is waiting in the buyer's Anbarr Pay app; the
-        // next screen says so and notices when they approve it.
+      if (isOnlineMethod(placed.paymentMethod) && payment?.status !== 'paid') {
+        // Saved, not confirmed: the payment is waiting in the buyer's Anbarr Pay app. The next
+        // screen says so and notices when they approve it. With no word about the payment, it asks.
         setPendingOrder(placed as Order);
-        setPendingPayment(payment);
+        setPendingPayment(payment ?? null);
         setStep('awaiting_payment');
         onOrderPlaced?.(placed as Order);
         return;
@@ -312,6 +319,32 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           ? err.message
           : t('We could not confirm your order. It was not placed. Please try again.'),
       );
+    } finally {
+      inFlightRef.current = false;
+      setIsProcessing(false);
+    }
+  };
+
+  /** Changed their mind before paying: the order is called off and the basket is still there. */
+  const cancelUnpaid = async () => {
+    if (!pendingOrder || inFlightRef.current) return;
+    inFlightRef.current = true;
+    setIsProcessing(true);
+    setOrderError('');
+    try {
+      const { refund } = await api.cancelOrder(pendingOrder.id).catch((err) => {
+        // Closed already, here or by the shop after a day unpaid: same result.
+        if (err instanceof ApiError && err.code === 'ALREADY_CANCELLED') return { refund: 'none' as const };
+        throw err;
+      });
+      forgetUnpaidCheckout();
+      setPendingOrder(null);
+      setPendingPayment(null);
+      setStep('payment');
+      // They had paid a moment before: the money goes back.
+      if (refund !== 'none') setOrderError(t('Your refund is on its way to your Anbarr Pay wallet.'));
+    } catch (err) {
+      setOrderError(err instanceof ApiError ? err.message : t('Could not cancel the order.'));
     } finally {
       inFlightRef.current = false;
       setIsProcessing(false);
@@ -784,7 +817,16 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
           )}
 
           {step === 'awaiting_payment' && pendingOrder && (
+            <>
+            <ul className="space-y-1 rounded border border-[#DCE1E5] px-3 py-2 text-xs text-[#5B6874] dark:border-[#1E2E3D] dark:text-slate-400">
+              {pendingOrder.items.map((item) => (
+                <li key={cartItemKey(item)} className="truncate">
+                  {item.quantity} × {item.product.title}
+                </li>
+              ))}
+            </ul>
             <OnlinePayment
+              key={pendingOrder.id}
               order={pendingOrder}
               initialPayment={pendingPayment}
               payerPhone={walletPhone}
@@ -792,9 +834,19 @@ export const CheckoutModal: React.FC<CheckoutModalProps> = ({
               onDone={(settled) => {
                 setPendingOrder(null);
                 setPendingPayment(null);
+                setStep('details');
                 onOrderSuccess({ ...pendingOrder, ...settled });
               }}
             />
+            <button
+              type="button"
+              disabled={isProcessing}
+              onClick={cancelUnpaid}
+              className="mx-auto block cursor-pointer px-3 py-2 text-xs font-semibold text-[#B42318] underline disabled:opacity-60 dark:text-red-300"
+            >
+              {t('Cancel order')}
+            </button>
+            </>
           )}
         </div>
       </div>

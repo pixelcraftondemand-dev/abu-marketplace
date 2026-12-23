@@ -40,7 +40,8 @@ export function buildOrderInbox(
   readIds: Record<string, true>,
   limit = 30,
 ): InboxMessage[] {
-  const messages: InboxMessage[] = orders.map((order) => {
+  // An online order is a sale once it is paid for; until then there is nothing for its seller to do.
+  const messages: InboxMessage[] = orders.filter((order) => !order.awaitingPayment).map((order) => {
     const id = `${order.orderId}:order:${order.createdAt}`;
     const step = NEXT_STEP[saleState(order)] || NEXT_STEP.placed;
     return {

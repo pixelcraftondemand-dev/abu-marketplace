@@ -123,6 +123,7 @@ const gateway: any = {
 };
 let payments: ReturnType<typeof memoryPaymentStore>;
 let receipts: string[];
+let emailed: string[];
 let flow: ReturnType<typeof createOrderFlow>;
 
 const inbox = (user: string) => db.tables.notifications.filter((row) => row.user_id === user);
@@ -135,6 +136,7 @@ beforeEach(() => {
   bank = {};
   moves = [];
   receipts = [];
+  emailed = [];
   payments = memoryPaymentStore((orderId, status) => Object.assign(orderOf(orderId), { payment_status: status }));
   Object.assign(db.tables, {
     orders: [], order_items: [], notifications: [], escrow_audit_log: [], disputes: [], seller_wallet_credits: [], order_payments: [],
@@ -143,7 +145,8 @@ beforeEach(() => {
     })),
   });
   db.broken.clear();
-  flow = createOrderFlow({ gateway, payments, now: () => clock, sendReceipt: async (id) => receipts.push(id) });
+  flow = createOrderFlow({ gateway, payments, now: () => clock, sendReceipt: async (id) => receipts.push(id),
+    emailSellers: async (_id, sales) => emailed.push(...sales.map(({ seller }) => seller.ownerId)) });
 });
 
 /** An order for 100 from store a and 60 from store b, with 15 delivery. */
@@ -185,6 +188,7 @@ test('a payment that arrives is held once, the buyer gets the key and the seller
   await placed();
   assert.equal((await flow.settle('ord', 0))?.status, 'awaiting_payment');
   assert.equal(orderOf('ord').escrow_status, null, 'nothing is held before the money is there');
+  assert.deepEqual([db.tables.notifications, receipts, emailed], [[], [], []], 'and nobody is told about it');
   buyerPays();
   await flow.settle('ord', 0);
   const order = orderOf('ord');
@@ -197,6 +201,7 @@ test('a payment that arrives is held once, the buyer gets the key and the seller
   assert.match(message.body, /SLE 175/);
   assert.deepEqual([...inbox('seller-a'), ...inbox('seller-b')].map((row) => row.title), Array(2).fill('Payment received. Pack the order'));
   assert.equal(inbox('seller-a')[0].body.includes(key!), false, 'the seller never reads the key');
+  assert.deepEqual(emailed.sort(), ['seller-a', 'seller-b'], 'their email waits for the money too');
   assert.deepEqual(receipts, ['ord']);
 
   // The same news again (a webhook sent twice, another screen asking) changes nothing.
@@ -275,6 +280,7 @@ test('cancelling an order nobody paid closes its payment, so it can no longer be
   assert.equal((await flow.cancelOrder('ord', 'buyer')).refund, 'none');
   assert.equal(bank.chk.status, 'expired');
   assert.match(inbox('buyer')[0].body, /Nothing was charged/);
+  assert.deepEqual(inbox('seller-a'), [], 'its sellers never heard of it');
 });
 
 test('with Anbarr Pay unreachable the refund stays owed, and the sweep gives it back once', async () => {
@@ -474,7 +480,7 @@ test('an order nobody paid for is closed after a day, but not under a buyer who 
   assert.equal((await flow.sweep()).expired, 1);
   assert.equal(orderOf('ord').cancelled_by, 'system');
   assert.match(inbox('buyer')[0].body, /not paid for within a day/);
-  assert.match(inbox('seller-a')[0].body, /never paid for/);
+  assert.deepEqual(inbox('seller-a'), [], 'its sellers never heard of it');
 });
 
 test('a payment made in the last second is kept, not closed', async () => {

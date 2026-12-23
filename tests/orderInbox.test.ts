@@ -37,7 +37,7 @@ test('what happened to the whole order counts before the seller’s own part of 
   assert.equal(saleState(sale({ status: 'delivered', orderStatus: 'in_transit' })), 'delivered');
 
   const text = (row: Partial<MerchantSaleRow>) => buildOrderInbox([sale(row)], {})[0];
-  assert.match(text({ awaitingPayment: true }).body, /Do not send it until the payment arrives/);
+  assert.equal(text({ awaitingPayment: true }), undefined, 'an unpaid order is not news for its seller');
   assert.equal(text({ orderStatus: 'disputed' }).title, 'The buyer reported a problem');
   assert.match(text({ orderStatus: 'cancelled' }).body, /Do not send it/);
 });
