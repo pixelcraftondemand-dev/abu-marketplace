@@ -17,12 +17,16 @@ const destinationLabel = (value: WithdrawalDestination) =>
 
 const STATUS_STYLES: Record<SellerWithdrawal['status'], string> = {
   pending: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200',
+  sending: 'border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-200',
+  failed: 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200',
   paid: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-200',
   rejected: 'border-rose-300 bg-rose-50 text-rose-800 dark:border-rose-700 dark:bg-rose-950/40 dark:text-rose-200',
 };
 
 const STATUS_LABEL: Record<SellerWithdrawal['status'], string> = {
   pending: i18nKey('On its way'),
+  sending: i18nKey('On its way'),
+  failed: i18nKey('Not sent'),
   paid: i18nKey('Sent'),
   rejected: i18nKey('Not sent'),
 };
@@ -85,6 +89,11 @@ export const SellerWalletPanel: React.FC<{
     try {
       const result = await api.requestSellerWithdrawal({ amountSLE: value, destination, account, accountName });
       setWallet(result.wallet);
+      if (result.withdrawal.status === 'failed') {
+        // Anbarr Pay turned the number or wallet down; the money is already back in the wallet.
+        setFormError(result.withdrawal.failureReason || t('Could not send your request'));
+        return;
+      }
       setAmount('');
       onMessage?.(t('Request sent. We will tell you when the money is on its way.'));
     } catch (err) {
@@ -132,7 +141,7 @@ export const SellerWalletPanel: React.FC<{
           </div>
           <div>
             <p className="text-white/60">{t('On its way to you')}</p>
-            <p className="font-bold tabular-nums">{money(wallet.pendingSLE)}</p>
+            <p className="font-bold tabular-nums">{money(wallet.pendingSLE + (wallet.sendingSLE || 0))}</p>
           </div>
           <div>
             <p className="text-white/60">{t('Sent to you')}</p>
@@ -238,9 +247,12 @@ export const SellerWalletPanel: React.FC<{
                     <p className="text-xs text-slate-500">{t('Reference: {ref}', { ref: w.reference })}</p>
                   )}
                   {w.status === 'rejected' && w.note && <p className="text-xs text-rose-700 dark:text-rose-300">{w.note}</p>}
+                  {w.status === 'failed' && w.failureReason && (
+                    <p className="text-xs text-rose-700 dark:text-rose-300">{w.failureReason}</p>
+                  )}
                 </div>
                 <span className={`inline-flex shrink-0 items-center gap-1 rounded border px-2 py-0.5 text-xs font-bold ${STATUS_STYLES[w.status]}`}>
-                  {w.status === 'pending' ? <Clock className="h-3 w-3" /> : w.status === 'paid' ? <Check className="h-3 w-3" /> : null}
+                  {w.status === 'pending' || w.status === 'sending' ? <Clock className="h-3 w-3" /> : w.status === 'paid' ? <Check className="h-3 w-3" /> : null}
                   {t(STATUS_LABEL[w.status])}
                 </span>
               </li>

@@ -4,16 +4,23 @@ import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
  * Seller wallet: what a seller has earned on ABU and can move out.
  *
  * When DealGuard releases a paid order, a database trigger credits each seller on it with
- * their own lines (migration 20261221120000_seller_wallet.sql). The seller asks to move
- * money to their Anbarr Pay wallet, Orange Money or Afrimoney. Anbarr Pay has no API yet for
- * ABU to send money to another wallet, so ABU staff send it and mark the request paid; a
+ * their own lines (migration 20261221130000_seller_wallet.sql). The seller asks to move
+ * money to their Anbarr Pay wallet, Orange Money or Afrimoney.
+ *
+ * With automatic payouts on (server/withdrawalPayouts.ts), ABU asks Anbarr Pay's payout API to
+ * send it straight away from ABU's own Anbarr Pay balance: `sending` while Anbarr Pay works on
+ * it, then `paid`, or `failed` with the money back in the wallet. Otherwise, or when Anbarr Pay
+ * cannot take the request, it stays `pending` and ABU staff send it by hand and mark it paid; a
  * request turned down puts the money back.
  *
- * Available = credits − withdrawals that are pending or paid.
+ * Available = credits − withdrawals that are pending, sending or paid.
  */
 
 export type WithdrawalDestination = 'anbarr' | 'orange' | 'afrimoney';
-export type WithdrawalStatus = 'pending' | 'paid' | 'rejected';
+export type WithdrawalStatus = 'pending' | 'sending' | 'paid' | 'failed' | 'rejected';
+export const WITHDRAWAL_STATUSES: readonly WithdrawalStatus[] = ['pending', 'sending', 'paid', 'failed', 'rejected'];
+/** Statuses whose money has left the seller's balance. */
+export const MONEY_OUT_STATUSES: readonly WithdrawalStatus[] = ['pending', 'sending', 'paid'];
 
 export const WITHDRAWAL_DESTINATIONS: readonly WithdrawalDestination[] = ['anbarr', 'orange', 'afrimoney'];
 export const MIN_WITHDRAWAL_SLE = 10;
@@ -38,6 +45,22 @@ export interface Withdrawal {
   note: string;
   createdAt: string;
   decidedAt: string | null;
+  /** Anbarr Pay's payout id, once ABU has asked Anbarr Pay to send it. */
+  payoutId: string;
+  /** The cash-out fee Anbarr Pay charged (0 for a wallet). */
+  payoutFeeSLE: number;
+  /** Why Anbarr Pay could not send it, or could not take the request. */
+  failureReason: string;
+  /** When ABU first asked Anbarr Pay to pay this request; null for one paid by hand. */
+  payoutRequestedAt: string | null;
+}
+
+/** What ABU records about a payout Anbarr Pay has taken or settled. */
+export interface PayoutUpdate {
+  status: 'sending' | 'paid' | 'failed';
+  payoutId: string;
+  feeSLE: number;
+  failureReason?: string;
 }
 
 export interface WithdrawalRequest {
@@ -53,6 +76,8 @@ export interface WalletSummary {
   onHoldSLE: number;
   earnedSLE: number;
   pendingSLE: number;
+  /** With Anbarr Pay right now, on its way to the phone. */
+  sendingSLE: number;
   withdrawnSLE: number;
   minWithdrawalSLE: number;
   credits: WalletCredit[];
@@ -71,6 +96,14 @@ export interface WalletStore {
     id: string,
     decision: { status: 'paid' | 'rejected'; actorId: string; reference: string; note: string },
   ): Promise<Withdrawal | null>;
+  getWithdrawal(id: string): Promise<Withdrawal | null>;
+  /** Notes that ABU is asking Anbarr Pay to pay a pending request (and why it could not, if so). */
+  markPayoutRequested(id: string, failureReason: string): Promise<Withdrawal | null>;
+  /**
+   * Records what Anbarr Pay says about the payout. Only moves forward: pending → sending →
+   * paid | failed. Null when the request is already final (or does not exist).
+   */
+  applyPayout(id: string, update: PayoutUpdate): Promise<Withdrawal | null>;
 }
 
 export class WalletError extends Error {
@@ -130,6 +163,13 @@ export function parseWithdrawalRequest(body: unknown, availableSLE: number): Wit
   return { amountSLE: amount, destination, account, accountName };
 }
 
+/** A withdrawal as the seller sees it: Anbarr Pay's failure reason in words they can act on. */
+export function forSeller(withdrawal: Withdrawal): Withdrawal {
+  return withdrawal.status === 'failed' && withdrawal.failureReason
+    ? { ...withdrawal, failureReason: sellerReason(withdrawal.failureReason) }
+    : withdrawal;
+}
+
 export async function walletSummary(store: WalletStore, ownerId: string, sellerIds: string[]): Promise<WalletSummary> {
   const [credits, withdrawals, onHold] = await Promise.all([
     sellerIds.length ? store.listCredits(sellerIds) : Promise.resolve([]),
@@ -140,23 +180,25 @@ export async function walletSummary(store: WalletStore, ownerId: string, sellerI
   const sumOf = (status: WithdrawalStatus) =>
     round2(withdrawals.filter((w) => w.status === status).reduce((sum, w) => sum + w.amountSLE, 0));
   const pending = sumOf('pending');
+  const sending = sumOf('sending');
   const withdrawn = sumOf('paid');
   return {
-    availableSLE: Math.max(0, round2(earned - pending - withdrawn)),
+    availableSLE: Math.max(0, round2(earned - pending - sending - withdrawn)),
     onHoldSLE: round2(onHold),
     earnedSLE: earned,
     pendingSLE: pending,
+    sendingSLE: sending,
     withdrawnSLE: withdrawn,
     minWithdrawalSLE: MIN_WITHDRAWAL_SLE,
     credits: credits.slice(0, 50),
-    withdrawals: withdrawals.slice(0, 50),
+    withdrawals: withdrawals.slice(0, 50).map(forSeller),
   };
 }
 
 /** Money that would be lost sight of if the account or store went away now. */
 export async function moneyStillInWallet(store: WalletStore, ownerId: string, sellerIds: string[]): Promise<number> {
   const summary = await walletSummary(store, ownerId, sellerIds);
-  return round2(summary.availableSLE + summary.onHoldSLE + summary.pendingSLE);
+  return round2(summary.availableSLE + summary.onHoldSLE + summary.pendingSLE + summary.sendingSLE);
 }
 
 export async function requestWithdrawal(
@@ -197,7 +239,7 @@ export async function decideWithdrawal(
   return decided;
 }
 
-/** What the seller reads when staff decide their request. */
+/** What the seller reads when their request is paid, fails or is turned down. */
 export function decisionMessage(withdrawal: Withdrawal): { title: string; body: string } {
   const amount = `SLE ${new Intl.NumberFormat('en-US').format(withdrawal.amountSLE)}`;
   const where = destinationName(withdrawal.destination);
@@ -207,10 +249,27 @@ export function decisionMessage(withdrawal: Withdrawal): { title: string; body: 
       body: `We sent ${amount} to your ${where} (${withdrawal.account}). Reference: ${withdrawal.reference}.`,
     };
   }
+  if (withdrawal.status === 'failed') {
+    const why = withdrawal.failureReason ? ` ${sellerReason(withdrawal.failureReason)}` : '';
+    return {
+      title: 'Withdrawal not sent',
+      body: `Anbarr Pay could not send ${amount} to your ${where} (${withdrawal.account}).${why} The money is back in your wallet, so you can try again.`,
+    };
+  }
   return {
     title: 'Withdrawal not sent',
     body: `We could not send ${amount} to ${where}. ${withdrawal.note} The money is back in your wallet.`,
   };
+}
+
+/** Anbarr Pay's failure reasons, in words a seller can act on. */
+export function sellerReason(reason: string): string {
+  if (/no anbarr pay wallet|not found|404/i.test(reason)) return 'No Anbarr Pay wallet uses that phone number or email.';
+  if (/blocked|barred|inactive|not registered|invalid.*(number|msisdn)|msisdn/i.test(reason)) {
+    return 'The network did not accept that number. Check it is a registered mobile money number.';
+  }
+  if (/cannot take|balance cap|limit/i.test(reason)) return 'The receiving wallet cannot take this amount.';
+  return 'Check the number and try again, or choose another way to receive it.';
 }
 
 // ---- Stores -----------------------------------------------------------------------------
@@ -227,6 +286,10 @@ interface WithdrawalRow {
   note: string | null;
   created_at: string;
   decided_at: string | null;
+  payout_id?: string | null;
+  payout_fee_sle?: number | string | null;
+  failure_reason?: string | null;
+  payout_requested_at?: string | null;
 }
 
 function toWithdrawal(row: WithdrawalRow): Withdrawal {
@@ -242,7 +305,18 @@ function toWithdrawal(row: WithdrawalRow): Withdrawal {
     note: row.note || '',
     createdAt: row.created_at,
     decidedAt: row.decided_at,
+    payoutId: row.payout_id || '',
+    payoutFeeSLE: Number(row.payout_fee_sle) || 0,
+    failureReason: row.failure_reason || '',
+    payoutRequestedAt: row.payout_requested_at || null,
   };
+}
+
+/** The statuses a payout update may move a request out of. */
+function canMoveTo(from: WithdrawalStatus, to: PayoutUpdate['status']): boolean {
+  if (from === 'pending') return true;
+  if (from === 'sending') return to !== 'sending';
+  return false;
 }
 
 export function supabaseWalletStore(): WalletStore {
@@ -323,6 +397,51 @@ export function supabaseWalletStore(): WalletStore {
       const row = (data || [])[0] as WithdrawalRow | undefined;
       return row ? toWithdrawal(row) : null;
     },
+    async getWithdrawal(id) {
+      const { data, error } = await supabaseAdmin.from('seller_withdrawals').select('*').eq('id', id).limit(1);
+      if (error) throw new Error(`Could not load the withdrawal: ${error.message}`);
+      const row = (data || [])[0] as WithdrawalRow | undefined;
+      return row ? toWithdrawal(row) : null;
+    },
+    async markPayoutRequested(id, failureReason) {
+      const { data: rows, error: readError } = await supabaseAdmin.from('seller_withdrawals').select('*').eq('id', id).limit(1);
+      if (readError) throw new Error(`Could not load the withdrawal: ${readError.message}`);
+      const found = (rows || [])[0] as WithdrawalRow | undefined;
+      const current = found ? toWithdrawal(found) : null;
+      if (!current || current.status !== 'pending') return null;
+      const { data, error } = await supabaseAdmin
+        .from('seller_withdrawals')
+        .update({
+          payout_requested_at: current.payoutRequestedAt || new Date().toISOString(),
+          failure_reason: failureReason || null,
+        })
+        .eq('id', id)
+        .eq('status', 'pending')
+        .select('*');
+      if (error) throw new Error(`Could not update the withdrawal: ${error.message}`);
+      const row = (data || [])[0] as WithdrawalRow | undefined;
+      return row ? toWithdrawal(row) : null;
+    },
+    async applyPayout(id, update) {
+      const from: WithdrawalStatus[] = update.status === 'sending' ? ['pending'] : ['pending', 'sending'];
+      const final = update.status !== 'sending';
+      const { data, error } = await supabaseAdmin
+        .from('seller_withdrawals')
+        .update({
+          status: update.status,
+          payout_id: update.payoutId,
+          payout_fee_sle: update.feeSLE,
+          failure_reason: update.status === 'failed' ? update.failureReason || 'Anbarr Pay could not send it.' : null,
+          ...(update.status === 'paid' ? { reference: update.payoutId } : {}),
+          ...(final ? { decided_by: 'anbarr-pay', decided_at: new Date().toISOString() } : {}),
+        })
+        .eq('id', id)
+        .in('status', from)
+        .select('*');
+      if (error) throw new Error(`Could not update the withdrawal: ${error.message}`);
+      const row = (data || [])[0] as WithdrawalRow | undefined;
+      return row ? toWithdrawal(row) : null;
+    },
   };
 }
 
@@ -336,7 +455,9 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
   let counter = 0;
   const available = (ownerId: string, sellerIds: string[]) =>
     credits.filter((c) => sellerIds.includes(c.sellerId)).reduce((s, c) => s + c.amountSLE, 0) -
-    withdrawals.filter((w) => w.ownerId === ownerId && w.status !== 'rejected').reduce((s, w) => s + w.amountSLE, 0);
+    withdrawals
+      .filter((w) => w.ownerId === ownerId && MONEY_OUT_STATUSES.includes(w.status))
+      .reduce((s, w) => s + w.amountSLE, 0);
   return {
     credits,
     withdrawals,
@@ -361,6 +482,10 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
         note: '',
         createdAt: new Date(Date.now() + counter).toISOString(),
         decidedAt: null,
+        payoutId: '',
+        payoutFeeSLE: 0,
+        failureReason: '',
+        payoutRequestedAt: null,
       };
       withdrawals.push(withdrawal);
       return withdrawal;
@@ -376,6 +501,30 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
         reference: decision.reference,
         note: decision.note,
         decidedAt: new Date().toISOString(),
+      });
+      return { ...withdrawal };
+    },
+    async getWithdrawal(id) {
+      const withdrawal = withdrawals.find((w) => w.id === id);
+      return withdrawal ? { ...withdrawal } : null;
+    },
+    async markPayoutRequested(id, failureReason) {
+      const withdrawal = withdrawals.find((w) => w.id === id && w.status === 'pending');
+      if (!withdrawal) return null;
+      withdrawal.payoutRequestedAt = withdrawal.payoutRequestedAt || new Date().toISOString();
+      withdrawal.failureReason = failureReason;
+      return { ...withdrawal };
+    },
+    async applyPayout(id, update) {
+      const withdrawal = withdrawals.find((w) => w.id === id);
+      if (!withdrawal || !canMoveTo(withdrawal.status, update.status)) return null;
+      Object.assign(withdrawal, {
+        status: update.status,
+        payoutId: update.payoutId,
+        payoutFeeSLE: update.feeSLE,
+        failureReason: update.status === 'failed' ? update.failureReason || 'Anbarr Pay could not send it.' : '',
+        ...(update.status === 'paid' ? { reference: update.payoutId } : {}),
+        ...(update.status !== 'sending' ? { decidedAt: new Date().toISOString() } : {}),
       });
       return { ...withdrawal };
     },
