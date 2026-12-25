@@ -11,7 +11,8 @@ import { GoogleGenAI } from '@google/genai';
 import type { Product, VendorStore, BlueCollarService, LocationNode, Order } from './src/types.js';
 import { afterReply } from './server/background.js';
 import { installOpsRoutes, installOpsWatch, installTrafficJob, ops } from './server/opsRoutes.js';
-import { earningIdsForOwner, notifySellers, sellerIdForProduct, sellerIdsForOwner, sellerNames, soldOnOrder } from './server/sellers.js';
+import { allGoodsSellers, earningIdsForOwner, notifySellers, sellerIdForProduct, sellerIdsForOwner, sellerNames, soldOnOrder } from './server/sellers.js';
+import { createAnbarrRequirement, readRequirement, withoutHidden } from './server/anbarrRequirement.js';
 import { ListingError, editListing, takeDownListing } from './server/listingManager.js';
 import {
   WalletError,
@@ -369,6 +370,21 @@ const withdrawalPayouts = createWithdrawalPayouts({
 
 /** Sellers connect their own Anbarr Pay wallet by approving ABU's request in the Anbarr Pay app. */
 const sellerAnbarrLinks = createSellerAnbarrLinks({ store: defaultWalletStore(), client: anbarrGateway });
+// Every store owner needs a linked Anbarr Pay account (see server/anbarrRequirement.ts).
+const anbarrRequirement = createAnbarrRequirement({
+  settings: readRequirement({
+    // Without Anbarr Pay set up nobody could link an account, so nobody could be approved.
+    required: anbarrGateway ? process.env.ABU_ANBARR_REQUIRED : 'off',
+    graceUntil: process.env.ABU_ANBARR_GRACE_UNTIL,
+  }),
+  linkStatus: async (ownerId) => (await sellerAnbarrLinks.current(ownerId))?.status ?? null,
+  approvedOwnerIds: () => defaultWalletStore().listApprovedAnbarrOwnerIds(),
+  goodsSellers: allGoodsSellers,
+  log: (message, detail) => console.warn(message, detail ?? ''),
+});
+if (anbarrRequirement.settings.invalidGrace) {
+  console.warn('[anbarr-requirement] ABU_ANBARR_GRACE_UNTIL is not a date, so no listing will be hidden.');
+}
 
 const paymentStore = defaultPaymentStore((orderId, status, method) => {
   const local = orders.find((order) => order.id === orderId);
@@ -703,8 +719,12 @@ app.delete('/api/account', requireSupabase, async (req: Request, res: Response) 
 // Merchant catalog rows (live products an approved merchant manages themselves).
 async function merchantCatalog(): Promise<Product[]> {
   try {
-    const [rows, storesById] = await Promise.all([activeMerchantProducts(), approvedStoreMap()]);
-    return rows.map((row) => {
+    const [rows, storesById, hidden] = await Promise.all([
+      activeMerchantProducts(),
+      approvedStoreMap(),
+      anbarrRequirement.hiddenSellerIds(),
+    ]);
+    return withoutHidden(rows.map((row) => {
       const store = storesById.get(row.store_id);
       // The store's country decides the currency its prices are in.
       const country = toCountryCode((store?.payload as { country?: unknown } | null)?.country);
@@ -713,11 +733,23 @@ async function merchantCatalog(): Promise<Product[]> {
         country,
         currency: currencyOf(country),
       };
-    });
+    }), hidden);
   } catch (err) {
     console.error('[catalog] could not load merchant products:', err);
     return [];
   }
+}
+
+/**
+ * Approved single listings that are on sale. After the grace date, listings of sellers who have
+ * not linked an Anbarr Pay account are left out, so they can be neither seen nor ordered.
+ */
+async function liveApprovedProducts(): Promise<Product[]> {
+  const [approved, hidden] = await Promise.all([
+    approvedListings<Product>('product'),
+    anbarrRequirement.hiddenSellerIds(),
+  ]);
+  return withoutHidden(approved, hidden);
 }
 
 // 2. Products API
@@ -725,7 +757,7 @@ app.get('/api/products', async (req: Request, res: Response) => {
   const { category, search, flashDeals } = req.query;
   // Approved merchant listings live in the review table, not in the seeded array.
   const [approved, merchant, ratings] = await Promise.all([
-    approvedListings<Product>('product'),
+    liveApprovedProducts(),
     merchantCatalog(),
     productRatings(),
   ]);
@@ -764,7 +796,7 @@ app.get('/api/products/:id/reviews', async (req: Request, res: Response) => {
 
 app.get('/api/products/:id', async (req: Request, res: Response) => {
   const [approved, merchant, ratings] = await Promise.all([
-    approvedListings<Product>('product'),
+    liveApprovedProducts(),
     merchantCatalog(),
     productRatings(),
   ]);
@@ -803,7 +835,7 @@ app.get('/p/:id', async (req: Request, res: Response, next: NextFunction) => {
     const html = await appPage(req);
     // In development Vite serves the page itself.
     if (!html) return next();
-    const [approved, merchant] = await Promise.all([approvedListings<Product>('product'), merchantCatalog()]);
+    const [approved, merchant] = await Promise.all([liveApprovedProducts(), merchantCatalog()]);
     const product = [...merchant, ...approved, ...products].find((p) => p.id === req.params.id);
     res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=300');
     res.type('html').send(product ? withProductPreview(html, honestListing(product), 'https://www.abumarketplace.shop') : html);
@@ -817,7 +849,7 @@ app.get('/p/:id', async (req: Request, res: Response, next: NextFunction) => {
 app.get('/sitemap.xml', async (_req: Request, res: Response) => {
   try {
     const [approved, merchant, storeList] = await Promise.all([
-      approvedListings<Product>('product'),
+      liveApprovedProducts(),
       merchantCatalog(),
       allStores(),
     ]);
@@ -1230,7 +1262,7 @@ app.post('/api/orders', requireSupabaseForBearer, async (req: Request, res: Resp
           invalidateApprovedCache('product');
           const [merchant, approved] = await Promise.all([
             merchantCatalog(),
-            approvedListings<Product>('product'),
+            liveApprovedProducts(),
           ]);
           return sellableCatalog(merchant, approved, products);
         },
@@ -1879,7 +1911,10 @@ installOpsRoutes(app, async (req, res) => {
 
 /** Tells the checkout which payment methods it may offer. */
 app.get('/api/payments/options', (_req: Request, res: Response) => {
-  res.json({ success: true, data: { methods: ['cash', ...onlineMethods] } });
+  // embedOrigin: the page origin where Anbarr Pay's checkout opens inside ABU's own checkout, so
+  // the buyer needs to type nothing for Anbarr Pay before placing the order.
+  const embedOrigin = onlineMethods.includes('anbarr') ? anbarrGateway?.embedOrigin() ?? null : null;
+  res.json({ success: true, data: { methods: ['cash', ...onlineMethods], embedOrigin } });
 });
 
 /** The buyer's checkout polls this while a payment is open. */
@@ -2059,13 +2094,14 @@ function catalogSize(store: VendorStore, catalog: Product[]): number {
 }
 
 async function allStores(): Promise<VendorStore[]> {
-  const approved = await approvedStores();
+  const [listed, hidden] = await Promise.all([approvedStores(), anbarrRequirement.hiddenSellerIds()]);
+  const approved = hidden.size ? listed.filter((store) => !hidden.has(store.id)) : listed;
   if (approved.length === 0) return [...stores];
   // Live counts keep directory cards from advertising "0 items" for a shop that has a
   // catalog. Both reads are cached upstream, so this does not hit the database each time.
   const [merchant, listings] = await Promise.all([
     merchantCatalog(),
-    approvedListings<Product>('product'),
+    liveApprovedProducts(),
   ]);
   const catalog = [...merchant, ...listings, ...products];
   const ratings = await storeRatings(approved.map((store) => store.id));
@@ -2109,7 +2145,7 @@ app.get('/api/stores/:idOrSlug', async (req: Request, res: Response) => {
   // which used to pull other shops' items into a storefront.
   const [merchant, approved] = await Promise.all([
     merchantCatalog(),
-    approvedListings<Product>('product'),
+    liveApprovedProducts(),
   ]);
   const all = [...merchant, ...approved, ...products];
   const byStoreId = all.filter((p) => p.storeId === store.id);
@@ -2297,7 +2333,10 @@ app.post('/api/admin/store-submissions/:id/approve', async (req: Request, res: R
   try {
     const actor = await currentActor(req);
     if (!allowAdmin(actor, res)) return;
-    const { submission, mail } = await approveSubmission(req.params.id, actor!, req.body?.note);
+    const { submission, mail } = await approveSubmission(req.params.id, actor!, req.body?.note, {
+      // A store or product goes live only once its owner has linked an Anbarr Pay account.
+      publishBlocker: (row) => anbarrRequirement.approvalBlocker(row),
+    });
     res.json({ success: true, message: 'Store approved and published', data: submission, emailStatus: mail.status });
   } catch (err) {
     submissionErrorResponse(res, err);
@@ -3051,6 +3090,25 @@ app.post('/api/merchant/wallet/withdrawals', async (req: Request, res: Response)
   }
 });
 
+/**
+ * Seller or applicant: whether they still have to link an Anbarr Pay account, and from when their
+ * listings hide if they do not. The link is checked with Anbarr Pay while it waits for approval.
+ */
+app.get('/api/merchant/anbarr-requirement', async (req: Request, res: Response) => {
+  try {
+    const seller = await requireEarner(req, res);
+    if (!seller) return;
+    const link = await sellerAnbarrLinks.current(seller.actor.id);
+    if (link?.status === 'approved') anbarrRequirement.invalidate();
+    res.json({
+      success: true,
+      data: { ...anbarrRequirement.forOwner(link?.status === 'approved'), anbarrLink: publicAnbarrLink(link) },
+    });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
+  }
+});
+
 /** Seller: connect their Anbarr Pay wallet. Anbarr Pay asks them to approve it in its app. */
 app.post('/api/merchant/wallet/anbarr-link', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'wallet-anbarr-link', 5, 10 * 60 * 1000)) return;
@@ -3058,6 +3116,7 @@ app.post('/api/merchant/wallet/anbarr-link', async (req: Request, res: Response)
     const seller = await requireEarner(req, res);
     if (!seller) return;
     const link = await sellerAnbarrLinks.connect(seller.actor.id, req.body);
+    anbarrRequirement.invalidate();
     res.status(201).json({ success: true, data: { anbarrLink: publicAnbarrLink(link) } });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
@@ -3070,6 +3129,7 @@ app.delete('/api/merchant/wallet/anbarr-link', async (req: Request, res: Respons
     const seller = await requireEarner(req, res);
     if (!seller) return;
     const link = await sellerAnbarrLinks.disconnect(seller.actor.id);
+    anbarrRequirement.invalidate();
     res.json({ success: true, data: { anbarrLink: publicAnbarrLink(link) } });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
@@ -3158,7 +3218,7 @@ app.post('/api/chat', requireSupabaseForBearer, async (req: Request, res: Respon
   let nearMatch = false;
   try {
     const [approvedProducts, merchant, ratings, approvedServices, user] = await Promise.all([
-      intent.terms.length ? approvedListings<Product>('product') : Promise.resolve([] as Product[]),
+      intent.terms.length ? liveApprovedProducts() : Promise.resolve([] as Product[]),
       intent.terms.length ? merchantCatalog() : Promise.resolve([] as Product[]),
       intent.terms.length ? productRatings() : Promise.resolve(new Map()),
       intent.wantsArtisans ? approvedListings<BlueCollarService>('service') : Promise.resolve([] as BlueCollarService[]),

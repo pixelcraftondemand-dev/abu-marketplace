@@ -1273,5 +1273,10 @@ export const DICTIONARY: Record<string, string> = {
  "Put 3 products on sale": "Put 3 tin fɔ sɛl",
  "Add a payout number": "Put nɔmba fɔ get mɔni",
  "Make your first sale": "Mek yu fɔs sɛl",
- "Finish setting up: {done} of {total}": "Dɔn sɛtɔp: {done} pan {total}"
+ "Finish setting up: {done} of {total}": "Dɔn sɛtɔp: {done} pan {total}",
+ "Link your Anbarr Pay account": "Kɔnɛkt yu Anbarr Pay akawnt",
+ "Every seller on ABU needs an Anbarr Pay account. Your earnings are paid into it, and ABU approves your store or product once it is linked.": "Ɛvri sɛla na ABU nid Anbarr Pay akawnt. Na de wi de pe yu mɔni, ɛn ABU go gri fɔ yu stɔ ɔ yu tin wans yu dɔn kɔnɛkt am.",
+ "Your listings are hidden from the shop until you link your Anbarr Pay account.": "Wi dɔn ayd yu tin dɛn na di shɔp te yu kɔnɛkt yu Anbarr Pay akawnt.",
+ "Link it before {date}, or your listings will be hidden from the shop until you do.": "Kɔnɛkt am bifo {date}, if nɔto wi go ayd yu tin dɛn na di shɔp te yu du am.",
+ "No account yet? Open one at anbarrpay.com, then come back here.": "Yu nɔ gɛt akawnt yet? Opin wan na anbarrpay.com, dɔn kam bak ya."
 };

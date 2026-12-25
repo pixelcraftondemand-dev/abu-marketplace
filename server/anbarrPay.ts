@@ -23,6 +23,11 @@
  *                              "anbarr,orange,afrimoney" (all three when not set)
  *   ANBARR_PAY_RETURN_URL      optional; the order page Anbarr Pay returns the buyer to. The
  *                              order id is added to the end (https://…/order → /order/<id>)
+ *   ANBARR_PAY_EMBED_ORIGIN    optional; ABU's own origin (https://www.abumarketplace.shop). When
+ *                              set, wallet checkouts are shown inside ABU's checkout in an Anbarr
+ *                              Pay frame: the buyer types their number or email, a one-time code
+ *                              and their PIN there, and never leaves ABU. It must also be listed
+ *                              exactly in the allowed origins of ABU's key on Anbarr Pay.
  */
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -50,6 +55,8 @@ export interface AnbarrConfig {
   /** The order page on ABU; `/<order id>` is added. */
   returnUrl: string;
   methods: OnlineMethod[];
+  /** ABU's origin, for checkouts shown inside ABU's page. Null: Anbarr Pay's page and app only. */
+  embedOrigin?: string | null;
 }
 
 /**
@@ -92,9 +99,24 @@ export function anbarrConfigFromEnv(
       webhookSecret,
       returnUrl: (env.ANBARR_PAY_RETURN_URL || `${site}/order`).trim().replace(/\/+$/, ''),
       methods: methodsFromEnv(env.ANBARR_PAY_METHODS),
+      embedOrigin: embedOriginFromEnv(env.ANBARR_PAY_EMBED_ORIGIN, env.NODE_ENV),
     },
     problem: null,
   };
+}
+
+/** ABU's origin for the embedded checkout: https only (http://localhost in development). */
+export function embedOriginFromEnv(value: string | undefined, nodeEnv?: string): string | null {
+  const raw = String(value || '').trim();
+  if (!raw) return null;
+  try {
+    const url = new URL(raw);
+    const local = url.hostname === 'localhost' || url.hostname === '127.0.0.1';
+    if (url.protocol === 'https:' || (local && url.protocol === 'http:' && nodeEnv !== 'production')) return url.origin;
+  } catch {
+    // Not an address: leave the embedded checkout off.
+  }
+  return null;
 }
 
 /** Anbarr Pay's rail ids for ABU's payment method names. */
@@ -159,6 +181,8 @@ export interface AnbarrCheckout {
   refunded_minor?: number;
   /** The buyer turned the request down in their app; the checkout itself is still open. */
   approval_declined?: boolean;
+  /** Anbarr Pay's page for this checkout that ABU may show in a frame (given only on creation). */
+  embed_url?: string | null;
 }
 
 type FetchLike = (url: string, init: RequestInit) => Promise<Response>;
@@ -305,6 +329,10 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
     checkoutPage(checkoutId: string): string {
       return `${config.baseUrl}/?mode=gateway&session=${encodeURIComponent(checkoutId)}`;
     },
+    /** ABU's origin when checkouts are shown inside ABU's page, otherwise null. */
+    embedOrigin(): string | null {
+      return config.embedOrigin ?? null;
+    },
     /** Anbarr Pay itself: on a phone with the app installed this address opens the app. */
     appLink(): string {
       return `${config.baseUrl}/`;
@@ -332,24 +360,37 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       escrow?: boolean;
     }): Promise<AnbarrCheckout> {
       const orderPage = `${config.returnUrl}/${encodeURIComponent(input.orderId)}`;
-      return session(await call(
-        'POST',
-        '/api/v1/checkout/sessions',
-        {
-          amount: input.amountMinor / 100,
-          title: `ABU Marketplace order ${input.paymentCode}`.slice(0, 100),
-          reference: input.orderId.slice(0, 64),
-          customerEmail: input.buyerEmail || undefined,
-          metadata: { order_id: input.orderId, attempt: String(input.attempt), source: 'abu-marketplace' },
-          successUrl: orderPage,
-          cancelUrl: orderPage,
-          // Long enough for the buyer to approve; ABU expires it itself when switching.
-          expiresInMinutes: 60,
-          // DealGuard: the money is held at Anbarr Pay until ABU releases it on delivery.
-          escrow: input.escrow ?? true,
-        },
-        `abu-${input.orderId}-${input.attempt}`,
-      ));
+      const body = {
+        amount: input.amountMinor / 100,
+        title: `ABU Marketplace order ${input.paymentCode}`.slice(0, 100),
+        reference: input.orderId.slice(0, 64),
+        customerEmail: input.buyerEmail || undefined,
+        metadata: { order_id: input.orderId, attempt: String(input.attempt), source: 'abu-marketplace' },
+        successUrl: orderPage,
+        cancelUrl: orderPage,
+        // Long enough for the buyer to approve; ABU expires it itself when switching.
+        expiresInMinutes: 60,
+        // DealGuard: the money is held at Anbarr Pay until ABU releases it on delivery.
+        escrow: input.escrow ?? true,
+      };
+      const idempotencyKey = `abu-${input.orderId}-${input.attempt}`;
+      if (!config.embedOrigin) return session(await call('POST', '/api/v1/checkout/sessions', body, idempotencyKey));
+      let json: any;
+      try {
+        json = await call('POST', '/api/v1/checkout/sessions', { ...body, embedOrigin: config.embedOrigin }, `${idempotencyKey}-embed`);
+      } catch (error) {
+        // Anbarr Pay does not know embedded checkout yet, or ABU's origin is not on its key:
+        // pay the way it worked before rather than not at all.
+        if (!(error instanceof AnbarrPayError) || error.status !== 400 || !/embedOrigin/i.test(error.message)) throw error;
+        console.warn('[anbarr] embedded checkout refused, using Anbarr Pay\'s page instead:', error.message);
+        return session(await call('POST', '/api/v1/checkout/sessions', body, idempotencyKey));
+      }
+      const checkout = session(json);
+      const embedUrl = typeof json.embedUrl === 'string' ? json.embedUrl : '';
+      // Only Anbarr Pay's own embed page for this checkout, never an address from elsewhere.
+      checkout.embed_url =
+        embedUrl === `${config.baseUrl}/embed/checkout/${encodeURIComponent(checkout.id)}` ? embedUrl : null;
+      return checkout;
     },
     async payMobileMoney(checkoutId: string, rail: string, phoneE164: string): Promise<AnbarrCheckout> {
       return session(await call(

@@ -133,6 +133,10 @@ export interface OrderPaymentView {
   checkoutUrl?: string | null;
   /** Opens the buyer's Anbarr Pay app, where the payment waits for their PIN. */
   appUrl?: string | null;
+  /** Anbarr Pay's checkout to show inside this page (code and PIN typed into Anbarr Pay's frame). */
+  embedUrl?: string | null;
+  /** The only page origin the frame may be shown on; the frame's messages come from embedUrl's origin. */
+  embedOrigin?: string | null;
   /** The last digits of the phone number whose app was asked to approve it. */
   askedOn?: string | null;
   /** The buyer turned it down in their app; it can be sent again. */
