@@ -44,16 +44,26 @@ When DealGuard releases an order, a database trigger credits each seller on it w
 
 With `ABU_AUTO_PAYOUTS=on`, ABU pays the request at once through Anbarr Pay's payout API (`POST /api/v1/payouts`), from ABU's own Anbarr Pay balance (`server/withdrawalPayouts.ts`):
 
-- To an Anbarr Pay wallet: free, and paid straight away.
+- To an Anbarr Pay wallet: free, and paid straight away, but only to the wallet the seller connected (see below).
 - To Orange Money or Afrimoney: Anbarr Pay charges its 1% cash-out fee. By default ABU pays it and the seller gets the full amount. With `ABU_PAYOUT_FEE_BEARER=seller` the phone gets the amount less 1%. The request shows as on its way until Anbarr Pay sends a signed `payout.completed` or `payout.failed` webhook to the same webhook URL.
 
 | Status | Meaning |
 |---|---|
-| `pending` | Waiting for staff, or Anbarr Pay has not taken it yet (ABU's balance short, a limit reached, Anbarr Pay down). The daily sweep asks again. |
+| `pending` | Waiting for staff, or Anbarr Pay has not taken it yet (ABU's balance short, a limit reached, Anbarr Pay down, or the seller's Anbarr Pay wallet no longer connected). The daily sweep asks again. |
 | `sending` | Anbarr Pay has it and is sending it to the phone. |
 | `paid` | Sent. The seller is told, with Anbarr Pay's payout id as the reference. |
 | `failed` | Anbarr Pay could not send it (no such wallet, a number the network refused). The money is back in the seller's wallet and they are told why. |
 | `rejected` | Staff turned it down. The money is back in the seller's wallet. |
+
+### Connecting the seller's Anbarr Pay wallet
+
+ABU never pays an Anbarr Pay wallet by matching a phone number or email, because one number can belong to more than one account. Instead the seller connects their wallet once from the wallet page (`server/sellerAnbarrLink.ts`):
+
+1. The seller types the phone number or email their Anbarr Pay account uses and taps Send to my Anbarr Pay app. ABU calls `POST /api/v1/wallet-links` with reference `abu-seller-<owner id>`.
+2. Anbarr Pay shows the request in that account's app, and the seller approves it with their PIN. Anbarr Pay asks nobody when no account, or more than one, has that number. Such a request is never approved and expires after 30 minutes, and the seller can try again with their email.
+3. The wallet page checks the link while it is pending. Once it is approved, ABU keeps the link id and the account's handle and name in `seller_anbarr_links`, and shows them to the seller.
+
+A request to an Anbarr Pay wallet is refused until the link is approved. It records the link and the account's handle, whatever the seller typed, and the payout goes through `destination: { type: 'anbarr_wallet', linkId }`. Connecting a different wallet revokes the old link. If the seller removes their wallet, or Anbarr Pay stops honouring the link, a request not yet sent waits with the reason "Waiting for the seller to connect their Anbarr Pay wallet" and the money stays set aside. It goes, through the new link, once the seller connects again. Staff can still turn it down to put the money back.
 
 The withdrawal id is both the payout's `Idempotency-Key` (`abu-withdrawal-<id>`) and its reference, so a retry after a lost answer returns the same payout, and Anbarr Pay refuses a second payout for the same withdrawal.
 
@@ -69,8 +79,8 @@ With `ABU_AUTO_PAYOUTS` unset, nothing changes from before: every request waits 
 
 For automatic seller payouts, also:
 
-4. Apply `supabase/migrations/20261225120000_seller_withdrawal_payouts.sql`. It adds the `sending` and `failed` statuses, which the database refuses until then.
-5. In Anbarr Pay, name ABU's merchant account in `MERCHANT_PAYOUTS_ALLOWED`. ABU's account should be KYC verified, or Anbarr Pay's standard limits (SLE 2,500 per payout, SLE 5,000 a day) apply. For Orange Money and Afrimoney, Anbarr Pay needs Monime connected, and ABU's account email in `MONIME_ALLOWED_USERS` until mobile money is open to everyone. See `docs/MERCHANT_PAYOUTS.md` in that repo.
+4. Apply `supabase/migrations/20261225120000_seller_withdrawal_payouts.sql` and `20261225130000_seller_anbarr_links.sql`. The first adds the `sending` and `failed` statuses, which the database refuses until then. The second adds the sellers' wallet links, which Anbarr Pay withdrawals need.
+5. In Anbarr Pay, name ABU's merchant account in `MERCHANT_PAYOUTS_ALLOWED`. The same setting lets ABU ask for wallet links. ABU's account should be KYC verified, or Anbarr Pay's standard limits (SLE 2,500 per payout, SLE 5,000 a day) apply. For Orange Money and Afrimoney, Anbarr Pay needs Monime connected, and ABU's account email in `MONIME_ALLOWED_USERS` until mobile money is open to everyone. See `docs/MERCHANT_PAYOUTS.md` in that repo.
 6. In ABU set `ABU_AUTO_PAYOUTS=on`, and `ABU_PAYOUT_FEE_BEARER=seller` if sellers should pay the mobile-money fee. Keep ABU's Anbarr Pay balance topped up: a request ABU cannot cover waits for staff.
 
 Without the Anbarr Pay settings ABU starts normally and offers Pay on Delivery only.

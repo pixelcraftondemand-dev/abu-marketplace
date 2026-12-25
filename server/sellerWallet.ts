@@ -7,6 +7,11 @@ import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
  * their own lines (migration 20261221130000_seller_wallet.sql). The seller asks to move
  * money to their Anbarr Pay wallet, Orange Money or Afrimoney.
  *
+ * An Anbarr Pay wallet is paid only once the seller has linked it: ABU asks Anbarr Pay to send a
+ * request to the seller's Anbarr Pay app, the seller approves it with their PIN, and from then on
+ * ABU pays that account and no other (server/sellerAnbarrLink.ts). A phone number alone is never
+ * enough, because numbers get passed on and one number can sit on more than one account.
+ *
  * With automatic payouts on (server/withdrawalPayouts.ts), ABU asks Anbarr Pay's payout API to
  * send it straight away from ABU's own Anbarr Pay balance: `sending` while Anbarr Pay works on
  * it, then `paid`, or `failed` with the money back in the wallet. Otherwise, or when Anbarr Pay
@@ -53,6 +58,25 @@ export interface Withdrawal {
   failureReason: string;
   /** When ABU first asked Anbarr Pay to pay this request; null for one paid by hand. */
   payoutRequestedAt: string | null;
+  /** For an Anbarr Pay wallet: the approved link the seller had when they asked. */
+  walletLinkId: string;
+}
+
+export type AnbarrLinkStatus = 'pending' | 'approved' | 'declined' | 'expired' | 'revoked';
+
+/** A seller's link to their own Anbarr Pay account, approved by them in the Anbarr Pay app. */
+export interface AnbarrLink {
+  ownerId: string;
+  /** Anbarr Pay's wallet link id. */
+  linkId: string;
+  status: AnbarrLinkStatus;
+  /** What the seller typed: the phone number or email on their Anbarr Pay account. */
+  account: string;
+  /** Once approved: the account ABU pays, as Anbarr Pay names it. */
+  handle: string;
+  name: string;
+  requestedAt: string;
+  updatedAt: string;
 }
 
 /** What ABU records about a payout Anbarr Pay has taken or settled. */
@@ -68,6 +92,7 @@ export interface WithdrawalRequest {
   destination: WithdrawalDestination;
   account: string;
   accountName: string;
+  walletLinkId?: string;
 }
 
 export interface WalletSummary {
@@ -104,6 +129,9 @@ export interface WalletStore {
    * paid | failed. Null when the request is already final (or does not exist).
    */
   applyPayout(id: string, update: PayoutUpdate): Promise<Withdrawal | null>;
+  /** The seller's latest Anbarr Pay wallet link, if they ever asked for one. */
+  getAnbarrLink(ownerId: string): Promise<AnbarrLink | null>;
+  saveAnbarrLink(link: AnbarrLink): Promise<void>;
 }
 
 export class WalletError extends Error {
@@ -131,8 +159,14 @@ function cleanEmail(value: string): string {
   return /^[^\s@]{1,64}@[^\s@]{1,190}\.[a-z]{2,}$/.test(email) ? email : '';
 }
 
-/** Checks what the seller typed. Throws a WalletError with words they can act on. */
-export function parseWithdrawalRequest(body: unknown, availableSLE: number): WithdrawalRequest {
+export const CONNECT_ANBARR_FIRST =
+  'Connect your Anbarr Pay wallet first. We send a request to your Anbarr Pay app, and you approve it with your PIN.';
+
+/**
+ * Checks what the seller typed. Throws a WalletError with words they can act on. For an Anbarr
+ * Pay wallet the account comes from the seller's approved link, never from what they type.
+ */
+export function parseWithdrawalRequest(body: unknown, availableSLE: number, link: AnbarrLink | null = null): WithdrawalRequest {
   const input = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;
   const destination = String(input.destination || '') as WithdrawalDestination;
   if (!WITHDRAWAL_DESTINATIONS.includes(destination)) {
@@ -148,17 +182,18 @@ export function parseWithdrawalRequest(body: unknown, availableSLE: number): Wit
   if (amount > round2(availableSLE)) {
     throw new WalletError(409, 'That is more than your wallet holds.');
   }
-  const rawAccount = String(input.account || '').trim().slice(0, 120);
-  const account =
-    destination === 'anbarr' ? cleanPhone(rawAccount) || cleanEmail(rawAccount) : cleanPhone(rawAccount);
-  if (!account) {
-    throw new WalletError(
-      400,
-      destination === 'anbarr'
-        ? 'Enter the phone number or email your Anbarr Pay wallet uses.'
-        : `Enter the ${destinationName(destination)} number to send to.`,
-    );
+  if (destination === 'anbarr') {
+    if (!link || link.status !== 'approved' || !link.linkId) throw new WalletError(409, CONNECT_ANBARR_FIRST);
+    return {
+      amountSLE: amount,
+      destination,
+      account: link.handle || link.account,
+      accountName: link.name,
+      walletLinkId: link.linkId,
+    };
   }
+  const account = cleanPhone(String(input.account || '').trim().slice(0, 120));
+  if (!account) throw new WalletError(400, `Enter the ${destinationName(destination)} number to send to.`);
   const accountName = String(input.accountName || '').trim().replace(/\s+/g, ' ').slice(0, 120);
   return { amountSLE: amount, destination, account, accountName };
 }
@@ -208,8 +243,8 @@ export async function requestWithdrawal(
   body: unknown,
 ): Promise<Withdrawal> {
   if (!sellerIds.length) throw new WalletError(403, 'You have nothing on sale yet, so there is no wallet to send from.');
-  const summary = await walletSummary(store, ownerId, sellerIds);
-  const request = parseWithdrawalRequest(body, summary.availableSLE);
+  const [summary, link] = await Promise.all([walletSummary(store, ownerId, sellerIds), store.getAnbarrLink(ownerId)]);
+  const request = parseWithdrawalRequest(body, summary.availableSLE, link);
   try {
     return await store.requestWithdrawal(ownerId, sellerIds, request);
   } catch (err) {
@@ -264,6 +299,9 @@ export function decisionMessage(withdrawal: Withdrawal): { title: string; body: 
 
 /** Anbarr Pay's failure reasons, in words a seller can act on. */
 export function sellerReason(reason: string): string {
+  if (/wallet link|not been approved|linked .*account|connect your anbarr/i.test(reason)) {
+    return 'Your Anbarr Pay wallet is not connected. Connect it again from your wallet page.';
+  }
   if (/no anbarr pay wallet|not found|404/i.test(reason)) return 'No Anbarr Pay wallet uses that phone number or email.';
   if (/blocked|barred|inactive|not registered|invalid.*(number|msisdn)|msisdn/i.test(reason)) {
     return 'The network did not accept that number. Check it is a registered mobile money number.';
@@ -290,6 +328,7 @@ interface WithdrawalRow {
   payout_fee_sle?: number | string | null;
   failure_reason?: string | null;
   payout_requested_at?: string | null;
+  wallet_link_id?: string | null;
 }
 
 function toWithdrawal(row: WithdrawalRow): Withdrawal {
@@ -309,6 +348,31 @@ function toWithdrawal(row: WithdrawalRow): Withdrawal {
     payoutFeeSLE: Number(row.payout_fee_sle) || 0,
     failureReason: row.failure_reason || '',
     payoutRequestedAt: row.payout_requested_at || null,
+    walletLinkId: row.wallet_link_id || '',
+  };
+}
+
+interface AnbarrLinkRow {
+  owner_id: string;
+  link_id: string;
+  status: AnbarrLinkStatus;
+  account: string;
+  account_handle: string | null;
+  account_name: string | null;
+  requested_at: string;
+  updated_at: string;
+}
+
+function toAnbarrLink(row: AnbarrLinkRow): AnbarrLink {
+  return {
+    ownerId: row.owner_id,
+    linkId: row.link_id,
+    status: row.status,
+    account: row.account,
+    handle: row.account_handle || '',
+    name: row.account_name || '',
+    requestedAt: row.requested_at,
+    updatedAt: row.updated_at,
   };
 }
 
@@ -371,7 +435,39 @@ export function supabaseWalletStore(): WalletStore {
         p_account_name: request.accountName || null,
       });
       if (error) throw new Error(error.message);
-      return toWithdrawal((Array.isArray(data) ? data[0] : data) as WithdrawalRow);
+      const created = toWithdrawal((Array.isArray(data) ? data[0] : data) as WithdrawalRow);
+      if (!request.walletLinkId) return created;
+      // Pins the link the seller approved to this request, so it is paid to that account.
+      const { data: linked, error: linkError } = await supabaseAdmin
+        .from('seller_withdrawals')
+        .update({ wallet_link_id: request.walletLinkId })
+        .eq('id', created.id)
+        .select('*');
+      if (linkError) throw new Error(`Could not save the wallet link on the withdrawal: ${linkError.message}`);
+      const row = (linked || [])[0] as WithdrawalRow | undefined;
+      return row ? toWithdrawal(row) : { ...created, walletLinkId: request.walletLinkId };
+    },
+    async getAnbarrLink(ownerId) {
+      const { data, error } = await supabaseAdmin.from('seller_anbarr_links').select('*').eq('owner_id', ownerId).limit(1);
+      if (error) throw new Error(`Could not load the Anbarr Pay link: ${error.message}`);
+      const row = (data || [])[0] as AnbarrLinkRow | undefined;
+      return row ? toAnbarrLink(row) : null;
+    },
+    async saveAnbarrLink(link) {
+      const { error } = await supabaseAdmin.from('seller_anbarr_links').upsert(
+        {
+          owner_id: link.ownerId,
+          link_id: link.linkId,
+          status: link.status,
+          account: link.account,
+          account_handle: link.handle || null,
+          account_name: link.name || null,
+          requested_at: link.requestedAt,
+          updated_at: link.updatedAt,
+        },
+        { onConflict: 'owner_id' },
+      );
+      if (error) throw new Error(`Could not save the Anbarr Pay link: ${error.message}`);
     },
     async listAllWithdrawals(status) {
       let query = supabaseAdmin.from('seller_withdrawals').select('*').order('created_at', { ascending: true }).limit(500);
@@ -452,6 +548,7 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
 } {
   const credits = [...(seed.credits || [])];
   const withdrawals: Withdrawal[] = [];
+  const links = new Map<string, AnbarrLink>();
   let counter = 0;
   const available = (ownerId: string, sellerIds: string[]) =>
     credits.filter((c) => sellerIds.includes(c.sellerId)).reduce((s, c) => s + c.amountSLE, 0) -
@@ -477,6 +574,7 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
         id: `wd-${counter}`,
         ownerId,
         ...request,
+        walletLinkId: request.walletLinkId || '',
         status: 'pending',
         reference: '',
         note: '',
@@ -527,6 +625,13 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
         ...(update.status !== 'sending' ? { decidedAt: new Date().toISOString() } : {}),
       });
       return { ...withdrawal };
+    },
+    async getAnbarrLink(ownerId) {
+      const link = links.get(ownerId);
+      return link ? { ...link } : null;
+    },
+    async saveAnbarrLink(link) {
+      links.set(link.ownerId, { ...link });
     },
   };
 }

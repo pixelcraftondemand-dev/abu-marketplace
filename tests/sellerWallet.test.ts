@@ -37,13 +37,19 @@ test('the balance adds up every seller id the account owns, and nobody else', as
 test('a request takes money out of the balance at once, and a refusal puts it back', async () => {
   const store = setup();
   const ids = ['store-a', 'listing-b'];
+  const now = new Date().toISOString();
+  await store.saveAnbarrLink({
+    ownerId: 'owner-1', linkId: 'WLINK-1', status: 'approved', account: 'seller@example.com',
+    handle: '@seller', name: 'Seller', requestedAt: now, updatedAt: now,
+  });
   const withdrawal = await requestWithdrawal(store, 'owner-1', ids, {
     amountSLE: 120,
     destination: 'anbarr',
-    account: 'Seller@Example.com ',
+    account: 'Someone-Else@Example.com ',
   });
   assert.equal(withdrawal.status, 'pending');
-  assert.equal(withdrawal.account, 'seller@example.com');
+  assert.equal(withdrawal.account, '@seller', 'an Anbarr Pay withdrawal goes to the approved wallet only');
+  assert.equal(withdrawal.walletLinkId, 'WLINK-1');
   let summary = await walletSummary(store, 'owner-1', ids);
   assert.equal(summary.availableSLE, 380);
   assert.equal(summary.pendingSLE, 120);
@@ -95,7 +101,12 @@ test('requests are checked before anything is recorded', () => {
   assert.throws(() => parseWithdrawalRequest({ amountSLE: 5, destination: 'orange', account: '076123456' }, 100), /smallest/);
   assert.throws(() => parseWithdrawalRequest({ amountSLE: 150, destination: 'orange', account: '076123456' }, 100), /more than/);
   assert.throws(() => parseWithdrawalRequest({ amountSLE: 50, destination: 'orange', account: 'me@x.com' }, 100), /Orange Money number/);
-  assert.equal(parseWithdrawalRequest({ amountSLE: '50.456', destination: 'anbarr', account: '076123456' }, 100).amountSLE, 50.46);
+  assert.equal(parseWithdrawalRequest({ amountSLE: '50.456', destination: 'orange', account: '076123456' }, 100).amountSLE, 50.46);
+  assert.throws(() => parseWithdrawalRequest({ amountSLE: 50, destination: 'anbarr', account: '076123456' }, 100), /Connect your Anbarr Pay wallet first/);
+  const pending = { ownerId: 'o', linkId: 'WLINK-1', status: 'pending' as const, account: '076123456', handle: '', name: '', requestedAt: '', updatedAt: '' };
+  assert.throws(() => parseWithdrawalRequest({ amountSLE: 50, destination: 'anbarr' }, 100, pending), /Connect your Anbarr Pay wallet first/);
+  const approved = parseWithdrawalRequest({ amountSLE: 50, destination: 'anbarr' }, 100, { ...pending, status: 'approved', handle: '@a', name: 'A' });
+  assert.deepEqual([approved.account, approved.accountName, approved.walletLinkId], ['@a', 'A', 'WLINK-1']);
 });
 
 test('an account with nothing on sale has no wallet to send from', async () => {

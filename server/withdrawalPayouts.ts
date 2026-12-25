@@ -10,6 +10,10 @@ import { WalletError, type PayoutUpdate, type WalletStore, type Withdrawal } fro
  * The withdrawal id is the payout's Idempotency-Key and its reference, so asking again after a
  * lost answer never pays twice.
  *
+ * An Anbarr Pay wallet is paid only through the seller's approved wallet link
+ * (server/sellerAnbarrLink.ts). Without one, nothing is sent: the request stays `pending` with
+ * the reason, and goes out once the seller connects their wallet.
+ *
  *   Anbarr Pay processing  → withdrawal `sending`
  *   Anbarr Pay completed   → `paid`, seller told
  *   Anbarr Pay failed      → `failed`, money back in the seller's wallet, seller told
@@ -28,6 +32,9 @@ export interface PayoutClient {
   getPayout(payoutId: string): Promise<AnbarrPayout>;
   findPayoutByReference(reference: string): Promise<AnbarrPayout | null>;
 }
+
+/** Why an Anbarr Pay withdrawal is waiting: the seller has no approved wallet link. */
+export const NO_LINK_REASON = 'Waiting for the seller to connect their Anbarr Pay wallet in the Anbarr Pay app.';
 
 export interface AutoPayoutConfig {
   enabled: boolean;
@@ -115,6 +122,14 @@ export function createWithdrawalPayouts(deps: WithdrawalPayoutDeps) {
   async function send(withdrawal: Withdrawal): Promise<Withdrawal> {
     if (!client) throw new WalletError(503, 'Anbarr Pay is not set up on ABU, so this has to be sent by hand.');
     if (withdrawal.status !== 'pending') return withdrawal;
+    let walletLinkId: string | undefined;
+    if (withdrawal.destination === 'anbarr') {
+      const link = await store.getAnbarrLink(withdrawal.ownerId);
+      if (!link || link.status !== 'approved' || !link.linkId) {
+        return (await store.markPayoutRequested(withdrawal.id, NO_LINK_REASON)) ?? withdrawal;
+      }
+      walletLinkId = link.linkId;
+    }
     // Noted before asking, so a crash or a lost answer still leads back to the same payout.
     await store.markPayoutRequested(withdrawal.id, withdrawal.failureReason);
     try {
@@ -124,6 +139,7 @@ export function createWithdrawalPayouts(deps: WithdrawalPayoutDeps) {
         destination: withdrawal.destination,
         account: withdrawal.account,
         accountName: withdrawal.accountName,
+        walletLinkId,
         feeBearer: config().feeBearer,
       });
       return await apply(withdrawal, payout);
@@ -138,6 +154,15 @@ export function createWithdrawalPayouts(deps: WithdrawalPayoutDeps) {
         // Already paid under this reference (an earlier attempt whose answer was lost).
         const existing = await client.findPayoutByReference(withdrawal.id).catch(() => null);
         if (existing) return apply(withdrawal, existing);
+      }
+      if (walletLinkId && (err.status === 409 || err.status === 410 || err.status === 404) && /wallet link|linked/i.test(detailOf(err))) {
+        // Anbarr Pay no longer honours the link (revoked or the account closed): ask the seller to
+        // connect again, and keep the request until they do.
+        const link = await store.getAnbarrLink(withdrawal.ownerId);
+        if (link && link.linkId === walletLinkId) {
+          await store.saveAnbarrLink({ ...link, status: 'revoked', updatedAt: new Date().toISOString() });
+        }
+        return (await store.markPayoutRequested(withdrawal.id, NO_LINK_REASON)) ?? withdrawal;
       }
       if (sellerCanFix(err)) return failForSeller(withdrawal, detailOf(err));
       log('[wallet] Anbarr Pay did not take a payout; it stays for staff:', detailOf(err));

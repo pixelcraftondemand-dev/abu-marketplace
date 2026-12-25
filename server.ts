@@ -25,7 +25,8 @@ import {
   type Withdrawal,
   type WithdrawalStatus,
 } from './server/sellerWallet.js';
-import { createWithdrawalPayouts } from './server/withdrawalPayouts.js';
+import { createWithdrawalPayouts, NO_LINK_REASON } from './server/withdrawalPayouts.js';
+import { createSellerAnbarrLinks, publicAnbarrLink } from './server/sellerAnbarrLink.js';
 import { rankProducts } from './src/lib/search.js';
 import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/chatAi.js';
 import { assistantIntent, paymentSentence, pickArtisans, pickProductMatches, resultsBrief, wantsToSell } from './server/assistant.js';
@@ -365,6 +366,9 @@ const withdrawalPayouts = createWithdrawalPayouts({
     });
   },
 });
+
+/** Sellers connect their own Anbarr Pay wallet by approving ABU's request in the Anbarr Pay app. */
+const sellerAnbarrLinks = createSellerAnbarrLinks({ store: defaultWalletStore(), client: anbarrGateway });
 
 const paymentStore = defaultPaymentStore((orderId, status, method) => {
   const local = orders.find((order) => order.id === orderId);
@@ -2984,11 +2988,17 @@ installBookingRoutes(app, {
 // SELLER WALLET: earnings released by DealGuard, moved out on request (server/sellerWallet.ts)
 // ----------------------------------------------------
 
-/** Withdrawals of this seller still with Anbarr Pay, brought up to date before they look. */
-async function refreshSending(ownerId: string) {
+/**
+ * Withdrawals of this seller still with Anbarr Pay, brought up to date before they look, and
+ * Anbarr Pay requests that were waiting for the wallet link, once the seller has approved it.
+ */
+async function refreshSending(ownerId: string, linkApproved: boolean) {
   const store = defaultWalletStore();
-  const open = (await store.listWithdrawals(ownerId)).filter((w) => w.status === 'sending').slice(0, 5);
-  await Promise.all(open.map((w) => withdrawalPayouts.refresh(w)));
+  const open = (await store.listWithdrawals(ownerId))
+    .filter((w) => w.status === 'sending'
+      || (linkApproved && w.status === 'pending' && w.destination === 'anbarr' && w.failureReason === NO_LINK_REASON))
+    .slice(0, 5);
+  for (const w of open) await withdrawalPayouts.refresh(w);
 }
 
 function walletErrorResponse(res: Response, err: unknown, fallback: string) {
@@ -3002,12 +3012,14 @@ app.get('/api/merchant/wallet', async (req: Request, res: Response) => {
   try {
     const seller = await requireEarner(req, res);
     if (!seller) return;
-    await refreshSending(seller.actor.id).catch(() => undefined);
+    const link = await sellerAnbarrLinks.current(seller.actor.id).catch(() => null);
+    await refreshSending(seller.actor.id, link?.status === 'approved').catch(() => undefined);
     res.json({
       success: true,
       data: {
         ...(await walletSummary(defaultWalletStore(), seller.actor.id, seller.sellerIds)),
         autoPayouts: withdrawalPayouts.enabled(),
+        anbarrLink: publicAnbarrLink(link),
       },
     });
   } catch (err) {
@@ -3036,6 +3048,31 @@ app.post('/api/merchant/wallet/withdrawals', async (req: Request, res: Response)
     });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not send your request just now. Please try again.');
+  }
+});
+
+/** Seller: connect their Anbarr Pay wallet. Anbarr Pay asks them to approve it in its app. */
+app.post('/api/merchant/wallet/anbarr-link', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'wallet-anbarr-link', 5, 10 * 60 * 1000)) return;
+  try {
+    const seller = await requireEarner(req, res);
+    if (!seller) return;
+    const link = await sellerAnbarrLinks.connect(seller.actor.id, req.body);
+    res.status(201).json({ success: true, data: { anbarrLink: publicAnbarrLink(link) } });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
+  }
+});
+
+/** Seller: stop sending money to the connected Anbarr Pay wallet. */
+app.delete('/api/merchant/wallet/anbarr-link', async (req: Request, res: Response) => {
+  try {
+    const seller = await requireEarner(req, res);
+    if (!seller) return;
+    const link = await sellerAnbarrLinks.disconnect(seller.actor.id);
+    res.json({ success: true, data: { anbarrLink: publicAnbarrLink(link) } });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
   }
 });
 

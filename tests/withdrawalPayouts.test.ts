@@ -5,10 +5,21 @@ import {
   createAnbarrClient,
   payoutFromEvent,
   type AnbarrPayout,
+  type AnbarrWalletLink,
   type PayoutInput,
 } from '../server/anbarrPay.ts';
-import { decisionMessage, memoryWalletStore, requestWithdrawal, walletSummary, type Withdrawal } from '../server/sellerWallet.ts';
-import { autoPayoutConfig, createWithdrawalPayouts, type PayoutClient } from '../server/withdrawalPayouts.ts';
+import { createSellerAnbarrLinks, publicAnbarrLink } from '../server/sellerAnbarrLink.ts';
+import {
+  CONNECT_ANBARR_FIRST,
+  WalletError,
+  decisionMessage,
+  memoryWalletStore,
+  requestWithdrawal,
+  walletSummary,
+  type WalletStore,
+  type Withdrawal,
+} from '../server/sellerWallet.ts';
+import { NO_LINK_REASON, autoPayoutConfig, createWithdrawalPayouts, type PayoutClient } from '../server/withdrawalPayouts.ts';
 
 /**
  * Seller withdrawals paid through Anbarr Pay's payout API: once per withdrawal, the money back
@@ -23,8 +34,14 @@ class FakeAnbarr implements PayoutClient {
   payouts = new Map<string, AnbarrPayout>();
   /** What the next createPayout does. */
   next: 'processing' | 'completed' | AnbarrPayError = 'processing';
+  links = new Map<string, AnbarrWalletLink>();
   async createPayout(input: PayoutInput): Promise<AnbarrPayout> {
     this.calls.push(input);
+    if (input.destination === 'anbarr') {
+      const link = input.walletLinkId ? this.links.get(input.walletLinkId) : undefined;
+      if (!link) throw new AnbarrPayError('answered 404', 404, '', { error: 'Wallet link not found.' });
+      if (link.status !== 'approved') throw new AnbarrPayError('answered 409', 409, '', { error: 'That wallet link is not approved.' });
+    }
     const existing = [...this.payouts.values()].find((p) => p.reference === input.withdrawalId);
     if (existing) return existing; // the same Idempotency-Key replays
     if (this.next instanceof AnbarrPayError) throw this.next;
@@ -51,6 +68,30 @@ class FakeAnbarr implements PayoutClient {
   async findPayoutByReference(reference: string) {
     return [...this.payouts.values()].find((p) => p.reference === reference) ?? null;
   }
+  async createWalletLink(_account: string, reference: string): Promise<AnbarrWalletLink> {
+    const link: AnbarrWalletLink = {
+      id: `WLINK-${this.links.size + 1}`, status: 'pending', reference, handle: null, name: null, expiresAt: null,
+    };
+    this.links.set(link.id, link);
+    return { ...link };
+  }
+  async getWalletLink(id: string): Promise<AnbarrWalletLink> {
+    const link = this.links.get(id);
+    if (!link) throw new AnbarrPayError('not found', 404, '');
+    return { ...link };
+  }
+  async revokeWalletLink(id: string): Promise<AnbarrWalletLink> {
+    const link = this.links.get(id);
+    if (!link) throw new AnbarrPayError('not found', 404, '');
+    link.status = 'revoked';
+    return { ...link };
+  }
+  /** The seller answers the request in their Anbarr Pay app. */
+  answer(id: string, approve: boolean, handle = '@aminata') {
+    const link = this.links.get(id)!;
+    link.status = approve ? 'approved' : 'declined';
+    if (approve) Object.assign(link, { handle, name: 'Aminata Kamara' });
+  }
   settle(id: string, status: 'completed' | 'failed', failureReason: string | null = null) {
     const payout = { ...this.payouts.get(id)!, status, failureReason };
     this.payouts.set(id, payout);
@@ -73,9 +114,26 @@ function setup(opts: { feeBearer?: 'merchant' | 'recipient'; enabled?: boolean; 
     },
     log: () => undefined,
   });
+  const links = createSellerAnbarrLinks({ store, client: anbarr, log: () => undefined });
   const ask = (body: Record<string, unknown>) => requestWithdrawal(store, 'owner-1', IDS, body);
   const balance = async () => (await walletSummary(store, 'owner-1', IDS)).availableSLE;
-  return { store, anbarr, told, payouts, ask, balance };
+  /** The seller connects their wallet and approves it in the Anbarr Pay app. */
+  const connect = async (approve = true) => {
+    const link = await links.connect('owner-1', { account: '+232 77 123 456' });
+    anbarr.answer(link.linkId, approve);
+    return links.current('owner-1');
+  };
+  return { store, anbarr, told, payouts, links, ask, balance, connect };
+}
+
+async function linked(store: WalletStore, anbarr: FakeAnbarr) {
+  const remote = await anbarr.createWalletLink('+23277123456', 'abu-seller-owner-1');
+  anbarr.answer(remote.id, true);
+  const now = new Date().toISOString();
+  await store.saveAnbarrLink({
+    ownerId: 'owner-1', linkId: remote.id, status: 'approved', account: '+23277123456',
+    handle: '@aminata', name: 'Aminata Kamara', requestedAt: now, updatedAt: now,
+  });
 }
 
 test('configuration: off unless turned on, ABU pays the fee unless told the seller does', () => {
@@ -85,9 +143,12 @@ test('configuration: off unless turned on, ABU pays the fee unless told the sell
   assert.equal(createWithdrawalPayouts({ store: memoryWalletStore(), client: null, notify: async () => undefined }).enabled(), false);
 });
 
-test('to an Anbarr Pay wallet: paid at once and the seller is told', async () => {
+test('to an Anbarr Pay wallet: paid at once, through the approved link, and the seller is told', async () => {
   const app = setup();
-  const w = await app.ask({ amountSLE: 200, destination: 'anbarr', account: '+23277123456' });
+  await linked(app.store, app.anbarr);
+  const w = await app.ask({ amountSLE: 200, destination: 'anbarr', account: 'typed-but-ignored@example.com' });
+  assert.equal(w.account, '@aminata', 'the account comes from the link, not from what was typed');
+  assert.equal(w.walletLinkId, 'WLINK-1');
   const after = await app.payouts.send(w);
   assert.equal(after.status, 'paid');
   assert.equal(after.payoutId, 'PAYOUT-1');
@@ -95,6 +156,7 @@ test('to an Anbarr Pay wallet: paid at once and the seller is told', async () =>
   assert.equal(await app.balance(), 800);
   assert.equal(app.anbarr.calls[0].withdrawalId, w.id);
   assert.equal(app.anbarr.calls[0].feeBearer, 'merchant');
+  assert.equal(app.anbarr.calls[0].walletLinkId, 'WLINK-1');
   assert.deepEqual(app.told.map((x) => x.status), ['paid']);
   assert.match(decisionMessage(app.told[0]).body, /PAYOUT-1/);
 
@@ -140,10 +202,11 @@ test('Anbarr Pay could not send it: failed, the money is back, the seller is tol
   assert.doesNotMatch(seen.failureReason, /provider_/, 'the seller reads plain words');
 });
 
-test('a wallet or number that does not exist fails at once; ABU\'s own problems wait for staff', async () => {
+test('a number Anbarr Pay cannot pay fails at once; ABU\'s own problems wait for staff', async () => {
   const app = setup();
-  app.anbarr.next = new AnbarrPayError('Anbarr Pay POST answered 404', 404, '', { error: 'No Anbarr Pay wallet matches that phone, email or handle.' });
-  const missing = await app.payouts.send(await app.ask({ amountSLE: 50, destination: 'anbarr', account: 'nobody@example.com' }));
+  await linked(app.store, app.anbarr);
+  app.anbarr.next = new AnbarrPayError('Anbarr Pay POST answered 400', 400, '', { error: 'That Orange Money number cannot receive money.' });
+  const missing = await app.payouts.send(await app.ask({ amountSLE: 50, destination: 'orange', account: '076000000' }));
   assert.equal(missing.status, 'failed');
   assert.equal(await app.balance(), 1000);
 
@@ -202,6 +265,7 @@ test('staff cannot pay by hand what Anbarr Pay already has, but can once it fail
 
   // Without Anbarr Pay set up, a request ABU asked it to pay is not paid by hand blind.
   const blind = setup({ noClient: true });
+  await linked(blind.store, blind.anbarr);
   const asked = { ...(await blind.ask({ amountSLE: 10, destination: 'anbarr', account: '+23277123456' })), payoutRequestedAt: 'x' };
   await assert.rejects(blind.payouts.guardManualDecision(asked), /not set up/);
   await assert.rejects(blind.payouts.send(asked), /by hand/);
@@ -237,4 +301,101 @@ test('the client sends the withdrawal as the key and the reference, and reads pa
 
   assert.equal(payoutFromEvent({ id: 'evt', type: 'payout.failed', data: { id: 'PAYOUT-1', status: 'failed', reference: 'wd-1', failureReason: 'x' } })?.status, 'failed');
   assert.equal(payoutFromEvent({ id: 'evt', type: 'payment.succeeded', data: { sessionId: 'CHK' } }), null);
+});
+
+test('connecting a wallet: pending until the seller approves in the app, and nothing is sent before', async () => {
+  const app = setup();
+  await assert.rejects(app.ask({ amountSLE: 100, destination: 'anbarr', account: '+23277123456' }), (err: unknown) =>
+    err instanceof WalletError && err.status === 409 && err.message === CONNECT_ANBARR_FIRST);
+  assert.equal(app.anbarr.calls.length, 0);
+  await assert.rejects(app.links.connect('owner-1', { account: 'not a number' }), /phone number or email/);
+
+  const pending = await app.links.connect('owner-1', { account: '+232 77 123 456' });
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.account, '+23277123456');
+  assert.equal(app.anbarr.links.get(pending.linkId)!.reference, 'abu-seller-owner-1');
+  await assert.rejects(app.ask({ amountSLE: 100, destination: 'anbarr' }), /Connect your Anbarr Pay wallet first/);
+
+  app.anbarr.answer(pending.linkId, false);
+  assert.equal((await app.links.current('owner-1'))!.status, 'declined');
+
+  const approved = await app.connect();
+  assert.equal(approved!.status, 'approved');
+  assert.deepEqual(publicAnbarrLink(approved), {
+    status: 'approved', account: '+23277123456', handle: '@aminata', name: 'Aminata Kamara', requestedAt: approved!.requestedAt,
+  });
+  assert.equal(app.anbarr.links.get(pending.linkId)!.status, 'declined');
+  const w = await app.ask({ amountSLE: 100, destination: 'anbarr' });
+  assert.equal((await app.payouts.send(w)).status, 'paid');
+  assert.equal(app.anbarr.calls[0].walletLinkId, approved!.linkId);
+
+  // A new connection replaces the old one, which stops paying anyone.
+  const next = await app.links.connect('owner-1', { account: 'aminata@example.com' });
+  assert.equal(app.anbarr.links.get(approved!.linkId)!.status, 'revoked');
+  assert.equal(next.status, 'pending');
+});
+
+test('without an approved link an Anbarr Pay withdrawal waits, and goes once the seller connects again', async () => {
+  const app = setup();
+  const first = await app.connect();
+  const w = await app.ask({ amountSLE: 150, destination: 'anbarr' });
+  // The seller removes the wallet before ABU sends anything.
+  assert.equal((await app.links.disconnect('owner-1'))!.status, 'revoked');
+  assert.equal(app.anbarr.links.get(first!.linkId)!.status, 'revoked');
+
+  const held = await app.payouts.send(w);
+  assert.equal(held.status, 'pending');
+  assert.equal(held.failureReason, NO_LINK_REASON);
+  assert.equal(app.anbarr.calls.length, 0, 'nothing is asked of Anbarr Pay without a link');
+  assert.equal(await app.balance(), 850, 'the money stays set aside for the seller');
+  assert.equal(app.told.length, 0);
+
+  const again = await app.connect();
+  const paid = await app.payouts.send((await app.store.getWithdrawal(w.id))!);
+  assert.equal(paid.status, 'paid');
+  assert.equal(app.anbarr.calls[0].walletLinkId, again!.linkId);
+});
+
+test('a link Anbarr Pay stopped honouring holds the withdrawal and asks the seller to connect again', async () => {
+  const app = setup();
+  const link = await app.connect();
+  const w = await app.ask({ amountSLE: 80, destination: 'anbarr' });
+  // Revoked on Anbarr Pay's side (for example from the seller's app) without ABU knowing.
+  app.anbarr.links.get(link!.linkId)!.status = 'revoked';
+  const held = await app.payouts.send(w);
+  assert.equal(held.status, 'pending');
+  assert.equal(held.failureReason, NO_LINK_REASON);
+  assert.equal((await app.store.getAnbarrLink('owner-1'))!.status, 'revoked');
+  assert.equal(await app.balance(), 920);
+});
+
+test('the client pays a wallet only through a link and asks Anbarr Pay for links', async () => {
+  const seen: Array<{ url: string; init: RequestInit }> = [];
+  const fakeFetch = async (url: string, init: RequestInit) => {
+    seen.push({ url, init });
+    if (url.includes('/wallet-links')) {
+      const walletLink = { id: 'WLINK-1', status: init.method === 'DELETE' ? 'revoked' : 'pending', reference: 'abu-seller-o1', account: null, expiresAt: null };
+      return new Response(JSON.stringify({ walletLink }), { status: init.method === 'POST' ? 201 : 200 });
+    }
+    const payout = { id: 'PAYOUT-1', status: 'completed', amount: 50, fee: 0, debit: 50, reference: 'wd-2', metadata: null };
+    return new Response(JSON.stringify({ payout }), { status: 201 });
+  };
+  const client = createAnbarrClient(
+    { baseUrl: 'https://pay.example', apiKey: 'sk_anbarr_' + 'x'.repeat(40), webhookSecret: 'w'.repeat(40), returnUrl: 'https://abu.example/order', methods: ['anbarr'] },
+    fakeFetch,
+  );
+  await assert.rejects(
+    client.createPayout({ withdrawalId: 'wd-2', amountSLE: 50, destination: 'anbarr', account: '+23277123456', feeBearer: 'merchant' }),
+    /approved wallet link/,
+  );
+  assert.equal(seen.length, 0, 'nothing goes out without a link');
+  await client.createPayout({ withdrawalId: 'wd-2', amountSLE: 50, destination: 'anbarr', account: '@aminata', walletLinkId: 'WLINK-1', feeBearer: 'merchant' });
+  assert.deepEqual(JSON.parse(String(seen[0].init.body)).destination, { type: 'anbarr_wallet', linkId: 'WLINK-1' });
+
+  const link = await client.createWalletLink('+23277123456', 'abu-seller-o1');
+  assert.equal(link.status, 'pending');
+  assert.equal(seen[1].url, 'https://pay.example/api/v1/wallet-links');
+  assert.deepEqual(JSON.parse(String(seen[1].init.body)), { account: '+23277123456', reference: 'abu-seller-o1' });
+  assert.equal((await client.revokeWalletLink('WLINK-1')).status, 'revoked');
+  assert.equal(seen[2].init.method, 'DELETE');
 });

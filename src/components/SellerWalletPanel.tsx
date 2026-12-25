@@ -57,6 +57,7 @@ export const SellerWalletPanel: React.FC<{
   const [amount, setAmount] = useState('');
   const [sending, setSending] = useState(false);
   const [formError, setFormError] = useState('');
+  const [linking, setLinking] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -74,6 +75,48 @@ export const SellerWalletPanel: React.FC<{
     void load();
   }, [load]);
 
+  const link = wallet?.anbarrLink ?? null;
+  const linkApproved = link?.status === 'approved';
+  const linkPending = link?.status === 'pending';
+
+  // While the request waits in the seller's Anbarr Pay app, check now and then for their answer.
+  useEffect(() => {
+    if (!linkPending) return;
+    const timer = window.setInterval(() => {
+      api.getSellerWallet().then(setWallet).catch(() => undefined);
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [linkPending]);
+
+  const connectAnbarr = async () => {
+    if (linking) return;
+    setFormError('');
+    if (!account.trim()) return setFormError(t('Enter where to send the money.'));
+    setLinking(true);
+    try {
+      const next = await api.connectSellerAnbarrWallet(account.trim());
+      setWallet((current) => (current ? { ...current, anbarrLink: next } : current));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : t('Could not send your request'));
+    } finally {
+      setLinking(false);
+    }
+  };
+
+  const disconnectAnbarr = async () => {
+    if (linking) return;
+    setFormError('');
+    setLinking(true);
+    try {
+      const next = await api.disconnectSellerAnbarrWallet();
+      setWallet((current) => (current ? { ...current, anbarrLink: next } : current));
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : t('Could not send your request'));
+    } finally {
+      setLinking(false);
+    }
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!wallet || sending) return;
@@ -84,10 +127,16 @@ export const SellerWalletPanel: React.FC<{
       return setFormError(t('The smallest amount you can send is {amount}.', { amount: money(wallet.minWithdrawalSLE) }));
     }
     if (value > wallet.availableSLE) return setFormError(t('That is more than your wallet holds.'));
-    if (!account.trim()) return setFormError(t('Enter where to send the money.'));
+    if (destination !== 'anbarr' && !account.trim()) return setFormError(t('Enter where to send the money.'));
     setSending(true);
     try {
-      const result = await api.requestSellerWithdrawal({ amountSLE: value, destination, account, accountName });
+      // An Anbarr Pay withdrawal goes to the wallet the seller approved; ABU ignores what is typed.
+      const result = await api.requestSellerWithdrawal({
+        amountSLE: value,
+        destination,
+        account: destination === 'anbarr' ? '' : account,
+        accountName: destination === 'anbarr' ? '' : accountName,
+      });
       setWallet(result.wallet);
       if (result.withdrawal.status === 'failed') {
         // Anbarr Pay turned the number or wallet down; the money is already back in the wallet.
@@ -177,21 +226,66 @@ export const SellerWalletPanel: React.FC<{
             </button>
           ))}
         </div>
-        <label className="block text-sm">
-          <span className="mb-1 block font-bold">{t(hint)}</span>
-          <input
-            value={account}
-            onChange={(event) => setAccount(event.target.value)}
-            maxLength={120}
-            inputMode={destination === 'anbarr' ? 'email' : 'tel'}
-            autoComplete={destination === 'anbarr' ? 'email' : 'tel'}
-            className={fieldClass}
-          />
-        </label>
-        <label className="block text-sm">
-          <span className="mb-1 block font-bold">{t('Name on the account (optional)')}</span>
-          <input value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={120} className={fieldClass} />
-        </label>
+        {destination === 'anbarr' && linkApproved && link ? (
+          <div className="flex items-center gap-2 rounded border border-emerald-300 bg-emerald-50 p-3 text-sm dark:border-emerald-700 dark:bg-emerald-950/40">
+            <Check className="h-4 w-4 shrink-0 text-emerald-700 dark:text-emerald-300" />
+            <div className="min-w-0 flex-1">
+              <p className="truncate font-bold text-[#1A242D] dark:text-slate-100">{link.handle}</p>
+              {link.name && <p className="truncate text-xs text-slate-600 dark:text-slate-300">{link.name}</p>}
+            </div>
+            <button
+              type="button"
+              onClick={() => void disconnectAnbarr()}
+              disabled={linking}
+              className="h-8 shrink-0 rounded border border-slate-300 px-2 text-xs font-bold disabled:opacity-50 dark:border-slate-700"
+            >
+              {t('Remove')}
+            </button>
+          </div>
+        ) : destination === 'anbarr' && linkPending ? (
+          <div className="flex items-center gap-2 rounded border border-amber-300 bg-amber-50 p-3 text-sm dark:border-amber-700 dark:bg-amber-950/40" role="status">
+            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-700 dark:text-amber-300" />
+            <p className="min-w-0 flex-1 font-bold text-amber-900 dark:text-amber-100">{t('Approve in your Anbarr Pay app with your PIN')}</p>
+            <button
+              type="button"
+              onClick={() => void disconnectAnbarr()}
+              disabled={linking}
+              className="h-8 shrink-0 rounded border border-slate-300 px-2 text-xs font-bold disabled:opacity-50 dark:border-slate-700"
+            >
+              {t('Cancel')}
+            </button>
+          </div>
+        ) : (
+          <>
+            <label className="block text-sm">
+              <span className="mb-1 block font-bold">{t(hint)}</span>
+              <input
+                value={account}
+                onChange={(event) => setAccount(event.target.value)}
+                maxLength={120}
+                inputMode={destination === 'anbarr' ? 'email' : 'tel'}
+                autoComplete={destination === 'anbarr' ? 'email' : 'tel'}
+                className={fieldClass}
+              />
+            </label>
+            {destination === 'anbarr' ? (
+              <button
+                type="button"
+                onClick={() => void connectAnbarr()}
+                disabled={linking}
+                className="inline-flex h-10 w-full items-center justify-center gap-2 rounded border border-[#0B3B60] font-bold text-[#0B3B60] disabled:opacity-50 dark:border-slate-500 dark:text-slate-100"
+              >
+                {linking ? <Loader2 className="h-4 w-4 animate-spin" /> : <Wallet className="h-4 w-4" />}
+                {t('Send to my Anbarr Pay app')}
+              </button>
+            ) : (
+              <label className="block text-sm">
+                <span className="mb-1 block font-bold">{t('Name on the account (optional)')}</span>
+                <input value={accountName} onChange={(event) => setAccountName(event.target.value)} maxLength={120} className={fieldClass} />
+              </label>
+            )}
+          </>
+        )}
         <label className="block text-sm">
           <span className="mb-1 block font-bold">{t('Amount (SLE)')}</span>
           <div className="flex gap-2">
@@ -219,7 +313,7 @@ export const SellerWalletPanel: React.FC<{
         )}
         <button
           type="submit"
-          disabled={sending || wallet.availableSLE < wallet.minWithdrawalSLE}
+          disabled={sending || wallet.availableSLE < wallet.minWithdrawalSLE || (destination === 'anbarr' && !linkApproved)}
           className="inline-flex h-11 w-full items-center justify-center gap-2 rounded bg-[#00875A] font-extrabold text-white transition-colors hover:bg-[#007049] disabled:opacity-50"
         >
           {sending ? <Loader2 className="h-4 w-4 animate-spin" /> : <ArrowUpRight className="h-4 w-4" />}
