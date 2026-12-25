@@ -565,7 +565,11 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
       return sellerIds.reduce((sum, id) => sum + (seed.held?.[id] || 0), 0);
     },
     async listWithdrawals(ownerId) {
-      return withdrawals.filter((w) => w.ownerId === ownerId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      // Copies, as Supabase would hand back: a caller must not see later changes in what it read.
+      return withdrawals
+        .filter((w) => w.ownerId === ownerId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .map((w) => ({ ...w }));
     },
     async requestWithdrawal(ownerId, sellerIds, request) {
       if (request.amountSLE > round2(available(ownerId, sellerIds))) throw new Error('WALLET_INSUFFICIENT');
@@ -589,7 +593,7 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
       return withdrawal;
     },
     async listAllWithdrawals(status) {
-      return withdrawals.filter((w) => !status || w.status === status);
+      return withdrawals.filter((w) => !status || w.status === status).map((w) => ({ ...w }));
     },
     async decideWithdrawal(id, decision) {
       const withdrawal = withdrawals.find((w) => w.id === id && w.status === 'pending');
