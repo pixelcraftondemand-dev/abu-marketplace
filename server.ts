@@ -147,6 +147,7 @@ import {
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
 import { installBookingRoutes } from './server/bookingRoutes.js';
+import { installBulkOrderRoutes } from './server/bulkOrderRoutes.js';
 import { createServiceJobs, tellJob } from './server/serviceJobs.js';
 import { honestService, serviceScores } from './server/serviceReviews.js';
 import { validateItem } from './src/lib/itemForm.js';
@@ -2479,6 +2480,24 @@ app.delete('/api/merchant/products/:id', async (req: Request, res: Response) => 
   }
 });
 
+/**
+ * Tells the buyer their parcel moved: the in-app milestone now, and an email once it is on
+ * its way or delivered. Single and bulk updates both come through here, so a buyer hears
+ * the same thing however many orders the seller moved at once.
+ */
+async function announceFulfillment(
+  orderId: string,
+  status: FulfillmentStatus,
+  rider?: { name: string; phone: string },
+): Promise<void> {
+  if (status === 'dispatched' || status === 'delivered') {
+    afterReply(notifyBuyerOfOrderStatus(orderId, status, rider), 'buyer status email');
+  }
+  if (status === 'packed' || status === 'dispatched' || status === 'delivered') {
+    await notifyBuyerOfMilestone(orderId, status).catch(() => null);
+  }
+}
+
 // Merchant: mark their own lines of an order as dispatched or delivered.
 app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
@@ -2488,29 +2507,9 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
     const status = String(req.body?.status || '') as FulfillmentStatus;
     const riderName = sanitizeText(req.body?.riderName, 120);
     const riderPhone = sanitizePhone(req.body?.riderPhone);
-    const result = await updateOrderFulfillment(
-      live.sellerIds,
-      req.params.orderId,
-      status,
-      riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
-      { id: live.actor.id },
-    );
-    if (result.changed && (status === 'dispatched' || status === 'delivered')) {
-      afterReply(
-        notifyBuyerOfOrderStatus(
-          req.params.orderId,
-          status,
-          riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined,
-        ),
-        'buyer status email',
-      );
-    }
-    if (result.changed && (status === 'packed' || status === 'dispatched' || status === 'delivered')) {
-      await notifyBuyerOfMilestone(
-        req.params.orderId,
-        status === 'packed' ? 'packed' : status === 'delivered' ? 'delivered' : 'dispatched',
-      ).catch(() => null);
-    }
+    const rider = riderName && riderPhone ? { name: riderName, phone: riderPhone } : undefined;
+    const result = await updateOrderFulfillment(live.sellerIds, req.params.orderId, status, rider, { id: live.actor.id });
+    if (result.changed) await announceFulfillment(req.params.orderId, status, rider);
     res.json({
       success: true,
       message: !result.changed
@@ -2530,6 +2529,14 @@ app.patch('/api/merchant/orders/:orderId/status', async (req: Request, res: Resp
       error: err instanceof Error ? err.message : 'Could not update the order',
     });
   }
+});
+
+/** Seller: pack or send out many orders at once, with the same checks (server/bulkOrderRoutes.ts). */
+installBulkOrderRoutes(app, {
+  requireSeller,
+  advance: (sellerIds, orderId, status, rider, actor) => updateOrderFulfillment(sellerIds, orderId, status, rider, actor),
+  announce: announceFulfillment,
+  placeName: (destinationId) => ORDER_DESTINATIONS.find((place) => place.id === destinationId)?.name || destinationId,
 });
 
 /** Seller: they cannot send their part of an order. The buyer gets that part of their money back. */

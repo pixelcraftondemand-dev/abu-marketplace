@@ -33,7 +33,7 @@ const COLOURS: Partial<Record<SaleState, string>> = {
 const PLAIN = 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300';
 
 /** Where a sale stands, at a glance. */
-export const SaleStatus: React.FC<{ sale: MerchantSaleRow }> = ({ sale }) => {
+export const SaleStatus: React.FC<{ sale: Pick<MerchantSaleRow, 'status' | 'orderStatus' | 'awaitingPayment'> }> = ({ sale }) => {
   const state = saleState(sale);
   return (
     <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${COLOURS[state] || PLAIN}`}>
