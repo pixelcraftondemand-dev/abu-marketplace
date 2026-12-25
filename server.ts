@@ -72,7 +72,7 @@ import {
   notifyBuyerOfMilestone,
   parseNotificationCategory,
 } from './server/notifications.js';
-import { verifyDeliveryKey, nextDeliveryKeyAttempt } from './server/escrow.js';
+import { deliveryKeyLength, normaliseDeliveryKey, verifyDeliveryKey, nextDeliveryKeyAttempt } from './server/escrow.js';
 import { listDisputes } from './server/disputes.js';
 import { OrderFlowError, createOrderFlow, isDelivered, refusal, type CancelResult } from './server/orderFlow.js';
 import {
@@ -454,7 +454,7 @@ function payerEmail(orderId: string, ...candidates: Array<string | null | undefi
  * orders get it only once the money has arrived (or the buyer switched to cash), so nobody
  * is told an order is confirmed while its payment is still failing.
  */
-async function sendStoredOrderReceipt(orderId: string): Promise<void> {
+async function sendStoredOrderReceipt(orderId: string, extras: { deliveryKey?: string } = {}): Promise<void> {
   if (!isSupabaseConfigured()) return;
   const { data: row, error } = await supabaseAdmin
     .from('orders')
@@ -476,6 +476,7 @@ async function sendStoredOrderReceipt(orderId: string): Promise<void> {
     destinationName: order.destination?.name || 'Sierra Leone',
     itemCount: order.items.reduce((sum, line) => sum + line.quantity, 0),
     currency: order.currency,
+    deliveryKey: extras.deliveryKey ?? null,
   });
 }
 
@@ -1548,9 +1549,9 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
   if (!rawKey || typeof rawKey !== 'string') {
     return res.status(400).json({ success: false, error: 'Delivery key is required' });
   }
-  const key = rawKey.trim().toUpperCase();
-  if (!/^[A-Z0-9]{5}$/.test(key)) {
-    return res.status(400).json({ success: false, error: 'Enter the 5-character delivery key' });
+  const key = normaliseDeliveryKey(rawKey);
+  if (!/^[A-Z0-9]{5,6}$/.test(key)) {
+    return res.status(400).json({ success: false, error: 'Enter the 6-character delivery key' });
   }
   
   const { data: order, error } = await supabaseAdmin
@@ -1618,27 +1619,64 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
   if (!order.delivery_key_hash || !order.delivery_key_salt) {
     return res.status(400).json({ success: false, error: 'No delivery key has been generated for this order' });
   }
-  
+
+  // A key of the wrong length is a typing slip, not a guess: say so without using up an attempt.
+  const expectedLength = deliveryKeyLength(order.delivery_key_salt);
+  if (key.length !== expectedLength) {
+    return res.status(400).json({
+      success: false,
+      error: `This order's delivery key has ${expectedLength} characters. Check it with the buyer and type it again.`,
+      keyLength: expectedLength,
+    });
+  }
+
   // Verify the key
   const isCorrect = verifyDeliveryKey(key, order.delivery_key_salt, order.delivery_key_hash);
-  
+  const enteredBy = isBuyer ? 'buyer' : isRider ? 'rider' : 'seller';
+
   if (!isCorrect) {
-    const attempt = nextDeliveryKeyAttempt(order.delivery_key_attempts || 0);
-    const updateData: Record<string, any> = {
-      delivery_key_attempts: attempt.attempts,
-    };
-    
-    // Lock after 5 wrong attempts
-    if (attempt.lockedUntil) {
-      updateData.delivery_key_locked_until = attempt.lockedUntil;
+    // Count the wrong key atomically: the update only lands if nobody else counted one in
+    // between, so several requests at once cannot each get the same "attempts left".
+    let attempt = nextDeliveryKeyAttempt(order.delivery_key_attempts || 0);
+    let seenAttempts = order.delivery_key_attempts || 0;
+    for (let tries = 0; tries < 5; tries += 1) {
+      const updateData: Record<string, any> = { delivery_key_attempts: attempt.attempts };
+      // Lock after 5 wrong attempts
+      if (attempt.lockedUntil) updateData.delivery_key_locked_until = attempt.lockedUntil;
+      const { data: counted, error: countError } = await supabaseAdmin
+        .from('orders')
+        .update(updateData)
+        .eq('id', orderId)
+        .eq('delivery_key_attempts', seenAttempts)
+        .select('id');
+      if (countError || counted?.length) break;
+      const { data: fresh } = await supabaseAdmin
+        .from('orders')
+        .select('delivery_key_attempts')
+        .eq('id', orderId)
+        .maybeSingle();
+      seenAttempts = Number(fresh?.delivery_key_attempts) || 0;
+      attempt = nextDeliveryKeyAttempt(seenAttempts);
     }
-    
-    await supabaseAdmin
-      .from('orders')
-      .update(updateData)
-      .eq('id', orderId);
-    
-    // Notify buyer and admin on lockout
+
+    // Leave a trace of every wrong key and every lockout (never the key that was typed).
+    console.warn('[dealguard] wrong delivery key', {
+      orderId,
+      enteredBy,
+      attempts: attempt.attempts,
+      lockedUntil: attempt.lockedUntil,
+    });
+    const { error: logError } = await supabaseAdmin.from('escrow_audit_log').insert({
+      event_type: attempt.lockedUntil ? 'key_locked' : 'key_wrong',
+      order_id: orderId,
+      actor_id: authUser?.id ?? null,
+      actor_role: enteredBy,
+      metadata: { attempts: attempt.attempts, lockedUntil: attempt.lockedUntil },
+    });
+    // Until the migration that allows these two events is applied, the log line above is the record.
+    if (logError) console.warn('[dealguard] could not log the wrong key:', logError.message);
+
+    // Notify the buyer on lockout
     if (attempt.lockedUntil) {
       if (order.buyer_id) {
         await createNotification(
@@ -2672,7 +2710,7 @@ app.post('/api/rider/orders/:orderId/confirm', async (req: Request, res: Respons
       return res.status(409).json({
         success: false,
         code: 'DELIVERY_KEY_REQUIRED',
-        error: 'This order is protected by DealGuard. Ask the buyer for their 5-character delivery key and type it in.',
+        error: 'This order is protected by DealGuard. Ask the buyer for their delivery key and type it in.',
       });
     }
     const result = await orderFlow.confirmDelivery(req.params.orderId, { by: 'rider' });

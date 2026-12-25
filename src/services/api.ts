@@ -291,6 +291,8 @@ export interface MerchantSaleRow {
   orderStatus?: string;
   /** DealGuard is holding the buyer's payment until delivery. */
   paymentHeld?: boolean;
+  /** How many characters the buyer's delivery key has: 6, or 5 for an older order. */
+  keyLength?: number;
   riderPhone?: string;
   /** Opens this delivery on the rider's phone, while there is one to make. */
   riderCode?: string;
@@ -390,6 +392,8 @@ export interface RiderRun {
   collectSLE: number | null;
   /** DealGuard holds the payment, so only the buyer's key closes this delivery. */
   needsKey: boolean;
+  /** How many characters the buyer's delivery key has: 6, or 5 for an older order. */
+  keyLength?: number;
   /** Who the parcel is collected from. */
   sellers: Array<{ name: string; phone: string; place: string }>;
   dispatchedAt: string | null;
@@ -766,7 +770,7 @@ export const api = {
   },
 
   /**
-   * Confirms a handover with the buyer's 5-character key. A seller who brings the parcel sends
+   * Confirms a handover with the buyer's 6-character key (5 on older orders). A seller who brings the parcel sends
    * their session; a rider on the road needs none and gives the delivery's own code instead.
    * `complete` is false while another seller's part is still coming.
    */

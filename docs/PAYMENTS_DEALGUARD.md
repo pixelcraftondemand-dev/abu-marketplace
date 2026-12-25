@@ -56,7 +56,16 @@ Money is never left held forever. A sweep runs regularly (hourly inside the Node
 - if a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money to the seller (`auto_release` in `escrow_audit_log`);
 - an open dispute keeps the money held until support decides.
 
-The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: the rider must enter the buyer's 5-character key.
+The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: the rider must enter the buyer's 6-character key.
+
+## The delivery key
+
+- **What it is.** Six characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`: capital letters and digits without 0, O, 1, I and L, which are easy to misread at the door. Made with Node's `crypto.randomInt` when the payment is secured (about 887 million possible keys). Keys issued before the change have five characters and still work; a six-character key's salt starts with `k6.`, which is how the server knows the length.
+- **Where the buyer sees it.** In the "Payment received" notification, in the order confirmation email, and behind "Show my delivery key" on their order tracker. Sellers and riders never receive it.
+- **How it is stored.** Only a salted SHA-256 hash (`delivery_key_hash`, `delivery_key_salt`). The plain key is in the buyer's own notification and email, nowhere else.
+- **Who enters it.** The rider on the rider screen, the seller if they deliver in person, or the buyer. A correct key marks the delivery done and releases the hold to the seller at once through `orderFlow.confirmDelivery`.
+- **Wrong keys.** A key of the wrong length is refused without counting. Five wrong keys lock the order for 15 minutes and notify the buyer; after that each further wrong key locks it again. Every wrong key and lockout is logged (`key_wrong`, `key_locked` in `escrow_audit_log`, plus a server log line), and the verify route is rate limited per address, which Fraud Watch reports as key guessing.
+- **Buyer confirmation and the 3 days.** The buyer can still confirm receipt themselves, which also releases the money. The 3-day automatic release only applies to a delivery recorded without the key, and an open dispute stops it.
 
 Note: Vercel's Hobby plan runs crons only once a day; hourly needs Pro. A daily run still works, just later.
 

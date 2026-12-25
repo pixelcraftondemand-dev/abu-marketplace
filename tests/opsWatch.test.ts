@@ -39,7 +39,12 @@ test('each kind of attack is recognised', () => {
   assert.deepEqual(signalsFor(seen({ status: 401, authCode: 'token-expired' })), [], 'an expired session is not an attack');
   assert.deepEqual(signalsFor(seen({ path: '/api/admin/orders', status: 403 })), ['admin_probe']);
   assert.deepEqual(signalsFor(seen({ status: 429 })), ['rate_limited']);
-  assert.deepEqual(signalsFor(seen({ path: '/api/orders/o1/delivery-key/verify', method: 'POST', status: 429 })), ['key_guess']);
+  assert.deepEqual(signalsFor(seen({ path: '/api/orders/o1/verify-delivery-key', method: 'POST', status: 429 })), ['key_guess']);
+  assert.deepEqual(
+    signalsFor(seen({ path: '/api/orders/o1/delivery-key', status: 429 })),
+    ['rate_limited'],
+    'a buyer opening their own key too often is not guessing',
+  );
   assert.deepEqual(signalsFor(seen({ method: 'POST', path: '/api/payments/anbarr/webhook', status: 401 })), ['bad_webhook']);
   assert.deepEqual(signalsFor(seen({ method: 'POST', path: '/api/orders', status: 201 })), ['order']);
   assert.deepEqual(signalsFor(seen({ method: 'POST', path: '/api/orders/o1/cancel', status: 200 })), ['cancel']);

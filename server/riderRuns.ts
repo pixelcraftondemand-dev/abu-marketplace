@@ -1,4 +1,5 @@
 import crypto from 'crypto';
+import { deliveryKeyLength } from './escrow.js';
 import { orderStep } from './orderFlow.js';
 import { sellersByIds } from './sellers.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
@@ -46,6 +47,8 @@ export interface RiderRun {
   collectSLE: number | null;
   /** DealGuard holds the payment, so only the buyer's key closes this delivery. */
   needsKey: boolean;
+  /** How many characters the buyer's key has: 6, or 5 for a key issued before the change. */
+  keyLength: number;
   /** Who the parcel is collected from. */
   sellers: Array<{ name: string; phone: string; place: string }>;
   dispatchedAt: string | null;
@@ -68,7 +71,7 @@ export async function listRiderRuns(wanted: unknown): Promise<RiderRun[]> {
     .from('orders')
     .select(
       'id, tracking_number, recipient_name, phone, destination_id, street_address, landmark, order_status, payment_method, ' +
-        'total_sle, delivery_key_hash, dispatched_at, delivered_at, created_at',
+        'total_sle, delivery_key_hash, delivery_key_salt, dispatched_at, delivered_at, created_at',
     )
     .eq('kind', 'goods')
     .in('tracking_number', [...codes.keys()])
@@ -108,6 +111,7 @@ export async function listRiderRuns(wanted: unknown): Promise<RiderRun[]> {
       currency: currencyOf(destinationCountry(order.destination_id)),
       collectSLE: (order.payment_method || 'cash') === 'cash' ? Number(order.total_sle) || 0 : null,
       needsKey: Boolean(order.delivery_key_hash),
+      keyLength: deliveryKeyLength(order.delivery_key_salt),
       sellers: [...new Set(own.map((line) => line.store_id))].flatMap((id) => {
         const seller = id ? sellers.get(id) : undefined;
         return seller ? [{ name: seller.name, phone: seller.phone, place: seller.place }] : [];
