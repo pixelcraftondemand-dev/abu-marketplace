@@ -32,7 +32,7 @@ const IDS = ['store-a'];
 class FakeAnbarr implements PayoutClient {
   calls: PayoutInput[] = [];
   payouts = new Map<string, AnbarrPayout>();
-  /** What the next createPayout does. */
+  /** What the next mobile money createPayout does. A wallet payout completes at once, as in Anbarr Pay. */
   next: 'processing' | 'completed' | AnbarrPayError = 'processing';
   links = new Map<string, AnbarrWalletLink>();
   async createPayout(input: PayoutInput): Promise<AnbarrPayout> {
@@ -49,7 +49,7 @@ class FakeAnbarr implements PayoutClient {
     const fee = mobile ? Math.round(input.amountSLE) / 100 : 0;
     const payout: AnbarrPayout = {
       id: `PAYOUT-${this.payouts.size + 1}`,
-      status: this.next,
+      status: mobile ? this.next : 'completed',
       amount: mobile && input.feeBearer === 'recipient' ? input.amountSLE - fee : input.amountSLE,
       fee,
       debit: mobile && input.feeBearer === 'merchant' ? input.amountSLE + fee : input.amountSLE,

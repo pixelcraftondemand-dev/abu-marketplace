@@ -107,14 +107,16 @@ export function createWithdrawalPayouts(deps: WithdrawalPayoutDeps) {
       log('[wallet] a second Anbarr Pay payout for one withdrawal was ignored', { withdrawal: withdrawal.id, payout: payout.id });
       return withdrawal;
     }
+    const before = withdrawal.status;
     const changed = await store.applyPayout(withdrawal.id, updateFor(payout));
-    await notifyIfFinal(withdrawal.status, changed);
+    await notifyIfFinal(before, changed);
     return changed ?? (await store.getWithdrawal(withdrawal.id)) ?? withdrawal;
   }
 
   async function failForSeller(withdrawal: Withdrawal, reason: string): Promise<Withdrawal> {
+    const before = withdrawal.status;
     const changed = await store.applyPayout(withdrawal.id, { status: 'failed', payoutId: '', feeSLE: 0, failureReason: reason });
-    await notifyIfFinal(withdrawal.status, changed);
+    await notifyIfFinal(before, changed);
     return changed ?? (await store.getWithdrawal(withdrawal.id)) ?? withdrawal;
   }
 
