@@ -389,6 +389,7 @@ export interface PropertyListing {
   ownerType: 'agency' | 'owner' | 'dealer';
   phone: string;
   whatsapp?: string;
+  /** Only from real customers: 0 stars and 0 reviews until somebody leaves one. */
   rating: number;
   reviews: number;
   isVerified: boolean;

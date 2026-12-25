@@ -990,7 +990,6 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["All credits", "Tous les crédits", "Todos os créditos"],
   ["Close listing", "Fermer l’annonce", "Fechar o anúncio"],
   ["Photo {0} of {length}", "Photo {0} sur {length}", "Foto {0} de {length}"],
-  ["reviews)", "avis)", "avaliações)"],
   ["Agency", "Agence", "Agência"],
   ["Dealer", "Concessionnaire", "Stand"],
   ["Owner", "Propriétaire", "Proprietário"],

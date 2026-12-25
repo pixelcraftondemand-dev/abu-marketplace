@@ -974,7 +974,6 @@ export const DICTIONARY: Record<string, string> = {
  "All credits": "Dukkan godiya",
  "Close listing": "Rufe talla",
  "Photo {0} of {length}": "Hoto {0} na {length}",
- "reviews)": "bita)",
  "Agency": "Hukuma",
  "Dealer": "Mai sayarwa",
  "Owner": "Mai mallaka",

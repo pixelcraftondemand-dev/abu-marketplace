@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { honestListing, productShareUrl, withProductPreview } from '../server/listings.ts';
+import { PROPERTY_LISTINGS } from '../src/data/propertyListings.ts';
 import type { Product } from '../src/types.ts';
 
 /**
@@ -75,4 +76,12 @@ test('a listing without a photo previews the ABU card, and titles are escaped', 
   assert.match(html, /og:image" content="https:\/\/www\.abumarketplace\.shop\/icons\/share\.png"/);
   assert.match(html, /Rice &amp; &quot;beans&quot; &lt;50kg&gt;/);
   assert.equal(productShareUrl('https://abumarketplace.shop/', 'a b'), 'https://abumarketplace.shop/p/a%20b');
+});
+
+test('property and vehicle listings carry no stars or reviews nobody gave', () => {
+  assert.ok(PROPERTY_LISTINGS.length > 0);
+  for (const listing of PROPERTY_LISTINGS) {
+    assert.equal(listing.rating, 0, `${listing.id} shows a made-up score`);
+    assert.equal(listing.reviews, 0, `${listing.id} shows made-up reviews`);
+  }
 });

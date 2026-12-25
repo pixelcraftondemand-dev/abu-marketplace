@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { ListingImage, ListingKind, PropertyListing } from '../types';
 import { PROPERTY_LISTINGS, PRICE_UNIT_LABELS } from '../data/propertyListings';
+import { StarSummary } from './ServiceReviews';
 import { ListingMedia } from './ListingArtwork';
 import { fieldsMatchQuery } from '../lib/search';
 import { getListingImages, resolveListingImageUrl } from '../data/listingImages';
@@ -131,8 +132,10 @@ const ListingCard: React.FC<{ listing: PropertyListing; onOpen: () => void }> = 
             </div>
           </div>
           <div className="flex items-center gap-1 text-[11px] text-[#1A242D] dark:text-slate-200 font-semibold">
-            <Star className="w-3 h-3 text-[#D84315] fill-[#D84315]" />
-            {listing.rating.toFixed(1)}
+            <Star
+              className={`w-3 h-3 ${listing.reviews > 0 ? 'text-[#D84315] fill-[#D84315]' : 'text-[#c1c8cf] dark:text-slate-600'}`}
+            />
+            {(listing.reviews > 0 ? listing.rating : 0).toFixed(1)}
             <span className="text-[#5B6773] dark:text-slate-400 font-normal">({listing.reviews})</span>
           </div>
         </div>
@@ -267,10 +270,7 @@ const ListingDetailModal: React.FC<{
                   <MapPin className="w-3.5 h-3.5" />
                   {listing.area}, {listing.district}, {listing.province}
                 </span>
-                <span className="flex items-center gap-1">
-                  <Star className="w-3.5 h-3.5 text-[#D84315] fill-[#D84315]" />
-                  {listing.rating.toFixed(1)} ({listing.reviews}{' '}{t('reviews)')}
-                </span>
+                <StarSummary rating={listing.rating} count={listing.reviews} />
                 <span className="flex items-center gap-1">
                   <Building2 className="w-3.5 h-3.5" />
                   {listing.ownerName} · {listing.ownerType === 'agency' ? t('Agency') : listing.ownerType === 'dealer' ? t('Dealer') : t('Owner')}
@@ -543,7 +543,7 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
               <option value="featured">{t('Sort: Featured')}</option>
               <option value="price-asc">{t('Price: low to high')}</option>
               <option value="price-desc">{t('Price: high to low')}</option>
-              <option value="rating">{t('Highest rated')}</option>
+              {listings.some((listing) => listing.reviews > 0) && <option value="rating">{t('Highest rated')}</option>}
             </select>
 
             <button

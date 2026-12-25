@@ -974,7 +974,6 @@ export const DICTIONARY: Record<string, string> = {
  "All credits": "Njettaari fof",
  "Close listing": "Uddit doggol",
  "Photo {0} of {length}": "Natal {0} e nder {length}",
- "reviews)": "miijooji)",
  "Agency": "Kawtal",
  "Dealer": "Nyottowo",
  "Owner": "Joom mum",
