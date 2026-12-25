@@ -34,7 +34,8 @@ function setup(settings: AnbarrRequirementSettings, options: { now?: number; lin
 }
 
 test('the rule is on unless switched off, and a bare date starts at midnight UTC', () => {
-  assert.deepEqual(readRequirement({}), { enabled: true, graceUntil: null, invalidGrace: false });
+  assert.deepEqual(readRequirement({}), { enabled: true, graceUntil: GRACE, invalidGrace: false });
+  assert.deepEqual(readRequirement({ graceUntil: 'none' }), { enabled: true, graceUntil: null, invalidGrace: false });
   assert.equal(readRequirement({ required: 'OFF' }).enabled, false);
   assert.equal(readRequirement({ graceUntil: '2027-02-01' }).graceUntil, GRACE);
   assert.deepEqual(readRequirement({ graceUntil: 'next month' }), { enabled: true, graceUntil: null, invalidGrace: true });

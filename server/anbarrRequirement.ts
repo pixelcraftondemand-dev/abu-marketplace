@@ -5,10 +5,11 @@
  * How it is applied:
  * - New sellers: an admin cannot approve a store or product application until the owner has
  *   linked an Anbarr Pay account and approved the link in the Anbarr Pay app with their PIN.
- * - Sellers who were approved before this rule: their listings stay up until the date in
- *   ABU_ANBARR_GRACE_UNTIL. After that date, the listings of an owner without an approved link
- *   are hidden from the shop and cannot be ordered, until they link one. While that variable
- *   is not set, nothing is ever hidden; the dashboard only reminds them.
+ * - Sellers who were approved before this rule: their listings stay up until February 1, 2027
+ *   (DEFAULT_GRACE_UNTIL, the date Fouad picked), or the date in ABU_ANBARR_GRACE_UNTIL when
+ *   that is set. After that date, the listings of an owner without an approved link are hidden
+ *   from the shop and cannot be ordered, until they link one. ABU_ANBARR_GRACE_UNTIL=none means
+ *   nothing is ever hidden; the dashboard only reminds them.
  * - ABU_ANBARR_REQUIRED=off turns the whole rule off.
  *
  * Artisans offering services are not covered: they are paid for jobs, and the ask was about
@@ -20,13 +21,19 @@
 export interface AnbarrRequirementEnv {
   /** "off" turns the rule off. Anything else, or nothing, leaves it on. */
   required?: string;
-  /** A date (2027-02-01) or a full ISO time. Listings of owners without a link hide after it. */
+  /**
+   * A date (2027-02-01) or a full ISO time. Listings of owners without a link hide after it.
+   * Unset means DEFAULT_GRACE_UNTIL; "none" means nothing is ever hidden.
+   */
   graceUntil?: string;
 }
 
+/** The day existing sellers without a linked account have their listings hidden. */
+export const DEFAULT_GRACE_UNTIL = '2027-02-01';
+
 export interface AnbarrRequirementSettings {
   enabled: boolean;
-  /** Milliseconds since 1970, or null when no date is set (then nothing is ever hidden). */
+  /** Milliseconds since 1970, or null for "none" (then nothing is ever hidden). */
   graceUntil: number | null;
   /** True when ABU_ANBARR_GRACE_UNTIL was set to something that is not a date. */
   invalidGrace: boolean;
@@ -41,8 +48,8 @@ export function appliesToKind(kind: string): boolean {
 
 export function readRequirement(env: AnbarrRequirementEnv): AnbarrRequirementSettings {
   const enabled = (env.required ?? '').trim().toLowerCase() !== 'off';
-  const raw = (env.graceUntil ?? '').trim();
-  if (!raw) return { enabled, graceUntil: null, invalidGrace: false };
+  const raw = (env.graceUntil ?? '').trim() || DEFAULT_GRACE_UNTIL;
+  if (raw.toLowerCase() === 'none') return { enabled, graceUntil: null, invalidGrace: false };
   // A bare date starts the rule as that day begins in UTC, which is Freetown time.
   const at = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? Date.parse(`${raw}T00:00:00Z`) : Date.parse(raw);
   if (!Number.isFinite(at)) return { enabled, graceUntil: null, invalidGrace: true };
