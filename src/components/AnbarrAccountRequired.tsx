@@ -1,10 +1,16 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, Check, Loader2, Wallet } from 'lucide-react';
+import { AlertCircle, Check, Download, ExternalLink, Loader2, Wallet } from 'lucide-react';
 import { api, type AnbarrRequirement } from '../services/api';
 import { t } from '../lib/i18n';
 
 const fieldClass =
   'h-10 w-full rounded border border-slate-300 bg-white px-3 text-sm text-[#1A242D] focus:border-[#0B3B60] focus:ring-2 focus:ring-[#0B3B60]/20 dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-100';
+
+/**
+ * Where sellers get the Anbarr Pay app. The site installs as the app on phones, and the Play Store
+ * and App Store listings are not live yet; switch this to the store page once they are.
+ */
+export const ANBARR_PAY_APP_URL = 'https://anbarrpay.com';
 
 const longDate = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
@@ -99,6 +105,18 @@ export const AnbarrAccountRequired: React.FC<{ suggestedAccount?: string }> = ({
             {t('Link it before {date}, or your listings will be hidden from the shop until you do.', { date: longDate(state.hideFrom) })}
           </p>
         )
+      )}
+      {!pending && (
+        <a
+          href={ANBARR_PAY_APP_URL}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex h-10 w-full items-center justify-center gap-2 rounded border-2 border-[#0B3B60] bg-white px-3 text-sm font-bold text-[#0B3B60] hover:bg-[#0B3B60]/5 dark:border-[#8df7c1] dark:bg-transparent dark:text-[#8df7c1] dark:hover:bg-[#8df7c1]/10"
+        >
+          <Download className="h-4 w-4 shrink-0" aria-hidden="true" />
+          {t('Get the Anbarr Pay app')}
+          <ExternalLink className="h-3.5 w-3.5 shrink-0 opacity-70" aria-hidden="true" />
+        </a>
       )}
 
       {pending ? (
