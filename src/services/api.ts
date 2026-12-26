@@ -844,6 +844,17 @@ export const api = {
   },
 
   /**
+   * The buyer takes back their money for a parcel that has not arrived, once the order's
+   * `refundOpensAt` has passed. Refused once the delivery key was given.
+   */
+  async refundUndeliveredOrder(orderId: string): Promise<{ refund: RefundState }> {
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/refund-undelivered`, { method: 'POST' });
+    if (!res.ok) await throwApiError(res, 'Could not request the refund.');
+    const data = await res.json();
+    return { refund: (data?.data?.refund as RefundState) || 'none' };
+  },
+
+  /**
    * Admin: close a dispute. Resolving gives the buyer `refundAmount` back (everything held when
    * it is left out) and pays the seller the rest. Answers with what happened, in words.
    */

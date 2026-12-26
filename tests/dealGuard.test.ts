@@ -4,6 +4,8 @@ import {
   AUTO_RELEASE_AFTER_MS,
   anbarrHoldId,
   autoReleaseDecision,
+  buyerRefundOpensAt,
+  buyerRefundWaitMinutes,
   checkoutIdFromHold,
   isAnbarrHold,
 } from '../server/dealGuard.ts';
@@ -40,4 +42,31 @@ test('the sweep pays the seller once the buyer confirmed, or their three days ar
   assert.equal(autoReleaseDecision({ ...base, escrowHoldId: 'hold_mock_1', deliveredAt: old }, now), 'skip');
   // A delivered order missing its timestamp waits for support rather than guessing.
   assert.equal(autoReleaseDecision({ ...base, deliveredAt: null }, now), 'wait');
+});
+
+test('a buyer can refund an undelivered parcel two hours after paying, unless the setting says otherwise', () => {
+  assert.equal(buyerRefundWaitMinutes({}), 120);
+  assert.equal(buyerRefundWaitMinutes({ ABU_BUYER_REFUND_AFTER_MINUTES: '60' }), 60);
+  for (const bad of ['', 'soon', '-5', '1.5']) assert.equal(buyerRefundWaitMinutes({ ABU_BUYER_REFUND_AFTER_MINUTES: bad }), 120);
+
+  const held = {
+    kind: 'goods', paymentMethod: 'anbarr', orderStatus: 'in_transit', escrowStatus: 'held', escrowHoldId: anbarrHoldId('chk'),
+    heldAt: '2026-12-26T10:00:00.000Z', deliveryKeyUsedAt: null, partDelivered: false,
+  };
+  assert.equal(buyerRefundOpensAt(held, 120), '2026-12-26T12:00:00.000Z');
+  assert.equal(buyerRefundOpensAt({ ...held, orderStatus: 'placed' }, 60), '2026-12-26T11:00:00.000Z');
+  for (const closed of [
+    { paymentMethod: 'cash' },
+    { kind: 'service' },
+    { escrowStatus: 'released' },
+    { escrowHoldId: 'hold-ord-1-123' },
+    { orderStatus: 'delivered' },
+    { orderStatus: 'disputed' },
+    { orderStatus: 'cancelled' },
+    { deliveryKeyUsedAt: '2026-12-26T11:00:00.000Z' },
+    { partDelivered: true },
+    { heldAt: null },
+  ]) {
+    assert.equal(buyerRefundOpensAt({ ...held, ...closed }, 120), null, JSON.stringify(closed));
+  }
 });

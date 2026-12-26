@@ -282,6 +282,8 @@ const TrackedOrder: React.FC<{
       reached === 2 ||
       (delivered && !(Date.now() - Date.parse(order.deliveredAt || '') > REPORT_WITHIN_MS)));
   const late = underWay && !unpaid && scheduleState(order.eta, now) === 'late';
+  // The parcel has not arrived and the wait after paying is over: the buyer can take the money back.
+  const refundOpen = Boolean(order.refundOpensAt && now >= Date.parse(order.refundOpensAt));
 
   return (
     <>
@@ -432,7 +434,10 @@ const TrackedOrder: React.FC<{
         </a>
       </div>
 
-      {mine && status === 'placed' && <CancelOrder order={order} onChanged={onChanged} />}
+      {mine && status === 'placed' && !refundOpen && <CancelOrder order={order} onChanged={onChanged} />}
+      {mine && order.refundOpensAt && (status !== 'placed' || refundOpen) && status !== 'disputed' && (
+        <RefundUndelivered order={order} open={refundOpen} onChanged={onChanged} />
+      )}
       {canReport && <ReportProblem orderId={order.id} onChanged={onChanged} />}
     </>
   );
@@ -593,6 +598,31 @@ const CancelOrder: React.FC<{ order: Order; onChanged: () => Promise<void> }> = 
         await onChanged();
       }}
     />
+  </div>
+);
+
+/** Money back for a parcel that has not arrived: shown from the start, usable once the wait is over. */
+const RefundUndelivered: React.FC<{ order: Order; open: boolean; onChanged: () => Promise<void> }> = ({ order, open, onChanged }) => (
+  <div className={`${CARD} space-y-2`}>
+    {open ? (
+      <>
+        <p className={MUTED}>{t('Your parcel has not arrived yet. You can cancel the order and get back everything DealGuard is holding.')}</p>
+        <ActionButton
+          label={t('Request refund')}
+          tone="red"
+          question={t('Get your money back? The order is cancelled and the seller is told not to deliver it. Do this only if you do not have your parcel.')}
+          fallback={t('Could not request the refund.')}
+          onPress={async () => {
+            await api.refundUndeliveredOrder(order.id);
+            await onChanged();
+          }}
+        />
+      </>
+    ) : (
+      <p className={MUTED}>
+        {t('If your parcel has not arrived by {time}, you can get your money back here.', { time: momentOf(order.refundOpensAt) ?? '' })}
+      </p>
+    )}
   </div>
 );
 

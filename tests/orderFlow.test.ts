@@ -44,6 +44,7 @@ const db = fakeDatabase(
       },
       confirm_delivery: ({ p_order_id, p_confirmed_by, p_used_key }) => {
         const order = orderOf(p_order_id);
+        if (order.order_status === 'cancelled') throw new StepRefused('ALREADY_CANCELLED');
         const first = order.order_status !== 'delivered';
         Object.assign(order, { order_status: 'delivered', delivery_confirmed_by: p_confirmed_by });
         if (first) order.delivered_at = new Date(clock).toISOString();
@@ -54,6 +55,23 @@ const db = fakeDatabase(
         const order = orderOf(p_order_id);
         db.tables.disputes.push({ id: `dis-${p_order_id}`, order_id: p_order_id, opened_by: p_buyer_id, reason: p_reason, status: 'open', opened_from: order.order_status });
         order.order_status = 'disputed';
+      },
+      // The real step is SQL (supabase/migrations/20261226160000_buyer_refund_undelivered.sql).
+      refund_undelivered_order: ({ p_order_id, p_buyer_id, p_wait_minutes }) => {
+        const order = orderOf(p_order_id);
+        if (order.buyer_id !== p_buyer_id) throw new StepRefused('NOT_THE_BUYER');
+        if (order.order_status === 'cancelled') throw new StepRefused('ALREADY_CANCELLED');
+        if (order.order_status === 'disputed') throw new StepRefused('IN_DISPUTE');
+        if (['delivered', 'completed'].includes(order.order_status) || order.delivery_key_used_at) throw new StepRefused('ALREADY_DELIVERED');
+        if (order.payment_method !== 'anbarr') throw new StepRefused('PAY_ON_DELIVERY');
+        if (order.escrow_status === 'released') throw new StepRefused('ALREADY_RELEASED');
+        if (order.escrow_status !== 'held') throw new StepRefused('NOT_HELD');
+        if (linesOf(p_order_id).some((row) => row.fulfillment_status === 'delivered')) throw new StepRefused('PART_DELIVERED');
+        const since = Date.parse(order.escrow_held_at ?? order.created_at);
+        if (since + p_wait_minutes * 60_000 > clock) throw new StepRefused('TOO_SOON');
+        const { amount } = cancelWhole(order, 'buyer');
+        order.cancel_reason = 'not_delivered';
+        return { amount, from: 'held' };
       },
       order_status_from_lines: ({ p_order_id }) => (linesOf(p_order_id).every((line) => line.fulfillment_status === 'delivered') ? 'delivered' : 'in_transit'),
       close_dispute: ({ p_dispute_id, p_dispute_status, p_order_status, p_escrow_status, p_refund_amount }) => {
@@ -523,4 +541,79 @@ test('a message that cannot be sent never undoes what happened to the order', as
   assert.equal((await flow.cancelOrder('ord', 'buyer')).refund, 'returned');
   assert.equal(orderOf('ord').order_status, 'cancelled');
   assert.ok(quietErrors.mock.callCount() > 0, 'and it is written in the log');
+});
+
+test('the buyer gets everything back for a parcel that never came, but only after the wait', async () => {
+  await paid();
+  sent();
+  clock += 119 * 60_000;
+  await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
+  await assert.rejects(flow.refundUndelivered('ord', 'seller-a'), refused('ORDER_NOT_FOUND'));
+  clock += 60_000;
+  const result = await flow.refundUndelivered('ord', 'buyer');
+  assert.deepEqual([result.refund, result.amountSLE], ['returned', 175]);
+  assert.deepEqual(moves, ['refund 17500']);
+  const order = orderOf('ord');
+  assert.deepEqual([order.order_status, order.cancel_reason, order.escrow_status, order.refund_due], ['cancelled', 'not_delivered', 'refunded', false]);
+  assert.ok(linesOf('ord').every((row) => row.fulfillment_status === 'cancelled'));
+  for (const seller of ['seller-a', 'seller-b']) {
+    const [news] = inbox(seller);
+    assert.equal(news.title, 'Order refunded: not delivered in time');
+    assert.match(news.body, /Do not hand it over/);
+  }
+  assert.match(inbox('buyer').at(-1)!.body, /had not arrived.*turn it down/);
+
+  // A second tap, or the same request from another screen, moves no more money.
+  assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
+  assert.deepEqual(moves, ['refund 17500']);
+  // Nor does the daily sweep pay the seller for it later.
+  clock += 4 * DAY;
+  await flow.sweep();
+  assert.deepEqual(moves, ['refund 17500']);
+  // And a rider who still turns up cannot mark it delivered.
+  await assert.rejects(flow.confirmDelivery('ord', { by: 'rider', usedKey: true }), refused('ALREADY_CANCELLED'));
+  assert.deepEqual(moves, ['refund 17500']);
+});
+
+test('the wait can be set, and it counts from the payment, not from placing the order', async () => {
+  flow = createOrderFlow({ gateway, payments, now: () => clock, refundWaitMinutes: 60 });
+  await placed();
+  clock += 3 * 60 * 60_000; // the buyer paid three hours after ordering
+  buyerPays();
+  await flow.settle('ord', 0);
+  clock += 59 * 60_000;
+  await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
+  clock += 60_000;
+  assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
+});
+
+test('no refund once the delivery code was given and confirmed: the seller keeps the payment', async () => {
+  await paid();
+  clock += 3 * 60 * 60_000;
+  arrived();
+  await flow.confirmDelivery('ord', { by: 'rider', usedKey: true });
+  await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('ALREADY_DELIVERED'));
+  assert.deepEqual(moves, ['release 17500']);
+});
+
+for (const [name, change, code] of [
+  ['the key was given, even before the status changed', () => { orderOf('ord').delivery_key_used_at = new Date(clock).toISOString(); }, 'ALREADY_DELIVERED'],
+  ['the money was already paid out', () => { orderOf('ord').escrow_status = 'released'; }, 'ALREADY_RELEASED'],
+  ['one seller already handed over their part', () => { linesOf('ord')[0].fulfillment_status = 'delivered'; }, 'PART_DELIVERED'],
+  ['the buyer reported a problem', () => { orderOf('ord').order_status = 'disputed'; }, 'IN_DISPUTE'],
+] as const) {
+  test(`no refund once ${name}`, async () => {
+    await paid();
+    clock += 3 * 60 * 60_000;
+    change();
+    await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused(code));
+    assert.deepEqual([moves, orderOf('ord').cancel_reason], [[], undefined]);
+  });
+}
+
+test('no refund for Pay on Delivery: nothing was paid', async () => {
+  await placed({ payment_method: 'cash' });
+  clock += 3 * 60 * 60_000;
+  await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('PAY_ON_DELIVERY'));
+  assert.deepEqual(moves, []);
 });

@@ -2090,6 +2090,28 @@ app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Re
   }
 });
 
+/**
+ * The buyer's parcel has not arrived and the wait after paying is over (two hours unless
+ * ABU_BUYER_REFUND_AFTER_MINUTES says otherwise): everything DealGuard holds goes back. Never once
+ * the delivery key was given; the database refuses that, and every other case, itself.
+ */
+app.post('/api/orders/:orderId/refund-undelivered', requireSupabaseForBearer, async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'order-refund-undelivered', 10, 10 * 60 * 1000)) return;
+  const buyer = await currentActor(req);
+  if (!buyer) return res.status(401).json({ success: false, error: 'Please sign in to continue' });
+  if (!isSupabaseConfigured()) return supabaseUnavailable(res);
+  try {
+    const result = await orderFlow.refundUndelivered(req.params.orderId, buyer.id);
+    res.json({
+      success: true,
+      message: cancelledText('Order cancelled and refunded.', result, 'buyer'),
+      data: { orderStatus: 'cancelled', refunded: result.refund === 'returned', refund: result.refund },
+    });
+  } catch (err) {
+    paymentErrorResponse(res, err);
+  }
+});
+
 /** Anbarr Pay calls this when a checkout succeeds, fails, expires or is refunded. */
 app.post('/api/payments/anbarr/webhook', async (req: Request, res: Response) => {
   if (!anbarrSetup.config) return res.status(404).json({ success: false });
