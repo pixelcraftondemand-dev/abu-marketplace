@@ -15,6 +15,7 @@ import { createHash, randomInt } from 'node:crypto';
 import type { LocationNode, Order, OrderStatus, Product } from '../src/types.js';
 import { hasDeliveryErrors, validateDeliveryDetails } from '../src/lib/checkoutValidation.js';
 import { sanitizeLongText, sanitizeNumber, sanitizePhone, sanitizeText } from './security.js';
+import { buyerRefundOpensAt } from './dealGuard.js';
 import {
   countryName,
   currencyOf,
@@ -65,6 +66,9 @@ export interface StoredOrderRow {
   refund_due?: boolean | null;
   cancelled_by?: string | null;
   cancel_reason?: string | null;
+  escrow_hold_id?: string | null;
+  escrow_held_at?: string | null;
+  delivery_key_used_at?: string | null;
   subtotal_sle: number | string;
   delivery_fee_sle: number | string;
   total_sle: number | string;
@@ -223,6 +227,17 @@ export function toApiOrder(
   const placedAt = new Date(row.created_at);
   // The destination says which country the order is delivered in, and so its currency.
   const country = destinationCountry(row.destination_id);
+  // When the buyer may take back the money for a parcel that has not arrived.
+  const refundOpensAt = buyerRefundOpensAt({
+    kind: row.kind,
+    paymentMethod: row.payment_method,
+    orderStatus: row.order_status,
+    escrowStatus: row.escrow_status ?? null,
+    escrowHoldId: row.escrow_hold_id ?? null,
+    heldAt: row.escrow_held_at || row.created_at,
+    deliveryKeyUsedAt: row.delivery_key_used_at ?? null,
+    partDelivered: itemRows.some((item) => item.fulfillment_status === 'delivered'),
+  });
   return {
     id: row.id,
     trackingNumber: row.tracking_number,
@@ -275,6 +290,7 @@ export function toApiOrder(
     paymentHeld: row.escrow_status === 'held',
     refundedSLE: Number(row.refunded_amount) || 0,
     refundPending: Boolean(row.refund_due),
+    ...(refundOpensAt ? { refundOpensAt } : {}),
     cancelledBy: (row.cancelled_by || undefined) as Order['cancelledBy'],
     cancelReason: row.cancel_reason || undefined,
     riderName: row.rider_name || undefined,

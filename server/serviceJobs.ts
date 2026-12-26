@@ -130,7 +130,7 @@ async function requestStep<T>(name: string, args: Record<string, unknown>): Prom
 
 /** Everything worth telling: what happens to the order (JobEvent), and what happens around it. */
 export type JobNews =
-  | Exclude<JobEvent, 'sold' | 'reminder'>
+  | Exclude<JobEvent, 'sold' | 'reminder' | 'not_delivered'>
   | 'accepted'
   | 'turned_down'
   | 'withdrawn'
@@ -568,7 +568,7 @@ async function tell(
 
 /** Called by server/orderFlow.ts whenever something happens to a job's order or its money. */
 export async function tellJob(event: JobEvent, order: FlowOrder, details: SaleDetails = {}): Promise<void> {
-  if (event === 'sold' || event === 'reminder') return;
+  if (event === 'sold' || event === 'reminder' || event === 'not_delivered') return;
   const row = await bookingOfOrder(order.id);
   if (!row) return;
   await tell(row, event, {

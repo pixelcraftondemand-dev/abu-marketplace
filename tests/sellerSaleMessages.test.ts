@@ -108,5 +108,7 @@ test('reminders, reports and cancelled orders each say what to do', () => {
   assert.match(say('disputed', { reason: 'One is cracked', held: true }).body, /“One is cracked” DealGuard keeps the payment held/);
   assert.match(say('disputed', { reason: 'One is cracked' }).body, /ABU support will contact you both/);
   assert.match(say('cancelled').body, /The buyer cancelled.*Do not send it/);
+  assert.equal(say('not_delivered').title, 'Order refunded: not delivered in time');
+  assert.match(say('not_delivered').body, /took their money back.*Do not hand it over\. If a rider has it, call them back/);
   assert.equal(say('dispute_closed', { reason: 'SLE 50 went back to the buyer.' }).body, 'SLE 50 went back to the buyer.');
 });

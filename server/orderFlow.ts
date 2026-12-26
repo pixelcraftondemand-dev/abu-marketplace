@@ -1,6 +1,6 @@
 import { ONLINE_METHODS, isOnlineMethod, toMinorUnits, type AnbarrClient } from './anbarrPay.js';
 import { afterReply } from './background.js';
-import { anbarrHoldId, autoReleaseDecision, checkoutIdFromHold, isAnbarrHold } from './dealGuard.js';
+import { anbarrHoldId, autoReleaseDecision, buyerRefundWaitMinutes, checkoutIdFromHold, isAnbarrHold } from './dealGuard.js';
 import { planDisputeClose, type DisputeAction } from './disputes.js';
 import { findDeliveryKeyInText, generateDeliveryKey, generateSalt, hashDeliveryKey } from './escrow.js';
 import { createNotification, notificationHistory, notifyBuyerOfMilestone, type NotificationType } from './notifications.js';
@@ -60,6 +60,15 @@ const REFUSALS: Record<string, [status: number, message: string]> = {
   ],
   ALREADY_DECIDED: [409, 'ABU support has already decided on this order. Contact support if something is still wrong.'],
   TOO_LATE: [409, 'This order was delivered more than 14 days ago. Please contact ABU support.'],
+  NOT_A_PARCEL: [409, 'A job has no delivery to wait for. Report a problem if something went wrong.'],
+  PAY_ON_DELIVERY: [409, 'This order is paid on delivery, so there is nothing to give back. You can turn the parcel down at the door.'],
+  ALREADY_RELEASED: [409, 'The seller has already been paid for this order. Report a problem and ABU support will look into it.'],
+  NOT_HELD: [409, 'DealGuard is not holding a payment for this order, so there is nothing to give back here.'],
+  PART_DELIVERED: [
+    409,
+    'Part of this order has already been handed over. Report a problem and ABU support will sort out the rest.',
+  ],
+  TOO_SOON: [409, 'Your parcel may still be on its way. Your order shows from when you can ask for your money back.'],
 };
 
 export function refusal(code: string): OrderFlowError {
@@ -143,6 +152,8 @@ export interface OrderFlowDeps {
   sendDelivered?: (orderId: string) => Promise<unknown>;
   tellJob?: (event: JobEvent, order: FlowOrder, details: SaleDetails) => Promise<unknown>;
   now?: () => number;
+  /** How long after paying a buyer can refund a parcel that has not arrived (ABU_BUYER_REFUND_AFTER_MINUTES). */
+  refundWaitMinutes?: number;
 }
 
 export interface CancelResult {
@@ -244,6 +255,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
       .update({
         escrow_hold_id: anbarrHoldId(record.checkoutId),
         escrow_status: 'held',
+        escrow_held_at: iso(now()),
         delivery_key_hash: hashDeliveryKey(key, salt),
         delivery_key_salt: salt,
         updated_at: iso(now()),
@@ -609,6 +621,67 @@ export function createOrderFlow(deps: OrderFlowDeps) {
       }
     }
     return { refund, amountSLE: amount, paymentMethod: order.payment_method || 'cash' };
+  }
+
+  /**
+   * The parcel has not arrived and the wait after paying is over: the buyer takes back everything
+   * DealGuard holds, the order closes, its stock goes back on sale and the sellers are told not to
+   * hand it over. Refused once the delivery key was given, once any part arrived, once the sellers
+   * were paid, while a report is open, and for Pay on Delivery. Pressing it twice gives the same
+   * refund, never a second one.
+   */
+  async function refundUndelivered(orderId: string, buyerId: string): Promise<CancelResult> {
+    const order = await loadFlowOrder(orderId);
+    if (!order || order.buyer_id !== buyerId) throw refusal('ORDER_NOT_FOUND');
+    const paymentMethod = order.payment_method || 'cash';
+    const again = async (): Promise<CancelResult | null> => {
+      const current = await supabaseAdmin
+        .from('orders')
+        .select('order_status, cancel_reason, refund_due, refunded_amount')
+        .eq('id', orderId)
+        .maybeSingle();
+      const row = current.data as { order_status: string; cancel_reason: string | null; refund_due: boolean; refunded_amount: number | string } | null;
+      if (!row || row.order_status !== 'cancelled' || row.cancel_reason !== 'not_delivered') return null;
+      const refund = row.refund_due ? await payBack(orderId) : 'returned';
+      return { refund: refund === 'none' ? 'returned' : refund, amountSLE: Number(row.refunded_amount) || 0, paymentMethod };
+    };
+    const earlier = await again();
+    if (earlier) return earlier;
+
+    const lines = await activeLines(orderId);
+    let result: { amount: number };
+    try {
+      result = await orderStep<{ amount: number }>('refund_undelivered_order', {
+        p_order_id: orderId,
+        p_buyer_id: buyerId,
+        p_wait_minutes: deps.refundWaitMinutes ?? buyerRefundWaitMinutes(),
+        p_message: 'Not delivered in time: the buyer took their money back',
+      });
+    } catch (err) {
+      // The same request from another tap or screen got there first.
+      if (err instanceof OrderFlowError && err.code === 'ALREADY_CANCELLED') {
+        const done = await again();
+        if (done) return done;
+      }
+      throw err;
+    }
+    const amount = Number(result.amount) || 0;
+    const refund = await payBack(orderId);
+    await quietly(
+      'telling the seller',
+      notifySellersOfStoredOrder('not_delivered', orderId, { onlySellers: sellersOf(lines) }),
+    );
+    await quietly(
+      'telling the buyer',
+      tellBuyer(
+        order,
+        'order_cancelled',
+        'Order cancelled',
+        `Order ${order.tracking_number} had not arrived, so you took your money back. ` +
+          `Your ${amountText(order, amount)} is going back to you. If a rider still brings it, please turn it down.`,
+      ),
+    );
+    return { refund, amountSLE: amount, paymentMethod };
   }
 
   /** Nobody paid for this order in time: it is closed and its items go back on sale. */
@@ -1055,6 +1128,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
     deliveryKey,
     expireUnpaid,
     payBack,
+    refundUndelivered,
     release,
     reportProblem,
     secure,

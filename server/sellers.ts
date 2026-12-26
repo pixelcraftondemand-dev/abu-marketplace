@@ -169,6 +169,8 @@ export type SaleEvent =
   | 'released'
   /** The buyer cancelled. */
   | 'cancelled'
+  /** The parcel had not arrived in time, so the buyer took their money back. */
+  | 'not_delivered'
   /** Nobody paid in time, so ABU cancelled it. */
   /** Still not packed. */
   | 'reminder'
@@ -259,6 +261,15 @@ export function saleMessage(
       body: `${items} was delivered. Order ${order.trackingNumber}.`,
     };
   }
+  if (event === 'not_delivered') {
+    return {
+      type: 'order_cancelled',
+      title: 'Order refunded: not delivered in time',
+      body:
+        `The buyer had not received ${items}, so they took their money back and the order is cancelled. ` +
+        `Do not hand it over. If a rider has it, call them back. Order ${order.trackingNumber}.`,
+    };
+  }
   if (event === 'cancelled') {
     return {
       type: 'order_cancelled',
@@ -333,7 +344,7 @@ export async function notifySellersOfStoredOrder(
   if (orderError || itemsError) throw new Error((orderError || itemsError)!.message);
   if (!order) return [];
   // These come after the lines were closed, so there the caller names who to tell.
-  const closed = ['cancelled', 'dispute_closed'].includes(event);
+  const closed = ['cancelled', 'not_delivered', 'dispute_closed'].includes(event);
   const lines = (
     (items || []) as Array<{
       store_id: string | null;

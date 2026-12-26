@@ -48,6 +48,12 @@ A sweep runs regularly: every 15 minutes while the shop has visitors, and once a
 
 The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: the rider must enter the buyer's 6-character key.
 
+## Refund when the parcel does not arrive
+
+Two hours after paying (`ABU_BUYER_REFUND_AFTER_MINUTES`, default 120), the buyer of a parcel that has not arrived sees **Request refund** on their order page. Pressing it cancels the order, puts the stock back, gives the full amount back through Anbarr Pay's escrow refund, and tells each seller not to hand the parcel over.
+
+The step `refund_undelivered_order` (`supabase/migrations/20261226160000_buyer_refund_undelivered.sql`) locks the order and refuses once the delivery key was confirmed or any part was delivered, once the money was paid out, for Pay on Delivery, during an open report, or before the wait is over. Delivery confirmation locks the same row, so whichever comes second is refused. A second press finds the order already refunded and moves no more money, and the sweep never releases a cancelled order.
+
 ## The delivery key
 
 - **What it is.** Six characters from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`: capital letters and digits without 0, O, 1, I and L, which are easy to misread at the door. Made with Node's `crypto.randomInt` when the payment is secured (about 887 million possible keys). Keys issued before the change have five characters and still work; a six-character key's salt starts with `k6.`, which is how the server knows the length.
