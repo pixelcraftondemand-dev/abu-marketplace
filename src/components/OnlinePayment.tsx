@@ -421,7 +421,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
               type="button"
               disabled={Boolean(busy)}
               onClick={() => setUseApp(true)}
-              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+              className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 py-2 text-center text-xs font-bold leading-tight text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
             >
               <Send className="h-4 w-4" aria-hidden="true" />
               {t('Send to my Anbarr Pay app')}
@@ -431,7 +431,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
               type="button"
               disabled={Boolean(busy)}
               onClick={payHere}
-              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+              className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 py-2 text-center text-xs font-bold leading-tight text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
             >
               <ShieldCheck className="h-4 w-4" aria-hidden="true" />
               {t('Pay with Anbarr Pay')}
@@ -441,7 +441,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
               type="button"
               disabled={Boolean(busy)}
               onClick={openPage}
-              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+              className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 py-2 text-center text-xs font-bold leading-tight text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
             >
               <ExternalLink className="h-4 w-4" aria-hidden="true" />
               {t('Pay on Anbarr Pay’s page')}
@@ -451,7 +451,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
             type="button"
             disabled={Boolean(busy)}
             onClick={payInCash}
-            className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+            className="flex min-h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 py-2 text-center text-xs font-bold leading-tight text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
           >
             <Wallet className="h-4 w-4" aria-hidden="true" />
             {job ? t('Pay in cash instead') : t('Pay on Delivery instead')}

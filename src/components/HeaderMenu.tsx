@@ -331,7 +331,7 @@ export const HeaderMenu: React.FC<HeaderMenuProps> = ({
                       role="radio"
                       aria-checked={selected}
                       onClick={() => onChangeTheme(value)}
-                      className={`flex flex-col items-center gap-1 rounded-lg px-1 py-2 text-xs font-bold transition-colors cursor-pointer ${
+                      className={`flex min-w-0 flex-col items-center gap-1 rounded-lg px-1 py-2 text-center text-xs font-bold leading-tight transition-colors cursor-pointer [overflow-wrap:anywhere] ${
                         selected
                           ? 'bg-white text-[#0B3B60] shadow-sm dark:bg-[#00875A] dark:text-white'
                           : 'text-[#5B6874] hover:text-[#12202C] dark:text-slate-400 dark:hover:text-white'

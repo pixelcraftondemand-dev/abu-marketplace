@@ -555,7 +555,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             type="button"
             onClick={() => setTab(value)}
             aria-current={tab === value ? 'page' : undefined}
-            className={`flex min-h-[52px] flex-col items-center justify-center gap-0.5 text-[11px] font-bold ${
+            className={`flex min-h-[52px] min-w-0 flex-col items-center justify-center gap-0.5 px-1 text-center text-[11px] font-bold leading-tight [overflow-wrap:anywhere] ${
               tab === value ? 'text-[#0B3B60] dark:text-[#38BDF8]' : 'text-slate-500 dark:text-slate-400'
             }`}
           >

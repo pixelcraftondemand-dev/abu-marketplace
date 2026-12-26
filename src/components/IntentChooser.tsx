@@ -44,7 +44,7 @@ export const IntentSwitcher: React.FC<{
     <div
       role="group"
       aria-label={t('Marketplace experience')}
-      className="flex items-center gap-1 rounded-2xl border border-[#E3E9EF] bg-white p-1.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]"
+      className="@container flex items-center gap-1 rounded-2xl border border-[#E3E9EF] bg-white p-1.5 shadow-[var(--shadow-card)] dark:border-[#1C2C3A] dark:bg-[#0F1B26]"
     >
       <span className="hidden pl-1.5 pr-2 text-[10px] font-extrabold uppercase tracking-[0.12em] text-[#5C6B79] dark:text-slate-400 sm:inline">
         {t('Experience')}
@@ -59,14 +59,16 @@ export const IntentSwitcher: React.FC<{
             type="button"
             onClick={() => onSelect(option.id)}
             aria-pressed={isActive}
-            className={`flex h-8 flex-1 items-center justify-center gap-1.5 rounded-full px-3 text-[11px] font-bold transition-all cursor-pointer sm:flex-none ${
+            className={`flex min-h-8 min-w-0 flex-1 items-center justify-center gap-1 rounded-full px-2 py-1 text-center text-[11px] font-bold leading-tight transition-all cursor-pointer sm:flex-none sm:gap-1.5 sm:px-3 ${
               isActive
                 ? 'bg-gradient-to-b from-[#0B3B60] to-[#002541] text-white shadow-sm dark:from-[#00875A] dark:to-[#00704A]'
                 : 'text-[#5C6B79] hover:bg-[#F0F4F8] hover:text-[#12202C] dark:text-slate-400 dark:hover:bg-[#1C2C3A] dark:hover:text-white'
             }`}
           >
-            <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-            {t(option.label)}
+            {/* In a narrow space (the account menu on a small phone, or large system
+                text) the icons give their room to the words, so labels never spill out. */}
+            <Icon className="h-3.5 w-3.5 shrink-0 @max-[18rem]:hidden" aria-hidden="true" />
+            <span className="min-w-0 [overflow-wrap:anywhere]">{t(option.label)}</span>
           </button>
         );
       })}
