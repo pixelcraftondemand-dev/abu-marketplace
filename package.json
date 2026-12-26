@@ -32,6 +32,7 @@
     "test:upload-diagnostics": "tsx --test tests/uploadDiagnostics.test.ts",
     "test:order-status": "tsx --test tests/orderStatus.test.ts",
     "test:delivery-key": "tsx --test tests/deliveryKeyEscrow.test.ts",
+    "test:migration-db-url": "tsx --test tests/migrationDbUrl.test.ts",
     "test:browser": "node tests/browser/run.mjs",
     "test:browser:build": "vite build --config tests/browser/vite.config.ts",
     "test": "tsx --experimental-test-module-mocks --test tests/*.test.ts",

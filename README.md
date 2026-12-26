@@ -45,7 +45,7 @@ Set these in `.env` locally and in Vercel under **Settings → Environment Varia
 | `CLERK_SECRET_KEY` | API | Verifies session tokens. Must come from the **same Clerk instance** as the publishable key. |
 | `SUPABASE_URL` | API | Supabase project URL. |
 | `SUPABASE_SECRET_KEY` | API | Service-role key. Server-only; never expose to the browser. |
-| `SUPABASE_DB_URL` | Production build | Postgres connection string used by `npm run db:migrate` to apply migrations before deploy. Build-time only; not read by the app. |
+| `SUPABASE_DB_URL` | Production build | Session pooler Postgres connection string (port 5432) used by `npm run db:migrate` to apply migrations before deploy. A transaction pooler address (port 6543) is switched to 5432. Build-time only; not read by the app. |
 
 ### Recommended
 

@@ -2,6 +2,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import { migrationDbUrl } from './db-url.mjs';
 
 // Checks that migration versions present in the repository are recorded in the remote
 // `supabase_migrations.schema_migrations` table. A local-only version means a deploy (or a
@@ -27,10 +28,12 @@ for (let i = 0; i < args.length; i += 1) {
   }
 }
 
-const dbUrl = (process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || '').trim();
-if (!dbUrl) {
+const target = migrationDbUrl();
+if (target.error) {
   fail('Set SUPABASE_DB_URL (or DATABASE_URL) so the remote migration history can be read.');
 }
+// Same pooler rule as db:migrate: `supabase migration list` uses prepared statements too.
+const dbUrl = target.url;
 
 function versionsFromText(text) {
   return text

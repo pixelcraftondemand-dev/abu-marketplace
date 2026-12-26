@@ -30,9 +30,21 @@ refuses to start when its schema probe finds required order columns missing; dev
 and an unreadable database keep the warning-only behavior.
 
 Set `SUPABASE_DB_URL` in Vercel under **Project → Settings → Environment Variables** for
-**Production** only. Use the project's Postgres connection string; the session pooler URL
-(port 5432) is the safest for migrations, and the transaction pooler also works. This is a
-build-time secret and is never sent to the browser.
+**Production** only. Use the project's **session pooler** connection string from Supabase
+(**Connect → Session pooler**), which looks like
+`postgresql://postgres.<project-ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`.
+This is a build-time secret and is never sent to the browser.
+
+Do not use the transaction pooler (port 6543) for migrations. The Supabase CLI uses prepared
+statements, and the transaction pooler can hand a build a server connection that already has
+one with the same name, so the push fails with
+`prepared statement "lrupsc_1_0" already exists (SQLSTATE 42P05)`. `scripts/db-url.mjs`
+guards against this: when the URL points at `*.pooler.supabase.com:6543`, the migration
+scripts switch it to the session pooler on port 5432 of the same host and say so in the build
+log. To use a different address for migrations than the app uses, set
+`SUPABASE_DB_MIGRATION_URL`; it wins over `SUPABASE_DB_URL` and is used exactly as given. The
+direct `db.<project-ref>.supabase.co` address is IPv6-only on most plans, which Vercel builds
+can't reach, so prefer the session pooler.
 
 To apply migrations by hand, run:
 
