@@ -12,7 +12,7 @@ Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay
 
 ### Paying inside ABU's checkout
 
-With `ANBARR_PAY_EMBED_ORIGIN` set, ABU creates each wallet checkout with `embedOrigin` and Anbarr Pay answers with an `embedUrl` (`<base URL>/embed/checkout/<id>`). ABU shows that page in a frame in its own checkout, so the buyer never leaves ABU and needs no app:
+With an embed origin (`ANBARR_PAY_EMBED_ORIGIN`, which defaults to ABU's own site and can be set to `off`), ABU creates each wallet checkout with `embedOrigin` and Anbarr Pay answers with an `embedUrl` (`<base URL>/embed/checkout/<id>`). ABU shows that page in a frame in its own checkout, so the buyer never leaves ABU and needs no app:
 
 1. In the frame the buyer types the phone number or email of their Anbarr Pay account.
 2. Anbarr Pay sends a one-time code to that account's email (and by text where Anbarr Pay has an SMS provider). The buyer types it in the frame.
@@ -107,7 +107,7 @@ The list of hidden sellers is read at most once a minute per server, and a faile
 1. In Anbarr Pay, sign in as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
 2. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarrpay.com`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
 3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`, `20261215120000_anbarr_wallet_payments.sql`, `20261221130000_seller_wallet.sql`, `20261225130000_seller_anbarr_links.sql` and `20261226130000_embedded_anbarr_checkout.sql`.
-4. For paying inside ABU's checkout: add `https://www.abumarketplace.shop` to the allowed origins of ABU's API key on Anbarr Pay, and set `ANBARR_PAY_EMBED_ORIGIN` to the same origin.
+4. For paying inside ABU's checkout: add `https://www.abumarketplace.shop` to the allowed origins of ABU's API key on Anbarr Pay. `ANBARR_PAY_EMBED_ORIGIN` already defaults to ABU's site; until the key allows it, checkouts fall back to Anbarr Pay's own page.
 
 For automatic seller payouts, also:
 
