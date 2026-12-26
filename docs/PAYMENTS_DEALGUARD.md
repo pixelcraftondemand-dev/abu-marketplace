@@ -106,7 +106,7 @@ The list of hidden sellers is read at most once a minute per server, and a faile
 
 1. In Anbarr Pay, sign in as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
 2. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarrpay.com`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
-3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`, `20261215120000_anbarr_wallet_payments.sql`, `20261221130000_seller_wallet.sql`, `20261225130000_seller_anbarr_links.sql` and `20261225140000_embedded_anbarr_checkout.sql`.
+3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`, `20261215120000_anbarr_wallet_payments.sql`, `20261221130000_seller_wallet.sql`, `20261225130000_seller_anbarr_links.sql` and `20261226130000_embedded_anbarr_checkout.sql`.
 4. For paying inside ABU's checkout: add `https://www.abumarketplace.shop` to the allowed origins of ABU's API key on Anbarr Pay, and set `ANBARR_PAY_EMBED_ORIGIN` to the same origin.
 
 For automatic seller payouts, also:
