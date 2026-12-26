@@ -508,7 +508,7 @@ function merchantApiMock({ singleListing = false, emptyStore = false } = {}) {
         return route.fulfill({
           json: {
             success: true,
-            data: { deliveryKey: 'AB12C', used: false, orderStatus: 'in_transit' },
+            data: { deliveryKey: 'AB34CD', used: false, orderStatus: 'in_transit' },
           },
         });
       }
@@ -1166,10 +1166,12 @@ async function openRider(viewport, label) {
     const done = card(paid).getByRole('button', { name: 'Delivered' });
     await card(paid).getByLabel(`Delivery key for ${paid.trackingNumber}`).fill('ab1');
     check(`${label}: half a key cannot be sent`, await done.isDisabled());
-    await card(paid).getByLabel(`Delivery key for ${paid.trackingNumber}`).fill('ab12c');
+    await card(paid).getByLabel(`Delivery key for ${paid.trackingNumber}`).fill('ab34c');
+    check(`${label}: five characters of a six-character key cannot be sent`, await done.isDisabled());
+    await card(paid).getByLabel(`Delivery key for ${paid.trackingNumber}`).fill('ab34cd');
     await done.click();
     await dashboard.getByRole('heading', { name: 'Finished' }).waitFor({ state: 'visible' });
-    check(`${label}: the buyer's key closes the delivery`, mock.state.key === 'AB12C' && mock.state.codes.at(-1) === paid.code);
+    check(`${label}: the buyer's key closes the delivery`, mock.state.key === 'AB34CD' && mock.state.codes.at(-1) === paid.code);
 
     // A link that will not open: the number and code are typed instead.
     await dashboard.getByRole('button', { name: 'Add a delivery by its number' }).click();
@@ -1366,7 +1368,7 @@ async function openMerchant() {
     await page.getByRole('button', { name: /Show my delivery key/i }).click();
     const deliveryKey = page.getByLabel('Delivery key', { exact: true });
     await deliveryKey.waitFor({ state: 'visible' });
-    check('tracking: buyer can reveal the delivery key in the tracker', (await deliveryKey.innerText()).trim() === 'AB12C');
+    check('tracking: buyer can reveal the delivery key in the tracker', (await deliveryKey.innerText()).trim() === 'AB34CD');
     await page.screenshot({ path: `${OUT}/tracking-delivery-key.png` });
 
     // Buyer opens a dispute from the tracker; support reads it in the admin queue.

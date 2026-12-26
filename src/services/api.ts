@@ -4,6 +4,7 @@ import { wantsToSell } from '../lib/sellIntent';
 import type { DeletionBlocker } from '../lib/accountDeletion';
 import type { RunKey } from '../lib/riderRuns';
 import type { CountryCode, CurrencyCode, ExchangeRates } from '../lib/westAfrica';
+import { bulkQuery, type BulkAction, type BulkOrderFilter, type BulkOrderPage, type BulkSummary } from '../lib/bulkOrders';
 
 type ClerkTokenOptions = { skipCache?: boolean };
 
@@ -291,6 +292,8 @@ export interface MerchantSaleRow {
   orderStatus?: string;
   /** DealGuard is holding the buyer's payment until delivery. */
   paymentHeld?: boolean;
+  /** How many characters the buyer's delivery key has: 6, or 5 for an older order. */
+  keyLength?: number;
   riderPhone?: string;
   /** Opens this delivery on the rider's phone, while there is one to make. */
   riderCode?: string;
@@ -422,6 +425,8 @@ export interface RiderRun {
   collectSLE: number | null;
   /** DealGuard holds the payment, so only the buyer's key closes this delivery. */
   needsKey: boolean;
+  /** How many characters the buyer's delivery key has: 6, or 5 for an older order. */
+  keyLength?: number;
   /** Who the parcel is collected from. */
   sellers: Array<{ name: string; phone: string; place: string }>;
   dispatchedAt: string | null;
@@ -798,7 +803,7 @@ export const api = {
   },
 
   /**
-   * Confirms a handover with the buyer's 5-character key. A seller who brings the parcel sends
+   * Confirms a handover with the buyer's 6-character key (5 on older orders). A seller who brings the parcel sends
    * their session; a rider on the road needs none and gives the delivery's own code instead.
    * `complete` is false while another seller's part is still coming.
    */
@@ -1349,6 +1354,35 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'Could not update the order');
     const data = await res.json();
     if (!data.success) throw new Error(data.error || 'Could not update the order');
+    return data.data;
+  },
+
+  /** Merchant: their orders, filtered and paged, for the bulk order screen. */
+  async listMerchantOrders(
+    filter: BulkOrderFilter,
+    options: { page?: number; pageSize?: number; all?: boolean; before?: string } = {},
+  ): Promise<BulkOrderPage> {
+    const res = await authFetch(`/api/merchant/orders/manage?${bulkQuery(filter, options)}`);
+    if (!res.ok) return throwApiError(res, 'Could not load your orders');
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || 'Could not load your orders');
+    return data.data;
+  },
+
+  /** Merchant: pack or send out up to 100 orders in one call. Each one is checked on its own. */
+  async bulkUpdateMerchantOrders(
+    orderIds: string[],
+    status: BulkAction,
+    rider?: { name: string; phone: string },
+  ): Promise<BulkSummary> {
+    const res = await authFetch('/api/merchant/orders/bulk-status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ orderIds, status, ...(rider ? { riderName: rider.name, riderPhone: rider.phone } : {}) }),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not update the orders');
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || 'Could not update the orders');
     return data.data;
   },
 

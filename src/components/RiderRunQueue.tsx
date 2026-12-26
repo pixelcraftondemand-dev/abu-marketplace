@@ -211,6 +211,8 @@ const Run: React.FC<{
   onShowToast?: (msg: string) => void;
 }> = ({ run, onChanged, onShowToast }) => {
   const [key, setKey] = useState('');
+  // Six characters; a key issued before the change has five.
+  const keyLength = run.keyLength === 5 ? 5 : 6;
   const { sending, problem, setProblem, send } = useSend('Could not check the key. Please try again.');
   const onItsWay = run.orderStatus === 'in_transit';
   const cash = run.collectSLE ? formatMoney(run.collectSLE, run.currency) : '';
@@ -305,7 +307,7 @@ const Run: React.FC<{
           className="space-y-2"
           onSubmit={(event) => {
             event.preventDefault();
-            if (key.length !== 5) return;
+            if (key.length !== keyLength) return;
             void send(async () => {
               const { message } = await api.verifyDeliveryKey(run.id, key, run.code);
               await onChanged();
@@ -313,23 +315,25 @@ const Run: React.FC<{
             });
           }}
         >
-          <p className="text-sm font-semibold">Give the parcel, then type the buyer’s 5-character delivery key.</p>
+          <p className="text-sm font-semibold">Give the parcel, then type the buyer’s {keyLength}-character delivery key.</p>
           <div className="flex gap-2">
             <input
               value={key}
               onChange={(event) => {
-                setKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5));
+                setKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, keyLength));
                 setProblem('');
               }}
               autoComplete="off"
               autoCapitalize="characters"
+              spellCheck={false}
+              maxLength={keyLength}
               aria-label={`Delivery key for ${run.trackingNumber}`}
               placeholder="Delivery key"
               className={`${BOX} slashed-zero tracking-widest placeholder:tracking-normal`}
             />
             <button
               type="submit"
-              disabled={sending || key.length !== 5}
+              disabled={sending || key.length !== keyLength}
               aria-busy={sending}
               className={`${actionButton('green')} max-w-36`}
             >

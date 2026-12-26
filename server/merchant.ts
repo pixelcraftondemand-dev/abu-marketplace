@@ -15,6 +15,7 @@ import type { Product } from '../src/types.js';
 
 import { orderStep, refusal } from './orderFlow.js';
 import { runCode } from './riderRuns.js';
+import { deliveryKeyLength } from './escrow.js';
 import { defaultWalletStore, moneyStillInWallet } from './sellerWallet.js';
 import type { StoredOrderItemRow, StoredOrderRow } from './orders.js';
 
@@ -107,6 +108,8 @@ export interface MerchantOrderSummary {
   awaitingPayment: boolean;
   /** DealGuard is holding the buyer's payment until delivery. */
   paymentHeld: boolean;
+  /** How many characters the buyer's delivery key has (never the key itself). */
+  keyLength: number;
   riderName: string;
   riderPhone: string;
   /** Opens this delivery on the rider's phone; empty when there is nothing to deliver. */
@@ -608,6 +611,8 @@ interface SaleOrderRow {
   payment_method: string | null;
   payment_status: string | null;
   escrow_status: string | null;
+  /** Read only to tell the seller how long the buyer's key is; never sent to the browser. */
+  delivery_key_salt?: string | null;
   rider_name: string | null;
   rider_phone: string | null;
 }
@@ -696,7 +701,7 @@ export async function merchantSales(
     const { data: orders, error: ordersError } = await supabaseAdmin
       .from('orders')
       .select(
-        'id, tracking_number, order_status, recipient_name, phone, street_address, landmark, destination_id, payment_method, payment_status, escrow_status, rider_name, rider_phone',
+        'id, tracking_number, order_status, recipient_name, phone, street_address, landmark, destination_id, payment_method, payment_status, escrow_status, delivery_key_salt, rider_name, rider_phone',
       )
       .in('id', metadataIds);
     if (ordersError) {
@@ -767,6 +772,7 @@ export async function merchantSales(
       paymentMethod: order?.payment_method || 'cash',
       awaitingPayment: Boolean(order && paymentGate(order)),
       paymentHeld: order?.escrow_status === 'held',
+      keyLength: deliveryKeyLength(order?.delivery_key_salt),
       riderName: order?.rider_name || '',
       riderPhone: order?.rider_phone || '',
       riderCode: ['packed', 'dispatched'].includes(statusOf(orderId)) ? runCode(orderId) : '',

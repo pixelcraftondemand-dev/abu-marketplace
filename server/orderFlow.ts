@@ -132,8 +132,11 @@ export type JobEvent = SaleEvent | 'declined' | 'refunded' | 'unpaid';
 export interface OrderFlowDeps {
   gateway: AnbarrClient | null;
   payments: PaymentStore;
-  /** The "order confirmed" email; an online order gets it once its money has arrived. */
-  sendReceipt?: (orderId: string) => Promise<unknown>;
+  /**
+   * The "order confirmed" email; an online order gets it once its money has arrived, with the
+   * buyer's delivery key in it.
+   */
+  sendReceipt?: (orderId: string, extras?: { deliveryKey?: string }) => Promise<unknown>;
   /** The "new order" email to the sellers; for an online order, only once its money has arrived. */
   emailSellers?: (orderId: string, sales: Awaited<ReturnType<typeof notifySellersOfStoredOrder>>) => Promise<unknown>;
   /** The "delivered" email. */
@@ -286,7 +289,10 @@ export function createOrderFlow(deps: OrderFlowDeps) {
       );
       await quietly('telling the buyer', sendDeliveryKey(order, key, `We received ${amountText(order, paid)} for`));
     }
-    await quietly('the paid-order receipt', deps.sendReceipt?.(order.id));
+    await quietly(
+      'the paid-order receipt',
+      deps.sendReceipt?.(order.id, order.kind === 'service' ? undefined : { deliveryKey: key }),
+    );
   }
 
   /** The buyer's key travels only in this message; the order keeps no readable copy. */

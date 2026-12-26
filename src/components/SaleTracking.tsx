@@ -33,7 +33,7 @@ const COLOURS: Partial<Record<SaleState, string>> = {
 const PLAIN = 'border-slate-300 bg-slate-100 text-slate-700 dark:border-slate-600 dark:bg-slate-800 dark:text-slate-300';
 
 /** Where a sale stands, at a glance. */
-export const SaleStatus: React.FC<{ sale: MerchantSaleRow }> = ({ sale }) => {
+export const SaleStatus: React.FC<{ sale: Pick<MerchantSaleRow, 'status' | 'orderStatus' | 'awaitingPayment'> }> = ({ sale }) => {
   const state = saleState(sale);
   return (
     <span className={`inline-block whitespace-nowrap rounded-full border px-2 py-0.5 text-[10px] font-bold ${COLOURS[state] || PLAIN}`}>
@@ -207,6 +207,7 @@ export const SaleTracking: React.FC<{ sale: MerchantSaleRow; onChanged: SaleChan
 
       {!form && sale.paymentHeld && (state === 'dispatched' || state === 'delivered') && (
         <KeyForm
+          length={sale.keyLength === 5 ? 5 : 6}
           onSend={(key) =>
             step(async () => {
               const { message, data } = await api.verifyDeliveryKey(sale.orderId, key);
@@ -279,7 +280,7 @@ const CourierForm: React.FC<{
 };
 
 /** The key the buyer reads out at the door: it proves the handover, so the money need not wait. */
-const KeyForm: React.FC<{ onSend: (key: string) => Promise<void> }> = ({ onSend }) => {
+const KeyForm: React.FC<{ length: number; onSend: (key: string) => Promise<void> }> = ({ length, onSend }) => {
   const [key, setKey] = useState('');
   const { sending, problem, setProblem, send } = useSend(t('Could not update the tracking. Please try again.'));
 
@@ -288,7 +289,7 @@ const KeyForm: React.FC<{ onSend: (key: string) => Promise<void> }> = ({ onSend 
       className="space-y-1.5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (key.length === 5) void send(() => onSend(key));
+        if (key.length === length) void send(() => onSend(key));
       }}
     >
       <p className="text-xs text-slate-700 dark:text-slate-300">
@@ -298,18 +299,20 @@ const KeyForm: React.FC<{ onSend: (key: string) => Promise<void> }> = ({ onSend 
         <input
           value={key}
           onChange={(event) => {
-            setKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5));
+            setKey(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, length));
             setProblem('');
           }}
           autoComplete="off"
           autoCapitalize="characters"
+          spellCheck={false}
+          maxLength={length}
           aria-label={t('Delivery key')}
           placeholder={t('Delivery key')}
           className={`${BOX} slashed-zero tracking-widest placeholder:tracking-normal`}
         />
         <button
           type="submit"
-          disabled={sending || key.length !== 5}
+          disabled={sending || key.length !== length}
           aria-busy={sending}
           className={`${actionButton('navy')} max-w-32`}
         >

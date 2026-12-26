@@ -591,6 +591,11 @@ export interface OrderMailInput {
   itemCount: number;
   /** The order's currency; Leones when absent. */
   currency?: CurrencyCode;
+  /**
+   * The buyer's DealGuard delivery key, for an order paid through Anbarr Pay. The buyer gives it
+   * to the rider only once the parcel is in their hands; it is what pays the seller.
+   */
+  deliveryKey?: string | null;
 }
 
 /**
@@ -606,6 +611,22 @@ export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
   const paidWith = paymentLabel(input.paymentMethod);
   const itemsLabel = `${input.itemCount} item${input.itemCount === 1 ? '' : 's'}`;
   const subject = `Order confirmed: ${input.trackingNumber} (${money(input.totalSLE)})`;
+  const deliveryKey = String(input.deliveryKey || '').trim().toUpperCase();
+  const keyHtml = /^[A-Z0-9]{5,6}$/.test(deliveryKey)
+    ? `<div style="margin:0 0 16px;padding:14px 16px;background:#ecfdf5;border:1px solid #a7f3d0;border-radius:8px;font-size:14px;line-height:1.7">
+       <div><strong>Your delivery key:</strong>
+         <span style="font-family:monospace;font-size:20px;font-weight:700;letter-spacing:4px">${escapeHtml(deliveryKey)}</span></div>
+       <div style="font-size:13px">DealGuard holds your payment until your order arrives. Give this key to the rider
+         only when the parcel is in your hands. Never share it before then, not even with someone who says they are from ${BRAND}.</div>
+     </div>`
+    : '';
+  const keyText = keyHtml
+    ? `Your delivery key: ${deliveryKey}
+` +
+      `DealGuard holds your payment until your order arrives. Give this key to the rider only when the parcel is in your hands.
+
+`
+    : '';
 
   const html = layout(
     'Your order is confirmed',
@@ -620,6 +641,7 @@ export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
        <div><strong>Payment:</strong> ${paidWith}</div>
        <div><strong>Total:</strong> ${money(input.totalSLE)}</div>
      </div>
+     ${keyHtml}
      <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
        Keep this tracking number. You can check the delivery status at any time from
        <a href="${publicAppBase()}/" style="color:#00684a">${BRAND}</a> under "Track Order".
@@ -639,6 +661,7 @@ export function buildOrderConfirmationEmail(input: OrderMailInput): BuiltEmail {
     `Delivery to: ${input.destinationName}\n` +
     `Payment: ${paidWith}\n` +
     `Total: ${money(input.totalSLE)}\n\n` +
+    keyText +
     `Track it from the Track Order button on ${publicAppBase()}.\n` +
     `Questions? Call our Freetown support desk on ${SUPPORT_PHONE}.\n`;
 

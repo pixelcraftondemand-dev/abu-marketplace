@@ -123,6 +123,7 @@ const gateway: any = {
 };
 let payments: ReturnType<typeof memoryPaymentStore>;
 let receipts: string[];
+let receiptKeys: Array<string | undefined>;
 let emailed: string[];
 let flow: ReturnType<typeof createOrderFlow>;
 
@@ -136,6 +137,7 @@ beforeEach(() => {
   bank = {};
   moves = [];
   receipts = [];
+  receiptKeys = [];
   emailed = [];
   payments = memoryPaymentStore((orderId, status) => Object.assign(orderOf(orderId), { payment_status: status }));
   Object.assign(db.tables, {
@@ -145,7 +147,7 @@ beforeEach(() => {
     })),
   });
   db.broken.clear();
-  flow = createOrderFlow({ gateway, payments, now: () => clock, sendReceipt: async (id) => receipts.push(id),
+  flow = createOrderFlow({ gateway, payments, now: () => clock, sendReceipt: async (id, extras) => { receipts.push(id); receiptKeys.push(extras?.deliveryKey); },
     emailSellers: async (_id, sales) => emailed.push(...sales.map(({ seller }) => seller.ownerId)) });
 });
 
@@ -196,13 +198,14 @@ test('a payment that arrives is held once, the buyer gets the key and the seller
 
   const [message] = inbox('buyer');
   const key = findDeliveryKeyInText(message.body, order.delivery_key_salt, order.delivery_key_hash);
-  assert.match(String(key), /^[A-Z2-9]{5}$/);
+  assert.match(String(key), /^[A-HJKMNP-Z2-9]{6}$/);
   assert.equal(JSON.stringify(order).includes(key!), false, 'the order keeps no readable copy');
   assert.match(message.body, /SLE 175/);
   assert.deepEqual([...inbox('seller-a'), ...inbox('seller-b')].map((row) => row.title), Array(2).fill('Payment received. Pack the order'));
   assert.equal(inbox('seller-a')[0].body.includes(key!), false, 'the seller never reads the key');
   assert.deepEqual(emailed.sort(), ['seller-a', 'seller-b'], 'their email waits for the money too');
   assert.deepEqual(receipts, ['ord']);
+  assert.deepEqual(receiptKeys, [key], 'the confirmation email carries the same key');
 
   // The same news again (a webhook sent twice, another screen asking) changes nothing.
   const before = JSON.stringify(db.tables);

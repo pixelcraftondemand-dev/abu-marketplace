@@ -171,6 +171,7 @@ const AdminCMSModal = lazyNamed(() => import('./components/AdminCMSModal'), 'Adm
 const AdminDisputes = lazyNamed(() => import('./components/AdminDisputes'), 'AdminDisputes');
 const AdminStoreApprovals = lazyNamed(() => import('./components/AdminStoreApprovals'), 'AdminStoreApprovals');
 const ApplicationInbox = lazyNamed(() => import('./components/ApplicationInbox'), 'ApplicationInbox');
+const BulkOrders = lazyNamed(() => import('./components/BulkOrders'), 'BulkOrders');
 const PhotographyCreditsView = lazyNamed(() => import('./components/PhotographyCreditsView'), 'default');
 const PrivacyPolicyView = lazyNamed(() => import('./components/AccountInfoPages'), 'PrivacyPolicyView');
 const DeleteAccountInfoView = lazyNamed(() => import('./components/AccountInfoPages'), 'DeleteAccountInfoView');
@@ -503,6 +504,8 @@ export default function App() {
   const [myApplications, setMyApplications] = useState<StoreSubmission[]>([]);
   const [merchantInboxOrders, setMerchantInboxOrders] = useState<MerchantSaleRow[]>([]);
   const [isInboxOpen, setIsInboxOpen] = useState(false);
+  // The seller's bulk order screen, opened from the inbox when one tap per order is too slow.
+  const [isBulkOrdersOpen, setIsBulkOrdersOpen] = useState(false);
   const [inboxReadIds, setInboxReadIds] = useState<Record<string, true>>({});
 
   useEffect(() => {
@@ -3026,6 +3029,11 @@ export default function App() {
             handleOpenMerchantHub('applications');
           }}
           onSaleChanged={handleSaleChanged}
+          onOpenBulk={merchantInboxOrders.length === 0 ? undefined : () => {
+            markInboxRead();
+            setIsInboxOpen(false);
+            setIsBulkOrdersOpen(true);
+          }}
           onOpenOrder={!userStore ? undefined : () => {
             markInboxRead();
             setIsInboxOpen(false);
@@ -3035,6 +3043,15 @@ export default function App() {
             setMerchantHubTab('dashboard');
             setIsMerchantHubOpen(true);
           }}
+        />
+      </MountWhenOpened>
+
+      <MountWhenOpened open={isBulkOrdersOpen}>
+        <BulkOrders
+          isOpen={isBulkOrdersOpen}
+          onClose={() => setIsBulkOrdersOpen(false)}
+          onChanged={() => void refreshMyStore()}
+          storeName={userStore?.name}
         />
       </MountWhenOpened>
 

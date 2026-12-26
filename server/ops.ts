@@ -239,7 +239,7 @@ export function signalsFor(seen: Seen): SignalKind[] {
   if (seen.status === 403 && !seen.matchedRoute) out.push('cross_site');
   if (seen.status === 401 && seen.authCode && FORGED_CODES.has(seen.authCode)) out.push('forged_token');
   if (seen.status === 403 && seen.matchedRoute && seen.path.startsWith('/api/admin')) out.push('admin_probe');
-  if (seen.status === 429) out.push(/\/delivery-key/.test(seen.path) ? 'key_guess' : 'rate_limited');
+  if (seen.status === 429) out.push(/\/verify-delivery-key$/.test(seen.path) ? 'key_guess' : 'rate_limited');
   if (seen.status === 401 && seen.path === '/api/payments/anbarr/webhook') out.push('bad_webhook');
   if (seen.method === 'POST' && seen.path === '/api/orders' && seen.status === 201) out.push('order');
   if (seen.method === 'POST' && /^\/api\/orders\/[^/]+\/cancel$/.test(seen.path) && seen.status === 200) {
