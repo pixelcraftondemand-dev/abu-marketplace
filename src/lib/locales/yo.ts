@@ -1273,5 +1273,10 @@ export const DICTIONARY: Record<string, string> = {
  "Put 3 products on sale": "Fi ọjà 3 sí orí àtà",
  "Add a payout number": "Fi nọ́mbà ìsanwó kún un",
  "Make your first sale": "Ṣe títà àkọ́kọ́ rẹ",
- "Finish setting up: {done} of {total}": "Parí ìṣètò: {done} nínú {total}"
+ "Finish setting up: {done} of {total}": "Parí ìṣètò: {done} nínú {total}",
+ "Link your Anbarr Pay account": "So àkọọ́lẹ̀ Anbarr Pay rẹ pọ̀",
+ "Every seller on ABU needs an Anbarr Pay account. Your earnings are paid into it, and ABU approves your store or product once it is linked.": "Gbogbo olùtajà lórí ABU nílò àkọọ́lẹ̀ Anbarr Pay. Ibẹ̀ ni a ń san owó tí o jèrè sí, ABU sì máa fọwọ́ sí ilé ìtajà tàbí ọjà rẹ nígbà tí o bá so ó pọ̀.",
+ "Your listings are hidden from the shop until you link your Anbarr Pay account.": "A ti fi àwọn ọjà rẹ pamọ́ kúrò nínú ilé ìtajà títí o fi so àkọọ́lẹ̀ Anbarr Pay rẹ pọ̀.",
+ "Link it before {date}, or your listings will be hidden from the shop until you do.": "So ó pọ̀ kí {date} tó dé, bí bẹ́ẹ̀ kọ́ a ó fi àwọn ọjà rẹ pamọ́ kúrò nínú ilé ìtajà títí o fi ṣe é.",
+ "No account yet? Open one at anbarrpay.com, then come back here.": "O kò tíì ní àkọọ́lẹ̀? Ṣí ọ̀kan ní anbarrpay.com, lẹ́yìn náà padà wá síbí."
 };

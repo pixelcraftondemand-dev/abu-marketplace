@@ -228,6 +228,23 @@ test('a reviewed application cannot be approved a second time', async () => {
   );
 });
 
+test('a store without a linked Anbarr Pay account stays pending, with the reason for the admin', async () => {
+  const { seams, calls } = setup();
+  const created = await createSubmission(storeApplication('Goderich Fish Market'), merchant, seams);
+  const blocked = { ...seams, publishBlocker: async () => 'The seller has not linked a verified Anbarr Pay account yet.' };
+
+  await assert.rejects(
+    () => approveSubmission(created.submission.id, admin, undefined, blocked),
+    (error: unknown) => error instanceof SubmissionError && error.code === 'SELLER_ANBARR_REQUIRED' && error.status === 409,
+  );
+  assert.deepEqual((await listSubmissions('pending', seams)).map((row) => row.name), ['Goderich Fish Market']);
+  assert.equal(approvedMail(calls).length, 0);
+
+  // Once the account is linked, the same application goes live.
+  const linked = { ...seams, publishBlocker: async () => null };
+  assert.equal((await approveSubmission(created.submission.id, admin, undefined, linked)).submission.status, 'approved');
+});
+
 test('two admins approving the same application at once produce one decision', async () => {
   const { seams, calls } = setup();
   const created = await createSubmission(storeApplication('Waterloo Hardware'), merchant, seams);

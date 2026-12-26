@@ -130,6 +130,11 @@ export interface SubmissionMailer {
 export interface SubmissionSeams {
   store?: SubmissionStore;
   mailer?: SubmissionMailer;
+  /**
+   * Last check before an application goes live. Returns a sentence for the admin when it may not
+   * be approved yet (a seller without a linked Anbarr Pay account), or null.
+   */
+  publishBlocker?: (row: SubmissionRow) => Promise<string | null>;
 }
 
 const supabaseStore: SubmissionStore = {
@@ -505,6 +510,8 @@ export async function approveSubmission(
   seams?: SubmissionSeams,
 ): Promise<{ submission: SubmissionRow; mail: MailResult }> {
   const row = await loadPending(id, seams);
+  const blocker = seams?.publishBlocker ? await seams.publishBlocker(row) : null;
+  if (blocker) throw new SubmissionError(blocker, 409, 'SELLER_ANBARR_REQUIRED');
   const storeId = row.kind === 'store' ? `store-${row.id.slice(0, 8)}` : approvedListingId(row);
   const now = new Date().toISOString();
 

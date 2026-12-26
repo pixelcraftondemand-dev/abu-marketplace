@@ -132,6 +132,8 @@ export interface WalletStore {
   /** The seller's latest Anbarr Pay wallet link, if they ever asked for one. */
   getAnbarrLink(ownerId: string): Promise<AnbarrLink | null>;
   saveAnbarrLink(link: AnbarrLink): Promise<void>;
+  /** Every owner whose Anbarr Pay link is approved (the account rule for sellers reads this). */
+  listApprovedAnbarrOwnerIds(): Promise<string[]>;
 }
 
 export class WalletError extends Error {
@@ -469,6 +471,22 @@ export function supabaseWalletStore(): WalletStore {
       );
       if (error) throw new Error(`Could not save the Anbarr Pay link: ${error.message}`);
     },
+    async listApprovedAnbarrOwnerIds() {
+      const owners: string[] = [];
+      // Read in pages so a large seller base is never cut off at the default row limit.
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabaseAdmin
+          .from('seller_anbarr_links')
+          .select('owner_id')
+          .eq('status', 'approved')
+          .order('owner_id')
+          .range(from, from + 999);
+        if (error) throw new Error(`Could not load linked sellers: ${error.message}`);
+        const rows = (data || []) as Array<{ owner_id: string }>;
+        owners.push(...rows.map((row) => row.owner_id));
+        if (rows.length < 1000) return owners;
+      }
+    },
     async listAllWithdrawals(status) {
       let query = supabaseAdmin.from('seller_withdrawals').select('*').order('created_at', { ascending: true }).limit(500);
       if (status) query = query.eq('status', status);
@@ -636,6 +654,9 @@ export function memoryWalletStore(seed: { credits?: WalletCredit[]; held?: Recor
     },
     async saveAnbarrLink(link) {
       links.set(link.ownerId, { ...link });
+    },
+    async listApprovedAnbarrOwnerIds() {
+      return [...links.values()].filter((link) => link.status === 'approved').map((link) => link.ownerId);
     },
   };
 }

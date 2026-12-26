@@ -10,6 +10,16 @@ Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay
 2. The buyer types the phone number of their Anbarr Pay account. The payment shows up in their Anbarr Pay app, where they approve it with their PIN. Anbarr Pay's own checkout page (`<base URL>/?mode=gateway&session=…`) is the other way in; it sends them back to `/order/<id>` on ABU. ABU never sees their sign-in or PIN.
 3. Anbarr Pay takes the money, holds all of it for DealGuard, and sends ABU a signed `payment.succeeded` webhook to `POST /api/payments/anbarr/webhook`. ABU checks the signature over the raw bytes (`X-Anbarr-Signature: t=…,v1=…`), ignores repeats, refuses a different amount or order, and marks the order paid. The order only counts as placed once it is paid.
 
+### Paying inside ABU's checkout
+
+With `ANBARR_PAY_EMBED_ORIGIN` set, ABU creates each wallet checkout with `embedOrigin` and Anbarr Pay answers with an `embedUrl` (`<base URL>/embed/checkout/<id>`). ABU shows that page in a frame in its own checkout, so the buyer never leaves ABU and needs no app:
+
+1. In the frame the buyer types the phone number or email of their Anbarr Pay account.
+2. Anbarr Pay sends a one-time code to that account's email (and by text where Anbarr Pay has an SMS provider). The buyer types it in the frame.
+3. The buyer approves with their Anbarr Pay PIN, or a passkey, still in the frame. Anbarr Pay settles it into DealGuard exactly as an app approval does, sends the same signed webhook, and tells ABU's page through `postMessage` that it is paid.
+
+The frame is served by Anbarr Pay and every keystroke goes to Anbarr Pay. ABU's page cannot read the number, the code or the PIN, and ABU's server never receives them. Anbarr Pay only lets the frame open on the origin named on the checkout, and only if that origin is listed exactly on ABU's API key. ABU only shows an `embedUrl` that is Anbarr Pay's own address for that checkout, and only accepts messages from Anbarr Pay's origin. If Anbarr Pay refuses `embedOrigin`, ABU creates the checkout the old way and the buyer approves in the app or on Anbarr Pay's page. "Send to my Anbarr Pay app" stays on the screen for buyers who prefer the app. See `docs/EMBEDDED_CHECKOUT.md` in the Anbarr Pay repo for the limits and lockouts.
+
 Only one attempt per order can be payable. Before ABU starts another attempt, switches the order to cash or cancels it, it closes the open checkout at Anbarr Pay. If Anbarr Pay answers that the buyer has already paid, ABU keeps the payment and refuses the change (`closeOpenPayment` in `server/payments.ts`).
 
 Direct Orange Money and Afrimoney checkout is switched off (`CHECKOUT_METHODS` in `server/anbarrPay.ts`). `ANBARR_PAY_METHODS` can switch Anbarr Pay off but cannot turn those back on. The code still knows them so older orders paid that way keep working.
@@ -71,16 +81,29 @@ Staff see the requests under Admin, Withdrawals. For a request still waiting the
 
 With `ABU_AUTO_PAYOUTS` unset, nothing changes from before: every request waits for staff, who can still use the Send with Anbarr Pay button one request at a time.
 
+## Sellers must link an Anbarr Pay account
+
+Every store owner, and everyone who lists a single product, needs a linked Anbarr Pay account (`server/anbarrRequirement.ts`). It is the same PIN-approved link as above, so a seller who connected their wallet for withdrawals is already done. Artisans who only offer services are not covered.
+
+- New sellers: admins cannot approve a store or product application until the owner's link is approved. The approve button answers "The seller has not linked a verified Anbarr Pay account yet." The seller sees a card under My listings that asks for the account and waits while they approve it in the Anbarr Pay app.
+- Sellers approved before this rule: they see the same card on their dashboard, which gives February 1, 2027 as the last day to link. `ABU_ANBARR_GRACE_UNTIL` moves that date, and `none` means they are only reminded. Once the date passes, the stores and listings of owners without an approved link are left out of the shop, store pages, search, the sitemap and checkout until they link one. Orders already placed are not touched, and the seller can still send them and withdraw what they earned.
+- `ABU_ANBARR_REQUIRED=off` turns the rule off completely. The rule is also off while ABU has no Anbarr Pay settings, since nobody could link an account then.
+
+Linking calls Anbarr Pay's wallet-links API, so Anbarr Pay must have the merchant payout release deployed and ABU's merchant account named in `MERCHANT_PAYOUTS_ALLOWED` (step 6 below) before this goes live, even with automatic payouts off. Otherwise no new store could be approved.
+
+The list of hidden sellers is read at most once a minute per server, and a failed read shows every listing rather than hiding the shop.
+
 ## Setup
 
 1. In Anbarr Pay, sign in as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
 2. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarrpay.com`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
-3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`, `20261215120000_anbarr_wallet_payments.sql` and `20261221130000_seller_wallet.sql`.
+3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`, `20261215120000_anbarr_wallet_payments.sql`, `20261221130000_seller_wallet.sql`, `20261225130000_seller_anbarr_links.sql` and `20261225140000_embedded_anbarr_checkout.sql`.
+4. For paying inside ABU's checkout: add `https://www.abumarketplace.shop` to the allowed origins of ABU's API key on Anbarr Pay, and set `ANBARR_PAY_EMBED_ORIGIN` to the same origin.
 
 For automatic seller payouts, also:
 
-4. Apply `supabase/migrations/20261225120000_seller_withdrawal_payouts.sql` and `20261225130000_seller_anbarr_links.sql`. The first adds the `sending` and `failed` statuses, which the database refuses until then. The second adds the sellers' wallet links, which Anbarr Pay withdrawals need.
-5. In Anbarr Pay, name ABU's merchant account in `MERCHANT_PAYOUTS_ALLOWED`. The same setting lets ABU ask for wallet links. ABU's account should be KYC verified, or Anbarr Pay's standard limits (SLE 2,500 per payout, SLE 5,000 a day) apply. For Orange Money and Afrimoney, Anbarr Pay needs Monime connected, and ABU's account email in `MONIME_ALLOWED_USERS` until mobile money is open to everyone. See `docs/MERCHANT_PAYOUTS.md` in that repo.
-6. In ABU set `ABU_AUTO_PAYOUTS=on`, and `ABU_PAYOUT_FEE_BEARER=seller` if sellers should pay the mobile-money fee. Keep ABU's Anbarr Pay balance topped up: a request ABU cannot cover waits for staff.
+5. Apply `supabase/migrations/20261225120000_seller_withdrawal_payouts.sql`. It adds the `sending` and `failed` statuses, which the database refuses until then.
+6. In Anbarr Pay, name ABU's merchant account in `MERCHANT_PAYOUTS_ALLOWED`. The same setting lets ABU ask for wallet links. ABU's account should be KYC verified, or Anbarr Pay's standard limits (SLE 2,500 per payout, SLE 5,000 a day) apply. For Orange Money and Afrimoney, Anbarr Pay needs Monime connected, and ABU's account email in `MONIME_ALLOWED_USERS` until mobile money is open to everyone. See `docs/MERCHANT_PAYOUTS.md` in that repo.
+7. In ABU set `ABU_AUTO_PAYOUTS=on`, and `ABU_PAYOUT_FEE_BEARER=seller` if sellers should pay the mobile-money fee. Keep ABU's Anbarr Pay balance topped up: a request ABU cannot cover waits for staff.
 
 Without the Anbarr Pay settings ABU starts normally and offers Pay on Delivery only.

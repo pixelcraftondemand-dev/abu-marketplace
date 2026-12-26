@@ -22,6 +22,7 @@ import { api, ApiError, StoreSubmission } from '../services/api';
 import { AbuLogo } from './AbuLogo';
 import { FormField } from './FormField';
 import { MerchantDashboard } from './MerchantDashboard';
+import { AnbarrAccountNote, AnbarrAccountRequired } from './AnbarrAccountRequired';
 import { MyListings, type ListingChange } from './MyListings';
 import { SingleItemForm } from './SingleItemForm';
 import { describeFailure } from '../lib/describeFailure';
@@ -149,6 +150,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
   );
 
   const hasStore = applications.some((entry) => entry.kind === 'store' && entry.status === 'approved');
+  // Anyone who sells goods, or asked to, is asked to link an Anbarr Pay account.
+  const sellsGoods = applications.some(
+    (entry) => (entry.kind === 'store' || entry.kind === 'product') && (entry.status === 'pending' || entry.status === 'approved'),
+  );
   const storeWaiting = applications.some((entry) => entry.kind === 'store' && entry.status === 'pending');
   /**
    * A person has one store. Asking for it opens the form until they have sent one, their list
@@ -560,6 +565,10 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
             </div>
           )}
 
+          {sellsGoods && (tab === 'dashboard' || tab === 'applications') && (
+            <AnbarrAccountRequired suggestedAccount={known.phone} />
+          )}
+
           {/* MERCHANT DASHBOARD: live sales, catalog and store profile (approved stores) */}
           {isLoadingStore && (
             <p className="flex items-center justify-center gap-2 py-16 text-xs text-[#5B6773] dark:text-slate-400">
@@ -589,6 +598,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
               <p className="text-[#2f4254] dark:text-slate-300">
                 {t('Open your own store page with all your products. ABU checks it, then it goes live.')}
               </p>
+              <AnbarrAccountNote />
               <div className="flex items-center gap-3 rounded border border-[#DCE1E5] bg-white p-3 dark:border-[#1E2E3D] dark:bg-[#0E1720]">
                 <div className="relative grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded border border-slate-200 bg-slate-50 dark:border-slate-700 dark:bg-slate-800">
                   {storeLogoPreview || storeLogoUrl ? (
@@ -792,6 +802,7 @@ export const MerchantHubModal: React.FC<MerchantHubModalProps> = ({
           )}
 
           {/* TRACK 2: ONE ITEM, WITHOUT A STORE */}
+          {tab === 'single_product' && <AnbarrAccountNote />}
           {tab === 'single_product' && (
             <SingleItemForm
               currentUser={currentUser}
