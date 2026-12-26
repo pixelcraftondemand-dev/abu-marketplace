@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process';
+import { migrationDbUrl } from './db-url.mjs';
 
 // Preview deployments share the production database but are not releases, so they must
 // not change its schema. Production builds run this before `vite build`; if the push
@@ -14,14 +15,22 @@ if (process.env.SKIP_DB_MIGRATIONS === '1') {
   process.exit(0);
 }
 
-const dbUrl = (process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || '').trim();
-if (!dbUrl) {
+const target = migrationDbUrl();
+if (target.error) {
   console.error(
     '[db:migrate] Set SUPABASE_DB_URL (or DATABASE_URL) in the build environment so ' +
       'production builds can apply supabase/migrations.',
   );
   process.exit(1);
 }
+if (target.switched) {
+  console.log(
+    `[db:migrate] ${target.source} points at the Supabase transaction pooler (port 6543), which ` +
+      'breaks the CLI\'s prepared statements; using the session pooler on port 5432 instead.',
+  );
+}
+console.log(`[db:migrate] Applying migrations through ${target.host} (from ${target.source}).`);
+const dbUrl = target.url;
 
 // Pin the CLI so a new major release cannot change migration behaviour between deploys.
 const cliVersion = process.env.SUPABASE_CLI_VERSION || '2.109.1';
