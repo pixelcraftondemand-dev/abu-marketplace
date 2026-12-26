@@ -160,6 +160,20 @@ const devConnectOrigins = process.env.NODE_ENV === 'production'
   ? ''
   : ' http://localhost:* ws://localhost:* wss://localhost:* http://127.0.0.1:* ws://127.0.0.1:* wss://127.0.0.1:*';
 
+/**
+ * Anbarr Pay's checkout is shown inside ABU's checkout (server/anbarrPay.ts, ANBARR_PAY_EMBED_ORIGIN).
+ * Only Anbarr Pay's own origin may be framed, and only when that embedded checkout is switched on.
+ */
+const anbarrFrameOrigin = (() => {
+  if (!process.env.ANBARR_PAY_EMBED_ORIGIN?.trim()) return '';
+  try {
+    const url = new URL(String(process.env.ANBARR_PAY_BASE_URL || '').trim());
+    return url.protocol === 'https:' || url.hostname === 'localhost' ? ` ${url.origin}` : '';
+  } catch {
+    return '';
+  }
+})();
+
 const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
   // Vite injects inline bootstraps; Clerk, fonts, and Google endpoints are documented needs.
@@ -170,7 +184,7 @@ const CONTENT_SECURITY_POLICY = [
   "worker-src 'self' blob:",
   // protect.clerk.com is served on non-443 ports, so the trailing ':*' is required.
   `connect-src 'self' https://*.supabase.co wss://*.supabase.co https://www.googleapis.com https://fonts.googleapis.com https://api.dicebear.com https://api.abumarketplace.shop wss://*.loca.lt https://*.run.app ${CLERK_PROTECT_ORIGIN}:* ${CLOUDFLARE_TURNSTILE_ORIGIN}${clerkOrigin}${devConnectOrigins}`,
-  `frame-src 'self' https://accounts.google.com ${CLERK_PROTECT_ORIGIN} ${CLOUDFLARE_TURNSTILE_ORIGIN}${clerkOrigin}`,
+  `frame-src 'self' https://accounts.google.com ${CLERK_PROTECT_ORIGIN} ${CLOUDFLARE_TURNSTILE_ORIGIN}${clerkOrigin}${anbarrFrameOrigin}`,
   `form-action 'self'${clerkOrigin}`,
   "frame-ancestors 'self'",
   'base-uri \'self\'',

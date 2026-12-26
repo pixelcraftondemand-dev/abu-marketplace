@@ -349,6 +349,16 @@ export interface SellerAnbarrLink {
   name: string;
   requestedAt: string;
 }
+/** Whether a seller still has to link an Anbarr Pay account before selling on ABU. */
+export interface AnbarrRequirement {
+  /** Sellers of goods must link an account. */
+  required: boolean;
+  linked: boolean;
+  /** When the listings of a seller without a link hide (ISO), or null when no date is set. */
+  hideFrom: string | null;
+  hidden: boolean;
+  anbarrLink: SellerAnbarrLink | null;
+}
 export interface SellerWallet {
   availableSLE: number;
   onHoldSLE: number;
@@ -940,13 +950,18 @@ export const api = {
 
   // 6. Payments through Anbarr Pay
   /** Which payment methods this deployment can take. Falls back to cash only. */
-  async getPaymentOptions(): Promise<{ methods: PaymentMethod[] }> {
-    const cashOnly: { methods: PaymentMethod[] } = { methods: ['cash'] };
+  async getPaymentOptions(): Promise<{ methods: PaymentMethod[]; embedOrigin?: string | null }> {
+    const cashOnly: { methods: PaymentMethod[]; embedOrigin?: string | null } = { methods: ['cash'] };
     try {
       const res = await fetch('/api/payments/options');
       if (!res.ok) return cashOnly;
       const data = await res.json();
-      return Array.isArray(data?.data?.methods) ? { methods: data.data.methods } : cashOnly;
+      return Array.isArray(data?.data?.methods)
+        ? {
+            methods: data.data.methods,
+            embedOrigin: typeof data.data.embedOrigin === 'string' ? data.data.embedOrigin : null,
+          }
+        : cashOnly;
     } catch {
       return cashOnly;
     }
@@ -1196,6 +1211,14 @@ export const api = {
     if (!res.ok) return throwApiError(res, 'Could not send your request');
     const data = await res.json();
     return data.data.anbarrLink as SellerAnbarrLink;
+  },
+
+  /** Seller or applicant: whether an Anbarr Pay account still has to be linked. */
+  async getAnbarrRequirement(): Promise<AnbarrRequirement> {
+    const res = await authFetch('/api/merchant/anbarr-requirement');
+    if (!res.ok) return throwApiError(res, 'Could not reach Anbarr Pay just now. Please try again.');
+    const data = await res.json();
+    return data.data as AnbarrRequirement;
   },
 
   /** Seller: stop sending money to the connected Anbarr Pay wallet. */

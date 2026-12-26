@@ -16,6 +16,59 @@ const BRAND = ONLINE_PAYMENTS.anbarr;
 const FIELD =
   'h-11 w-full rounded border bg-white px-3 text-base text-[#1A242D] focus:border-[#0E6E6B] dark:bg-[#0E1720] dark:text-slate-100';
 
+/**
+ * Anbarr Pay's checkout inside this page. Everything the buyer types (number or email, the code,
+ * the PIN) goes into Anbarr Pay's frame; this page never sees it. A message from the frame only
+ * makes this screen ask ABU's server at once: the order counts as paid when Anbarr Pay's signed
+ * webhook (or ABU's own check with Anbarr Pay) says so, never because of a message.
+ */
+export const AnbarrFrame: React.FC<{
+  src: string;
+  onSettled: () => void;
+  onClose: () => void;
+}> = ({ src, onSettled, onClose }) => {
+  const frame = React.useRef<HTMLIFrameElement>(null);
+  const [height, setHeight] = React.useState(420);
+  const origin = React.useMemo(() => {
+    try {
+      return new URL(src).origin;
+    } catch {
+      return '';
+    }
+  }, [src]);
+
+  React.useEffect(() => {
+    const onMessage = (event: MessageEvent) => {
+      if (!origin || event.origin !== origin || event.source !== frame.current?.contentWindow) return;
+      const type = typeof event.data?.type === 'string' ? event.data.type : '';
+      if (type === 'anbarr:embed.resize') {
+        const next = Number(event.data?.data?.height);
+        if (Number.isFinite(next)) setHeight(Math.min(900, Math.max(260, Math.round(next))));
+      } else if (type === 'anbarr:payment.success') {
+        onSettled();
+      } else if (type === 'anbarr:payment.close') {
+        onClose();
+      }
+    };
+    window.addEventListener('message', onMessage);
+    return () => window.removeEventListener('message', onMessage);
+  }, [origin, onSettled, onClose]);
+
+  if (!origin) return null;
+  return (
+    <iframe
+      ref={frame}
+      src={src}
+      title={t('Pay with Anbarr Pay')}
+      allow="publickey-credentials-get"
+      sandbox="allow-scripts allow-same-origin allow-forms"
+      referrerPolicy="strict-origin-when-cross-origin"
+      style={{ height }}
+      className="w-full rounded border border-[#DCE1E5] bg-white dark:border-[#1E2E3D]"
+    />
+  );
+};
+
 /** True when this could be a phone number; Anbarr Pay checks it again. */
 export const looksLikeANumber = (value: string) => value.replace(/\D/g, '').length >= 8;
 
@@ -90,6 +143,8 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
   const [busy, setBusy] = React.useState<'' | 'app' | 'page' | 'cash'>('');
   const [error, setError] = React.useState('');
   const [timedOut, setTimedOut] = React.useState(false);
+  /** The buyer chose to have it sent to their app instead of paying in the frame. */
+  const [useApp, setUseApp] = React.useState(false);
   const startedAt = React.useRef(Date.now());
   const finished = React.useRef(false);
 
@@ -98,6 +153,19 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
   /** An older order whose network is asking for a PIN on the phone right now. */
   const prompt = open && payment.method !== 'anbarr';
   const inApp = open && !prompt && Boolean(payment.askedOn) && !changing;
+  // The frame shows only on the page origin Anbarr Pay allows it on (www or not, app or site).
+  const framed =
+    open &&
+    !prompt &&
+    !inApp &&
+    !useApp &&
+    !timedOut &&
+    Boolean(payment.embedUrl) &&
+    typeof window !== 'undefined' &&
+    payment.embedOrigin === window.location.origin;
+  /** This page can show Anbarr Pay's frame: the server named this origin for a recent checkout. */
+  const canFrame =
+    typeof window !== 'undefined' && Boolean(payment?.embedOrigin) && payment?.embedOrigin === window.location.origin;
   const amount = formatMoney(order.totalSLE, 'SLE');
 
   const finish = React.useCallback(
@@ -159,6 +227,27 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
     }
   };
 
+  // A message from the frame is a reason to look now, not proof of payment.
+  const checkNow = React.useCallback(() => setLoaded(false), []);
+  const leaveFrame = React.useCallback(() => setUseApp(true), []);
+
+  const payHere = () =>
+    void run(
+      'page',
+      async () => {
+        setUseApp(false);
+        setChanging(false);
+        if (open && payment.embedUrl && !timedOut) return;
+        const next = (await api.retryOrderPayment(order.id, 'anbarr')).payment;
+        startedAt.current = Date.now();
+        setTimedOut(false);
+        if (next) setPayment(next);
+        // A checkout opened before this page could show Anbarr Pay's frame: use Anbarr Pay's page.
+        if (next && !next.embedUrl && next.checkoutUrl) window.location.assign(next.checkoutUrl);
+      },
+      t('The payment could not be started. Please try again.'),
+    );
+
   const sendToApp = (event: React.FormEvent) => {
     event.preventDefault();
     if (!looksLikeANumber(phone)) {
@@ -173,6 +262,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
         startedAt.current = Date.now();
         setTimedOut(false);
         setChanging(false);
+        setUseApp(true);
         setPayment(next);
       },
       t('The payment could not be started. Please try again.'),
@@ -234,6 +324,10 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
         </p>
       )}
 
+      {loaded && framed && (
+        <AnbarrFrame src={payment!.embedUrl!} onSettled={checkNow} onClose={leaveFrame} />
+      )}
+
       {loaded && inApp && !timedOut && (
         <div className="space-y-3 rounded border border-[#DCE1E5] bg-[#f5faff] p-3 dark:border-[#1E2E3D] dark:bg-[#0E1720]">
           <p className="text-sm text-[#33414D] dark:text-slate-300">
@@ -277,7 +371,7 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
         </p>
       )}
 
-      {loaded && !paid && !prompt && (!inApp || timedOut) && (
+      {loaded && !paid && !prompt && !framed && (!inApp || timedOut) && (
         <form onSubmit={sendToApp} noValidate className="space-y-3">
           {notice && (
             <p className="rounded border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-900 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
@@ -322,15 +416,37 @@ export const OnlinePayment: React.FC<Props> = ({ order, job = false, initialPaym
       {/* A prompt on a phone cannot be withdrawn; an unpaid Anbarr Pay checkout can be closed. */}
       {loaded && !paid && !prompt && (
         <div className="flex flex-col gap-2 border-t border-[#DCE1E5] pt-3 dark:border-[#1E2E3D] sm:flex-row">
-          <button
-            type="button"
-            disabled={Boolean(busy)}
-            onClick={openPage}
-            className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
-          >
-            <ExternalLink className="h-4 w-4" aria-hidden="true" />
-            {t('Pay on Anbarr Pay’s page')}
-          </button>
+          {framed ? (
+            <button
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={() => setUseApp(true)}
+              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+            >
+              <Send className="h-4 w-4" aria-hidden="true" />
+              {t('Send to my Anbarr Pay app')}
+            </button>
+          ) : canFrame ? (
+            <button
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={payHere}
+              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+            >
+              <ShieldCheck className="h-4 w-4" aria-hidden="true" />
+              {t('Pay with Anbarr Pay')}
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={Boolean(busy)}
+              onClick={openPage}
+              className="flex h-10 cursor-pointer items-center justify-center gap-2 rounded border border-[#DCE1E5] px-3 text-xs font-bold text-[#0B3B60] disabled:opacity-60 dark:border-[#1E2E3D] dark:text-[#38BDF8] sm:flex-1"
+            >
+              <ExternalLink className="h-4 w-4" aria-hidden="true" />
+              {t('Pay on Anbarr Pay’s page')}
+            </button>
+          )}
           <button
             type="button"
             disabled={Boolean(busy)}

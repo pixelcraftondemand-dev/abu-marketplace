@@ -80,6 +80,23 @@ function toSellers(rows: unknown): Seller[] {
     .filter((seller): seller is Seller => Boolean(seller));
 }
 
+/** Every live store and single-product seller, with its owner, across all accounts. */
+export async function allGoodsSellers(): Promise<Array<{ sellerId: string; ownerId: string }>> {
+  if (!isSupabaseConfigured()) return [];
+  const sellers: Array<{ sellerId: string; ownerId: string }> = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabaseAdmin
+      .from('store_submissions')
+      .select(SELLER_COLUMNS)
+      .in('kind', ['store', 'product'])
+      .order('id')
+      .range(from, from + 999);
+    if (error) throw new Error(`Could not load sellers: ${error.message}`);
+    sellers.push(...toSellers(data).map(({ sellerId, ownerId }) => ({ sellerId, ownerId })));
+    if ((data || []).length < 1000) return sellers;
+  }
+}
+
 /** Every seller id this account sells goods under: its store and each single listing. */
 export async function sellerIdsForOwner(ownerId: string): Promise<string[]> {
   return (await liveSellers(['store', 'product'], ownerId)).map((seller) => seller.sellerId);

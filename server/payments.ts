@@ -40,6 +40,8 @@ export interface PaymentRecord {
   payerInstruction: string | null;
   failureReason: string | null;
   updatedAt: string;
+  /** Anbarr Pay's page for this checkout that ABU may show in a frame, when it was created for one. */
+  embedUrl?: string | null;
 }
 
 export interface PaymentStore {
@@ -66,7 +68,10 @@ export class PaymentRequestError extends Error {
  * An open wallet payment carries the link to Anbarr Pay's page, so the buyer can always get back,
  * and says which number's app was asked to approve it.
  */
-export function paymentView(record: PaymentRecord | null, gateway?: Pick<AnbarrClient, 'checkoutPage' | 'appLink'> | null) {
+export function paymentView(
+  record: PaymentRecord | null,
+  gateway?: (Pick<AnbarrClient, 'checkoutPage' | 'appLink'> & Partial<Pick<AnbarrClient, 'embedOrigin'>>) | null,
+) {
   if (!record) return null;
   const open = !isFinalPaymentState(record.status);
   const wallet = record.method === 'anbarr' && open;
@@ -77,6 +82,13 @@ export function paymentView(record: PaymentRecord | null, gateway?: Pick<AnbarrC
     instruction: record.payerInstruction,
     checkoutUrl: wallet && gateway ? gateway.checkoutPage(record.checkoutId) : null,
     appUrl: wallet && gateway ? gateway.appLink() : null,
+    /**
+     * Anbarr Pay's checkout to show inside ABU's page, and the only page origin it may be shown on.
+     * The buyer types their code and PIN into it; ABU's page cannot read them.
+     */
+    embedUrl: wallet && record.embedUrl && gateway?.embedOrigin?.() ? record.embedUrl : null,
+    // Named for any Anbarr Pay payment, so a buyer whose attempt ran out can start a new one here.
+    embedOrigin: (record.method === 'anbarr' && gateway?.embedOrigin?.()) || null,
     /** The last digits of the number whose app has the request. */
     askedOn: wallet && record.phone ? record.phone.slice(-3) : null,
     /** They turned it down in the app; it can be sent again. */
@@ -227,6 +239,7 @@ export async function startPayment(
     payerInstruction: null,
     failureReason: null,
     updatedAt: now().toISOString(),
+    embedUrl: rail ? null : checkout.embed_url ?? null,
   };
   await deps.store.insert(record);
 
@@ -472,6 +485,7 @@ type Row = {
   payer_instruction: string | null;
   failure_reason: string | null;
   updated_at: string;
+  embed_url?: string | null;
 };
 
 function fromRow(row: Row): PaymentRecord {
@@ -486,6 +500,7 @@ function fromRow(row: Row): PaymentRecord {
     payerInstruction: row.payer_instruction,
     failureReason: row.failure_reason,
     updatedAt: row.updated_at,
+    embedUrl: row.embed_url ?? null,
   };
 }
 
@@ -533,6 +548,8 @@ export function supabasePaymentStore(onOrderPayment?: (orderId: string, status: 
         payer_instruction: record.payerInstruction,
         failure_reason: record.failureReason,
         updated_at: record.updatedAt,
+        // Only written when there is one, so saving still works before the column exists.
+        ...(record.embedUrl ? { embed_url: record.embedUrl } : {}),
       });
       if (error) throw new Error(`Could not save the payment: ${error.message}`);
     },

@@ -4,6 +4,7 @@ import {
   AnbarrPayError,
   anbarrConfigFromEnv,
   createAnbarrClient,
+  embedOriginFromEnv,
   railFor,
   signAnbarrBody,
   toMinorUnits,
@@ -534,4 +535,75 @@ test('an expired wallet checkout can be paid again with a new one', async () => 
 test('a seller waits for an Anbarr Pay order to be paid', () => {
   assert.match(String(paymentGate({ payment_method: 'anbarr', payment_status: 'awaiting_payment' })), /Anbarr Pay/);
   assert.equal(paymentGate({ payment_method: 'anbarr', payment_status: 'paid' }), null);
+});
+
+// ---- paying inside ABU's page --------------------------------------------------------------
+
+const EMBED_CONFIG = {
+  baseUrl: 'https://pay.example',
+  apiKey: 'sk_anbarr_0123456789',
+  webhookSecret: SECRET,
+  returnUrl: 'https://abu.example/order',
+  methods: ['anbarr' as const],
+  embedOrigin: 'https://abu.example',
+};
+
+test('the embed origin must be https, or localhost outside production', () => {
+  assert.equal(embedOriginFromEnv('https://www.abumarketplace.shop/checkout'), 'https://www.abumarketplace.shop');
+  assert.equal(embedOriginFromEnv('http://abu.example'), null);
+  assert.equal(embedOriginFromEnv('http://localhost:3000', 'development'), 'http://localhost:3000');
+  assert.equal(embedOriginFromEnv('http://localhost:3000', 'production'), null);
+  assert.equal(embedOriginFromEnv('not a url'), null);
+  assert.equal(embedOriginFromEnv(undefined), null);
+});
+
+test('with an embed origin, ABU asks for a framable checkout and keeps only Anbarr Pay’s own frame address', async () => {
+  const seen: Array<{ url: string; init: RequestInit }> = [];
+  const answer = (embedUrl: string) => async (url: string, init: RequestInit) => {
+    seen.push({ url, init });
+    return new Response(JSON.stringify({ session: { id: 'CHK-7', status: 'open', amount: 10 }, embedUrl }), { status: 201 });
+  };
+  const input = { orderId: 'ord-1', attempt: 1, amountMinor: 1000, buyerEmail: '', buyerPhone: '', paymentCode: 'ABU-1-1' };
+
+  const client = createAnbarrClient(EMBED_CONFIG, answer('https://pay.example/embed/checkout/CHK-7'));
+  const created = await client.createCheckout(input);
+  assert.equal(created.embed_url, 'https://pay.example/embed/checkout/CHK-7');
+  assert.equal(JSON.parse(String(seen[0].init.body)).embedOrigin, 'https://abu.example');
+  assert.equal((seen[0].init.headers as Record<string, string>)['Idempotency-Key'], 'abu-ord-1-1-embed');
+  assert.equal(client.embedOrigin(), 'https://abu.example');
+
+  const elsewhere = createAnbarrClient(EMBED_CONFIG, answer('https://evil.example/embed/checkout/CHK-7'));
+  assert.equal((await elsewhere.createCheckout(input)).embed_url, null);
+});
+
+test('an Anbarr Pay that refuses the embed origin still takes the payment on its own page', async () => {
+  const bodies: Array<Record<string, unknown>> = [];
+  const client = createAnbarrClient(EMBED_CONFIG, async (_url, init) => {
+    const body = JSON.parse(String(init.body));
+    bodies.push(body);
+    if (body.embedOrigin) {
+      return new Response(JSON.stringify({ error: 'embedOrigin must be an https origin listed exactly in this API key\'s allowed origins.' }), { status: 400 });
+    }
+    return new Response(JSON.stringify({ session: { id: 'CHK-8', status: 'open', amount: 10 } }), { status: 201 });
+  });
+  const created = await client.createCheckout({ orderId: 'ord-2', attempt: 1, amountMinor: 1000, buyerEmail: '', buyerPhone: '', paymentCode: 'ABU-2-1' });
+  assert.equal(created.id, 'CHK-8');
+  assert.equal(created.embed_url, undefined);
+  assert.equal(bodies.length, 2);
+  assert.equal('embedOrigin' in bodies[1], false);
+});
+
+test('only a wallet payment with a frame address, on a shop that embeds, is shown in a frame', async () => {
+  const store = memoryPaymentStore();
+  const { gateway } = fakeGateway({
+    createCheckout: async () => ({ id: 'chk_e', status: 'created', amount_minor: 125050, embed_url: 'https://pay.example/embed/checkout/chk_e' }),
+  });
+  const record = await startPayment(WALLET_ORDER, { store, gateway });
+  assert.equal(record.embedUrl, 'https://pay.example/embed/checkout/chk_e');
+  const embedding = { ...gateway, embedOrigin: () => 'https://abu.example' } as AnbarrClient;
+  const view = paymentView(record, embedding)!;
+  assert.equal(view.embedUrl, 'https://pay.example/embed/checkout/chk_e');
+  assert.equal(view.embedOrigin, 'https://abu.example');
+  // A shop with the embedded checkout switched off sends the buyer to Anbarr Pay's page as before.
+  assert.equal(paymentView(record, gateway)!.embedUrl, null);
 });

@@ -1315,4 +1315,9 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Add a payout number", "Ajouter un numéro de paiement", "Adicionar um número de pagamento"],
   ["Make your first sale", "Faire votre première vente", "Fazer a sua primeira venda"],
   ["Finish setting up: {done} of {total}", "Terminez la configuration : {done} sur {total}", "Termine a configuração: {done} de {total}"],
+  ["Link your Anbarr Pay account", "Associez votre compte Anbarr Pay", "Associe a sua conta Anbarr Pay"],
+  ["Every seller on ABU needs an Anbarr Pay account. Your earnings are paid into it, and ABU approves your store or product once it is linked.", "Chaque vendeur sur ABU doit avoir un compte Anbarr Pay. Vos gains y sont versés, et ABU approuve votre boutique ou votre produit une fois le compte associé.", "Todos os vendedores na ABU precisam de uma conta Anbarr Pay. Os seus ganhos são pagos nela, e a ABU aprova a sua loja ou produto quando a conta estiver associada."],
+  ["Your listings are hidden from the shop until you link your Anbarr Pay account.", "Vos annonces sont masquées de la boutique jusqu’à ce que vous associiez votre compte Anbarr Pay.", "Os seus anúncios ficam ocultos na loja até associar a sua conta Anbarr Pay."],
+  ["Link it before {date}, or your listings will be hidden from the shop until you do.", "Associez-le avant le {date}, sinon vos annonces seront masquées de la boutique jusqu’à ce que vous le fassiez.", "Associe-a antes de {date}, ou os seus anúncios ficarão ocultos na loja até o fazer."],
+  ["No account yet? Open one at anbarrpay.com, then come back here.", "Pas encore de compte ? Ouvrez-en un sur anbarrpay.com, puis revenez ici.", "Ainda não tem conta? Abra uma em anbarrpay.com e depois volte aqui."],
 ];
