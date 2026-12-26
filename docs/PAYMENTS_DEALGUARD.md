@@ -46,7 +46,7 @@ A sweep runs regularly: every 15 minutes while the shop has visitors, and once a
 - If a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money (`auto_release` in `escrow_audit_log`).
 - An open dispute keeps the money held until support decides.
 
-The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: they must enter the buyer's 5-character key.
+The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: the rider must enter the buyer's 5-character key.
 
 ## Seller wallet and withdrawals
 
