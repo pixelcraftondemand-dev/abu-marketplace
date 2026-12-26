@@ -55,3 +55,17 @@ test('the support desk number is on the receipt', () => {
   assert.ok(email.html.includes('+232 71 110 054'));
   assert.ok(email.text.includes('+232 71 110 054'));
 });
+
+test('an order paid through Anbarr Pay carries the buyer’s DealGuard delivery key', () => {
+  const email = buildOrderConfirmationEmail({ ...order, paymentMethod: 'anbarr', deliveryKey: 'K7Q3MZ' });
+  assert.match(email.html, /K7Q3MZ/);
+  assert.match(email.text, /Your delivery key: K7Q3MZ/);
+  assert.match(email.text, /only when the parcel is in your hands/);
+});
+
+test('without a key, or with something that is not one, the email shows no key', () => {
+  assert.doesNotMatch(buildOrderConfirmationEmail(order).text, /delivery key/i);
+  const odd = buildOrderConfirmationEmail({ ...order, deliveryKey: '<b>x</b>' });
+  assert.doesNotMatch(odd.html, /<b>x<\/b>/);
+  assert.doesNotMatch(odd.text, /delivery key/i);
+});
