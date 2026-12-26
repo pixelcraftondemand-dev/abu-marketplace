@@ -7,6 +7,7 @@ import {
   ChevronRight,
   Copy,
   ExternalLink,
+  ListChecks,
   Loader2,
   MapPin,
   Package,
@@ -45,6 +46,7 @@ import {
 import { ImageField } from './ImageField';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
 import { SaleStatus, SaleTracking, type SaleChanged } from './SaleTracking';
+import { BulkOrders } from './BulkOrders';
 import { SellerWalletPanel } from './SellerWalletPanel';
 import { JobsStrip, SetupChecklist, WalletCard, setupSteps } from './StoreHomeCards';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
@@ -126,6 +128,8 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   // Which row has its tracking timeline open, and whether the store was just deleted.
   const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
   const [storeDeleted, setStoreDeleted] = useState(false);
+  // Many orders at once: select, filter, pack, send out, export or print.
+  const [bulkOpen, setBulkOpen] = useState(false);
 
   const load = useCallback(async () => {
     setState('loading');
@@ -426,7 +430,16 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
               <Truck className="h-3.5 w-3.5" aria-hidden="true" />
               {t('Awaiting dispatch')}{awaitingCount > 0 ? ` (${awaitingCount})` : ''}
             </button>
+            <button
+              type="button"
+              onClick={() => setBulkOpen(true)}
+              className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-full border border-[#0B3B60] bg-white px-3 font-bold text-[#0B3B60] hover:bg-[#eaf5ff] dark:border-slate-600 dark:bg-transparent dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <ListChecks className="h-3.5 w-3.5" aria-hidden="true" />
+              {t('Process many orders')}
+            </button>
           </div>
+          <BulkOrders isOpen={bulkOpen} onClose={() => setBulkOpen(false)} onChanged={() => void load()} storeName={store.name} />
 
           <div className="rounded border border-[#DCE1E5] dark:border-[#1E2E3D]">
             <div className="border-b border-[#DCE1E5] bg-[#f5faff] px-3 py-2 font-bold text-[#0B3B60] dark:border-[#1E2E3D] dark:bg-[#152738] dark:text-white">

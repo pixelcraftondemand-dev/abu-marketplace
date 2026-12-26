@@ -1,5 +1,5 @@
 import React from 'react';
-import { CheckCircle2, ClipboardList, Inbox, MailOpen, Package, ShoppingBag, X, XCircle } from 'lucide-react';
+import { CheckCircle2, ClipboardList, Inbox, ListChecks, MailOpen, Package, ShoppingBag, X, XCircle } from 'lucide-react';
 import type { InboxMessage } from '../lib/inbox';
 import { SaleTracking, type SaleChanged } from './SaleTracking';
 import { ShareOnWhatsApp } from './ShareOnWhatsApp';
@@ -16,6 +16,8 @@ interface ApplicationInboxProps {
   onOpenOrder?: (orderId: string) => void;
   /** The seller moved an order on, or turned it down, without leaving the inbox. */
   onSaleChanged: SaleChanged;
+  /** Opens the bulk screen, to pack or send out many orders at once. */
+  onOpenBulk?: () => void;
 }
 
 const formatMessageDate = (value: string): string => {
@@ -41,6 +43,7 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
   onOpenApplications,
   onOpenOrder,
   onSaleChanged,
+  onOpenBulk,
 }) => {
   if (!isOpen) return null;
 
@@ -181,7 +184,17 @@ export const ApplicationInbox: React.FC<ApplicationInboxProps> = ({
           )}
         </div>
 
-        <div className="border-t border-slate-200 p-3 dark:border-[#144b77]">
+        <div className="space-y-2 border-t border-slate-200 p-3 dark:border-[#144b77]">
+          {onOpenBulk && (
+            <button
+              type="button"
+              onClick={onOpenBulk}
+              className="flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-[#0B3B60] text-xs font-bold text-white hover:bg-[#002541]"
+            >
+              <ListChecks className="h-4 w-4" aria-hidden="true" />
+              {t('Process many orders')}
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenApplications}
