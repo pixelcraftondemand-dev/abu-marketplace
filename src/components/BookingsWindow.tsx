@@ -419,7 +419,7 @@ export const BookingsWindow: React.FC<BookingsWindowProps> = ({ user, focus, onC
                 role="tab"
                 aria-selected={shown === option}
                 onClick={() => setSide(option)}
-                className={`h-11 cursor-pointer border-b-2 text-sm font-bold ${
+                className={`min-h-11 min-w-0 cursor-pointer border-b-2 px-1 py-1 text-sm font-bold leading-tight ${
                   shown === option ? 'border-[#8df7c1] text-white' : 'border-transparent text-[#cce6fe] hover:text-white'
                 }`}
               >

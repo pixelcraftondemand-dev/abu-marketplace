@@ -316,7 +316,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                     aria-selected={mode === 'signin'}
                     aria-controls="abu-auth-panel"
                     onClick={() => switchMode('signin')}
-                    className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                    className={`min-w-0 rounded-lg px-3 py-2 text-xs font-bold leading-tight transition-colors ${
                       mode === 'signin'
                         ? 'bg-[#00875A] text-white shadow-sm'
                         : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/10'
@@ -330,7 +330,7 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
                     aria-selected={mode === 'signup'}
                     aria-controls="abu-auth-panel"
                     onClick={() => switchMode('signup')}
-                    className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${
+                    className={`min-w-0 rounded-lg px-3 py-2 text-xs font-bold leading-tight transition-colors ${
                       mode === 'signup'
                         ? 'bg-[#00875A] text-white shadow-sm'
                         : 'text-slate-700 hover:bg-slate-100 dark:text-slate-200 dark:hover:bg-white/10'

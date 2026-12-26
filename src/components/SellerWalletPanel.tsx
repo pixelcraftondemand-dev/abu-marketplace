@@ -216,7 +216,7 @@ export const SellerWalletPanel: React.FC<{
               role="radio"
               aria-checked={destination === option.value}
               onClick={() => setDestination(option.value)}
-              className={`min-h-10 rounded border px-1 py-1.5 text-xs font-bold leading-tight transition-colors sm:text-sm ${
+              className={`min-h-10 min-w-0 rounded border px-1 py-1.5 text-xs font-bold leading-tight transition-colors [overflow-wrap:anywhere] sm:text-sm ${
                 destination === option.value
                   ? 'border-[#0B3B60] bg-[#0B3B60] text-white dark:border-[#00875A] dark:bg-[#00875A]'
                   : 'border-slate-300 bg-white text-[#1A242D] hover:bg-slate-50 dark:border-slate-700 dark:bg-[#0E1720] dark:text-slate-200'

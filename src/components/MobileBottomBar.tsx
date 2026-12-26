@@ -62,7 +62,7 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
   const servicesActive = activeView === 'services' && panel === null;
 
   const tab = (active: boolean) =>
-    `flex flex-col items-center justify-center gap-1 min-h-[48px] transition-colors cursor-pointer ${
+    `flex min-w-0 flex-col items-center justify-center gap-1 min-h-[48px] transition-colors cursor-pointer ${
       active
         ? 'text-[#00875A] dark:text-[#8df7c1]'
         : 'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
