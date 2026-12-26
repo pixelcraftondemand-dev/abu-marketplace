@@ -1,69 +1,86 @@
-# Payments and DealGuard
+# Payments, DealGuard and seller payouts
 
-ABU takes **Anbarr Pay wallets, Orange Money and Afrimoney through Anbarr Pay**, and protects both sides of every order paid online with **DealGuard**. Pay on Delivery is unchanged.
+Online orders on ABU are paid with an **Anbarr Pay** wallet. Checkout offers Anbarr Pay or Pay on Delivery, nothing else. Every order paid online is protected by **DealGuard**: the money is held until the buyer has their goods. Sellers are then paid into their ABU wallet and move the money out to their Anbarr Pay wallet, Orange Money or Afrimoney.
 
-## How an Anbarr Pay wallet order works
+Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay, live at anbarrpay.com). ABU talks to it with its merchant secret key (`server/anbarrPay.ts`).
 
-1. The buyer chooses Anbarr Pay at checkout. ABU saves the order as `awaiting_payment` and creates an Anbarr Pay **escrow** checkout for the total.
-2. ABU sends the buyer to Anbarr Pay's own page (`<base URL>/?mode=gateway&session=…`). They sign in there and confirm with their PIN; ABU never sees those details.
-3. Anbarr Pay takes the money from their wallet, holds all of it for DealGuard, and sends ABU the signed `payment.succeeded` webhook.
-4. The buyer comes back to `/order/<id>` on ABU, which opens that order. It shows the payment as received, or the buttons to carry on paying, try again or pay on delivery.
+## How an order is paid
 
-Only one attempt per order can ever be payable. Before ABU starts another attempt, switches the order to cash or cancels it, it closes the open checkout at Anbarr Pay. If Anbarr Pay answers that the buyer has already paid, ABU refuses the change and keeps the payment (`closeOpenPayment` in `server/payments.ts`).
+1. The buyer chooses Anbarr Pay at checkout. ABU saves the order as `awaiting_payment` and creates an Anbarr Pay checkout session for the total with `escrow: true` (`POST /api/v1/checkout/sessions`).
+2. The buyer types the phone number of their Anbarr Pay account. The payment shows up in their Anbarr Pay app, where they approve it with their PIN. Anbarr Pay's own checkout page (`<base URL>/?mode=gateway&session=…`) is the other way in; it sends them back to `/order/<id>` on ABU. ABU never sees their sign-in or PIN.
+3. Anbarr Pay takes the money, holds all of it for DealGuard, and sends ABU a signed `payment.succeeded` webhook to `POST /api/payments/anbarr/webhook`. ABU checks the signature over the raw bytes (`X-Anbarr-Signature: t=…,v1=…`), ignores repeats, refuses a different amount or order, and marks the order paid. The order only counts as placed once it is paid.
 
-Refunds go back to the buyer's Anbarr Pay wallet at once.
+Only one attempt per order can be payable. Before ABU starts another attempt, switches the order to cash or cancels it, it closes the open checkout at Anbarr Pay. If Anbarr Pay answers that the buyer has already paid, ABU keeps the payment and refuses the change (`closeOpenPayment` in `server/payments.ts`).
 
-## How a mobile-money order works
-
-1. The buyer chooses Orange Money or Afrimoney at checkout and confirms the number that will pay.
-2. ABU saves the order as `awaiting_payment`, creates an Anbarr Pay **escrow** checkout for the total, and asks Anbarr Pay to collect it from that phone (`server/payments.ts`).
-3. The buyer sees what to do on the phone (for example "Dial *715*1*12345# and approve"). The checkout screen waits and updates by itself.
-4. Anbarr Pay sends a signed webhook to `POST /api/payments/anbarr/webhook`. ABU checks the signature over the raw bytes, ignores repeats, refuses a different amount or order, and marks the order `paid`. If a webhook is lost, the buyer's screen asks Anbarr Pay directly after 15 seconds.
-5. If the payment fails or times out, the buyer can try again (on the same or another number) or switch to Pay on Delivery. While a prompt is still open on a phone, neither is allowed, because both could take the money twice.
-
-Sellers cannot pack a mobile-money order until it is paid (`paymentGate` in `server/merchant.ts`).
+Direct Orange Money and Afrimoney checkout is switched off (`CHECKOUT_METHODS` in `server/anbarrPay.ts`). `ANBARR_PAY_METHODS` can switch Anbarr Pay off but cannot turn those back on. The code still knows them so older orders paid that way keep working.
 
 ## DealGuard
 
 | Step | What happens to the money |
 |---|---|
-| Paid | Anbarr Pay credits the seller's wallet and immediately **holds** the amount. The seller can see it but cannot spend or withdraw it. The buyer gets a delivery key. |
-| Buyer cancels before the seller starts | Allowed. The hold is lifted and the buyer is refunded in full. Stock goes back on sale. |
-| Buyer tries to cancel after the seller packed or dispatched | **Refused.** The buyer is told to report a problem on arrival instead. The money stays held. |
-| Delivered | The rider enters the buyer's delivery key, or the buyer confirms receipt. The hold is **released** and the seller is paid. |
+| Paid | Anbarr Pay holds the whole amount on ABU's merchant account. Nobody can spend it yet. The buyer gets a delivery key. |
+| Buyer cancels before the seller starts | Allowed. ABU refunds the buyer in full from the hold. Stock goes back on sale. |
+| Buyer tries to cancel after the seller packed or dispatched | Refused. The buyer is told to report a problem on arrival instead. The money stays held. |
+| Delivered | The rider enters the buyer's delivery key, or the buyer confirms receipt. ABU calls `/release`, the money becomes ABU's, and each seller on the order is credited in their ABU wallet. |
 | Dispute | The money stays held until support decides: refund all or part to the buyer, or release to the seller. |
 
-Holds live in Anbarr Pay's ledger, not in ABU, so a restart or a bug in ABU cannot lose or double-spend them. The rules are in `server/dealGuard.ts` and Anbarr Pay's `checkout/DealGuard.java`.
+The hold itself lives in Anbarr Pay's ledger (escrow checkout sessions in its `server.ts`), so a restart or a bug in ABU cannot lose or double-spend it. ABU's side of the rules is in `server/dealGuard.ts`.
 
-## Setup
-
-Anbarr Pay is the `anbarr-pay` app (github.com/pixelcraftondemand-dev/anbarr-pay, live at anbarrpay.com).
-
-1. For Orange Money and Afrimoney: in Anbarr Pay, connect Monime (its `MONIME_*` settings; see that repo's `.env.example`), so it can collect from phones and pay refunds back. Anbarr Pay wallets do not need it.
-2. Sign in to Anbarr Pay as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
-3. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarrpay.com`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy. To offer only some methods, also set `ANBARR_PAY_METHODS` (for example `anbarr`); the rest show "Coming soon".
-4. Apply `supabase/migrations/20261208120000_anbarr_payments.sql` and `20261215120000_anbarr_wallet_payments.sql`.
-
-How the two talk: ABU creates a checkout session with `escrow: true` (`POST /api/v1/checkout/sessions`), asks Anbarr Pay to collect it from the buyer's phone (`/pay-mobile-money`), and receives signed `payment.succeeded` / `payment.failed` / `checkout.session.expired` webhooks (`X-Anbarr-Signature: t=…,v1=…`). On delivery ABU calls `/release`; refunds go through `POST /api/v1/refunds` and Anbarr Pay pays them back to the phone.
-
-Without these settings ABU starts normally and offers Pay on Delivery only.
+Refunds go through `POST /api/v1/refunds` and land back in the buyer's Anbarr Pay wallet at once.
 
 ## Automatic release
 
-Money is never left held forever. A sweep runs regularly (hourly inside the Node server, or once a day on Vercel through the cron in `vercel.json` calling `GET /api/cron/dealguard` with `Authorization: Bearer $CRON_SECRET`):
+A sweep runs regularly: every 15 minutes while the shop has visitors, and once a day on Vercel through the cron in `vercel.json` calling `GET /api/cron/dealguard` with `Authorization: Bearer $CRON_SECRET`.
 
-- if the buyer confirmed delivery or the rider entered the buyer's key but the release failed (for example Anbarr Pay was briefly down), it retries the release;
-- if a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money to the seller (`auto_release` in `escrow_audit_log`);
-- an open dispute keeps the money held until support decides.
+- If the buyer confirmed delivery or the rider entered the key but the release failed (for example Anbarr Pay was briefly down), it retries the release.
+- If a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money (`auto_release` in `escrow_audit_log`).
+- An open dispute keeps the money held until support decides.
 
 The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close a DealGuard order with only the assigned phone number: the rider must enter the buyer's 5-character key.
 
-Note: Vercel's Hobby plan runs crons only once a day; hourly needs Pro. A daily run still works, just later.
+## Seller wallet and withdrawals
 
-## Refunds
+When DealGuard releases an order, a database trigger credits each seller on it with their own lines, less any part refunded (`supabase/migrations/20261221130000_seller_wallet.sql`). The seller sees this under their wallet and asks to move money out (`server/sellerWallet.ts`).
 
-A wallet payment is refunded to the wallet that paid, at once. When a mobile-money order is refunded (buyer cancels in time, or support resolves a dispute), Anbarr Pay reverses the payment in its ledger and **pays the money back to the phone that paid** through Monime payouts. If a payout fails (for example the Monime account is short of funds), the refund still stands and the payout is retried with `POST /v1/checkouts/{id}/refund-payouts/retry` on Anbarr Pay.
+With `ABU_AUTO_PAYOUTS=on`, ABU pays the request at once through Anbarr Pay's payout API (`POST /api/v1/payouts`), from ABU's own Anbarr Pay balance (`server/withdrawalPayouts.ts`):
 
-## Not done yet
+- To an Anbarr Pay wallet: free, and paid straight away, but only to the wallet the seller connected (see below).
+- To Orange Money or Afrimoney: Anbarr Pay charges its 1% cash-out fee. By default ABU pays it and the seller gets the full amount. With `ABU_PAYOUT_FEE_BEARER=seller` the phone gets the amount less 1%. The request shows as on its way until Anbarr Pay sends a signed `payout.completed` or `payout.failed` webhook to the same webhook URL.
 
-- **Refund payout status in ABU.** ABU tells the buyer the money is on its way but does not yet show when the payout completes or fails; check `refund_payout` on the Anbarr Pay checkout.
+| Status | Meaning |
+|---|---|
+| `pending` | Waiting for staff, or Anbarr Pay has not taken it yet (ABU's balance short, a limit reached, Anbarr Pay down, or the seller's Anbarr Pay wallet no longer connected). The daily sweep asks again. |
+| `sending` | Anbarr Pay has it and is sending it to the phone. |
+| `paid` | Sent. The seller is told, with Anbarr Pay's payout id as the reference. |
+| `failed` | Anbarr Pay could not send it (no such wallet, a number the network refused). The money is back in the seller's wallet and they are told why. |
+| `rejected` | Staff turned it down. The money is back in the seller's wallet. |
+
+### Connecting the seller's Anbarr Pay wallet
+
+ABU never pays an Anbarr Pay wallet by matching a phone number or email, because one number can belong to more than one account. Instead the seller connects their wallet once from the wallet page (`server/sellerAnbarrLink.ts`):
+
+1. The seller types the phone number or email their Anbarr Pay account uses and taps Send to my Anbarr Pay app. ABU calls `POST /api/v1/wallet-links` with reference `abu-seller-<owner id>`.
+2. Anbarr Pay shows the request in that account's app, and the seller approves it with their PIN. Anbarr Pay asks nobody when no account, or more than one, has that number. Such a request is never approved and expires after 30 minutes, and the seller can try again with their email.
+3. The wallet page checks the link while it is pending. Once it is approved, ABU keeps the link id and the account's handle and name in `seller_anbarr_links`, and shows them to the seller.
+
+A request to an Anbarr Pay wallet is refused until the link is approved. It records the link and the account's handle, whatever the seller typed, and the payout goes through `destination: { type: 'anbarr_wallet', linkId }`. Connecting a different wallet revokes the old link. If the seller removes their wallet, or Anbarr Pay stops honouring the link, a request not yet sent waits with the reason "Waiting for the seller to connect their Anbarr Pay wallet" and the money stays set aside. It goes, through the new link, once the seller connects again. Staff can still turn it down to put the money back.
+
+The withdrawal id is both the payout's `Idempotency-Key` (`abu-withdrawal-<id>`) and its reference, so a retry after a lost answer returns the same payout, and Anbarr Pay refuses a second payout for the same withdrawal.
+
+Staff see the requests under Admin, Withdrawals. For a request still waiting they can send it through Anbarr Pay again, send the money by hand and mark it sent with the transfer reference, or turn it down. Before a request ABU already asked Anbarr Pay to pay can be marked sent by hand or turned down, ABU checks that Anbarr Pay has no live payout for it, so a seller is never paid twice.
+
+With `ABU_AUTO_PAYOUTS` unset, nothing changes from before: every request waits for staff, who can still use the Send with Anbarr Pay button one request at a time.
+
+## Setup
+
+1. In Anbarr Pay, sign in as ABU's merchant account and create an API key under Integrations, with webhook URL `https://www.abumarketplace.shop/api/payments/anbarr/webhook`. Copy the secret key (`sk_anbarr_…`) and the webhook secret (`whsec_anbarr_…`); they are shown once.
+2. In ABU's server environment (Vercel) set `ANBARR_PAY_BASE_URL=https://anbarrpay.com`, `ANBARR_PAY_API_KEY` and `ANBARR_PAY_WEBHOOK_SECRET` (see `.env.example`), then redeploy.
+3. Apply `supabase/migrations/20261208120000_anbarr_payments.sql`, `20261215120000_anbarr_wallet_payments.sql` and `20261221130000_seller_wallet.sql`.
+
+For automatic seller payouts, also:
+
+4. Apply `supabase/migrations/20261225120000_seller_withdrawal_payouts.sql` and `20261225130000_seller_anbarr_links.sql`. The first adds the `sending` and `failed` statuses, which the database refuses until then. The second adds the sellers' wallet links, which Anbarr Pay withdrawals need.
+5. In Anbarr Pay, name ABU's merchant account in `MERCHANT_PAYOUTS_ALLOWED`. The same setting lets ABU ask for wallet links. ABU's account should be KYC verified, or Anbarr Pay's standard limits (SLE 2,500 per payout, SLE 5,000 a day) apply. For Orange Money and Afrimoney, Anbarr Pay needs Monime connected, and ABU's account email in `MONIME_ALLOWED_USERS` until mobile money is open to everyone. See `docs/MERCHANT_PAYOUTS.md` in that repo.
+6. In ABU set `ABU_AUTO_PAYOUTS=on`, and `ABU_PAYOUT_FEE_BEARER=seller` if sellers should pay the mobile-money fee. Keep ABU's Anbarr Pay balance topped up: a request ABU cannot cover waits for staff.
+
+Without the Anbarr Pay settings ABU starts normally and offers Pay on Delivery only.

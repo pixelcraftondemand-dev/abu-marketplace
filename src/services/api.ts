@@ -320,21 +320,43 @@ export interface SellerWithdrawal {
   destination: WithdrawalDestination;
   account: string;
   accountName: string;
-  status: 'pending' | 'paid' | 'rejected';
+  /** sending: Anbarr Pay is sending it; failed: Anbarr Pay could not, and the money is back. */
+  status: 'pending' | 'sending' | 'paid' | 'failed' | 'rejected';
   reference: string;
   note: string;
   createdAt: string;
   decidedAt: string | null;
+  /** Anbarr Pay's payout id, once ABU asked Anbarr Pay to send it. */
+  payoutId?: string;
+  payoutFeeSLE?: number;
+  failureReason?: string;
+  /** Set when ABU asked Anbarr Pay to pay it; null for a request paid by hand. */
+  payoutRequestedAt?: string | null;
+  /** For an Anbarr Pay wallet: the approved link the seller had when they asked. */
+  walletLinkId?: string;
   /** Who is asking, for the staff who send the money. */
   sellerName?: string;
+}
+/** The seller's own Anbarr Pay wallet, connected by approving ABU's request in the Anbarr Pay app. */
+export interface SellerAnbarrLink {
+  status: 'pending' | 'approved' | 'declined' | 'expired' | 'revoked';
+  account: string;
+  /** Once approved: the account ABU pays. */
+  handle: string;
+  name: string;
+  requestedAt: string;
 }
 export interface SellerWallet {
   availableSLE: number;
   onHoldSLE: number;
   earnedSLE: number;
   pendingSLE: number;
+  sendingSLE?: number;
   withdrawnSLE: number;
   minWithdrawalSLE: number;
+  /** Requests are paid through Anbarr Pay as soon as they are made. */
+  autoPayouts?: boolean;
+  anbarrLink?: SellerAnbarrLink | null;
   credits: Array<{ orderId: string; trackingNumber: string; sellerId: string; amountSLE: number; createdAt: string }>;
   withdrawals: SellerWithdrawal[];
 }
@@ -1159,8 +1181,28 @@ export const api = {
     return { message: data.message, ...data.data };
   },
 
+  /** Seller: send a request to their Anbarr Pay app to connect that wallet. */
+  async connectSellerAnbarrWallet(account: string): Promise<SellerAnbarrLink> {
+    const res = await authFetch('/api/merchant/wallet/anbarr-link', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ account }),
+    });
+    if (!res.ok) return throwApiError(res, 'Could not send your request');
+    const data = await res.json();
+    return data.data.anbarrLink as SellerAnbarrLink;
+  },
+
+  /** Seller: stop sending money to the connected Anbarr Pay wallet. */
+  async disconnectSellerAnbarrWallet(): Promise<SellerAnbarrLink | null> {
+    const res = await authFetch('/api/merchant/wallet/anbarr-link', { method: 'DELETE' });
+    if (!res.ok) return throwApiError(res, 'Could not send your request');
+    const data = await res.json();
+    return (data.data.anbarrLink ?? null) as SellerAnbarrLink | null;
+  },
+
   /** Admin: withdrawal requests, pending by default. */
-  async getAdminWithdrawals(status: 'pending' | 'paid' | 'rejected' = 'pending'): Promise<SellerWithdrawal[]> {
+  async getAdminWithdrawals(status: SellerWithdrawal['status'] = 'pending'): Promise<SellerWithdrawal[]> {
     const res = await authFetch(`/api/admin/withdrawals?status=${status}`);
     if (!res.ok) return throwApiError(res, 'Could not load withdrawals');
     const data = await res.json();
@@ -1178,6 +1220,14 @@ export const api = {
       body: JSON.stringify(decision),
     });
     if (!res.ok) return throwApiError(res, 'Could not update the withdrawal');
+    const data = await res.json();
+    return data.data as SellerWithdrawal;
+  },
+
+  /** Admin: send a waiting request through Anbarr Pay's payout API now. */
+  async sendAdminWithdrawal(id: string): Promise<SellerWithdrawal> {
+    const res = await authFetch(`/api/admin/withdrawals/${encodeURIComponent(id)}/send`, { method: 'POST' });
+    if (!res.ok) return throwApiError(res, 'Could not send it through Anbarr Pay');
     const data = await res.json();
     return data.data as SellerWithdrawal;
   },

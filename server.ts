@@ -20,8 +20,13 @@ import {
   defaultWalletStore,
   requestWithdrawal,
   walletSummary,
+  WITHDRAWAL_STATUSES,
+  forSeller,
+  type Withdrawal,
   type WithdrawalStatus,
 } from './server/sellerWallet.js';
+import { createWithdrawalPayouts, NO_LINK_REASON } from './server/withdrawalPayouts.js';
+import { createSellerAnbarrLinks, publicAnbarrLink } from './server/sellerAnbarrLink.js';
 import { rankProducts } from './src/lib/search.js';
 import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/chatAi.js';
 import { assistantIntent, paymentSentence, pickArtisans, pickProductMatches, resultsBrief, wantsToSell } from './server/assistant.js';
@@ -120,6 +125,7 @@ import {
   methodName,
   verifyAnbarrSignature,
   normalizeAnbarrEvent,
+  payoutFromEvent,
   type OnlineMethod,
 } from './server/anbarrPay.js';
 import {
@@ -348,6 +354,22 @@ const anbarrGateway = anbarrSetup.config ? createAnbarrClient(anbarrSetup.config
 if (!anbarrGateway) {
   console.warn(`[payments] ${anbarrSetup.problem} Online payment is off; checkout offers Pay on Delivery only.`);
 }
+/** Pays seller withdrawals through Anbarr Pay's payout API when ABU_AUTO_PAYOUTS is on (server/withdrawalPayouts.ts). */
+const withdrawalPayouts = createWithdrawalPayouts({
+  store: defaultWalletStore(),
+  client: anbarrGateway,
+  notify: async (withdrawal: Withdrawal) => {
+    const message = decisionMessage(withdrawal);
+    await createNotification(withdrawal.ownerId, 'system', message.title, message.body, {
+      entityType: 'withdrawal',
+      entityId: withdrawal.id,
+    });
+  },
+});
+
+/** Sellers connect their own Anbarr Pay wallet by approving ABU's request in the Anbarr Pay app. */
+const sellerAnbarrLinks = createSellerAnbarrLinks({ store: defaultWalletStore(), client: anbarrGateway });
+
 const paymentStore = defaultPaymentStore((orderId, status, method) => {
   const local = orders.find((order) => order.id === orderId);
   if (local) {
@@ -377,7 +399,13 @@ const serviceJobs = createServiceJobs({ flow: orderFlow, onlineAllowed: () => on
  * schedule runs once a day; between those runs, visits to the shop keep this moving.
  */
 async function sweepOrders() {
-  const summary = { ...(await orderFlow.sweep()), jobs: await serviceJobs.sweep() };
+  const summary = {
+    ...(await orderFlow.sweep()),
+    jobs: await serviceJobs.sweep(),
+    withdrawals: await withdrawalPayouts
+      .sweep()
+      .catch((err) => (console.error('[wallet] payout sweep failed:', err?.message || err), { checked: 0, paid: 0, failed: 0 })),
+  };
   const { jobs, ...rest } = summary;
   if ([...Object.values(rest), ...Object.values(jobs)].some(Boolean)) console.log('[orders] sweep:', JSON.stringify(summary));
   return summary;
@@ -1996,6 +2024,17 @@ app.post('/api/payments/anbarr/webhook', async (req: Request, res: Response) => 
     console.warn('[payments] rejected an unsigned or wrongly signed Anbarr Pay webhook');
     return res.status(401).json({ success: false, error: 'Not accepted' });
   }
+  const payout = payoutFromEvent(req.body);
+  if (payout) {
+    try {
+      const result = await withdrawalPayouts.onWebhook(payout);
+      return res.status(200).json({ success: true, result });
+    } catch (err) {
+      console.error('[wallet] payout webhook failed:', err instanceof Error ? err.message : err);
+      // Anbarr Pay retries; the daily run also checks payouts still sending.
+      return res.status(503).json({ success: false, result: 'retry' });
+    }
+  }
   const event = normalizeAnbarrEvent(req.body);
   if (event === 'malformed') return res.status(400).json({ success: false, result: 'malformed' });
   // Events ABU does not act on (session created, refund payouts, releases) are acknowledged.
@@ -2949,6 +2988,19 @@ installBookingRoutes(app, {
 // SELLER WALLET: earnings released by DealGuard, moved out on request (server/sellerWallet.ts)
 // ----------------------------------------------------
 
+/**
+ * Withdrawals of this seller still with Anbarr Pay, brought up to date before they look, and
+ * Anbarr Pay requests that were waiting for the wallet link, once the seller has approved it.
+ */
+async function refreshSending(ownerId: string, linkApproved: boolean) {
+  const store = defaultWalletStore();
+  const open = (await store.listWithdrawals(ownerId))
+    .filter((w) => w.status === 'sending'
+      || (linkApproved && w.status === 'pending' && w.destination === 'anbarr' && w.failureReason === NO_LINK_REASON))
+    .slice(0, 5);
+  for (const w of open) await withdrawalPayouts.refresh(w);
+}
+
 function walletErrorResponse(res: Response, err: unknown, fallback: string) {
   if (err instanceof WalletError) return res.status(err.status).json({ success: false, error: err.message });
   console.error('[wallet]', err instanceof Error ? err.message : err);
@@ -2960,7 +3012,16 @@ app.get('/api/merchant/wallet', async (req: Request, res: Response) => {
   try {
     const seller = await requireEarner(req, res);
     if (!seller) return;
-    res.json({ success: true, data: await walletSummary(defaultWalletStore(), seller.actor.id, seller.sellerIds) });
+    const link = await sellerAnbarrLinks.current(seller.actor.id).catch(() => null);
+    await refreshSending(seller.actor.id, link?.status === 'approved').catch(() => undefined);
+    res.json({
+      success: true,
+      data: {
+        ...(await walletSummary(defaultWalletStore(), seller.actor.id, seller.sellerIds)),
+        autoPayouts: withdrawalPayouts.enabled(),
+        anbarrLink: publicAnbarrLink(link),
+      },
+    });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not load your wallet just now. Please try again.');
   }
@@ -2973,14 +3034,45 @@ app.post('/api/merchant/wallet/withdrawals', async (req: Request, res: Response)
     const seller = await requireEarner(req, res);
     if (!seller) return;
     const store = defaultWalletStore();
-    const withdrawal = await requestWithdrawal(store, seller.actor.id, seller.sellerIds, req.body);
+    let withdrawal = await requestWithdrawal(store, seller.actor.id, seller.sellerIds, req.body);
+    if (withdrawal && withdrawalPayouts.enabled()) withdrawal = await withdrawalPayouts.send(withdrawal);
+    const message =
+      withdrawal.status === 'paid' ? 'Sent. The money is in your Anbarr Pay wallet.'
+        : withdrawal.status === 'sending' ? 'On its way. We will tell you when it reaches your phone.'
+          : withdrawal.status === 'failed' ? 'Anbarr Pay could not send it, so the money is back in your wallet.'
+            : 'Request sent. We will tell you when the money is on its way.';
     res.status(201).json({
       success: true,
-      message: 'Request sent. We will tell you when the money is on its way.',
-      data: { withdrawal, wallet: await walletSummary(store, seller.actor.id, seller.sellerIds) },
+      message,
+      data: { withdrawal: forSeller(withdrawal), wallet: await walletSummary(store, seller.actor.id, seller.sellerIds) },
     });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not send your request just now. Please try again.');
+  }
+});
+
+/** Seller: connect their Anbarr Pay wallet. Anbarr Pay asks them to approve it in its app. */
+app.post('/api/merchant/wallet/anbarr-link', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'wallet-anbarr-link', 5, 10 * 60 * 1000)) return;
+  try {
+    const seller = await requireEarner(req, res);
+    if (!seller) return;
+    const link = await sellerAnbarrLinks.connect(seller.actor.id, req.body);
+    res.status(201).json({ success: true, data: { anbarrLink: publicAnbarrLink(link) } });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
+  }
+});
+
+/** Seller: stop sending money to the connected Anbarr Pay wallet. */
+app.delete('/api/merchant/wallet/anbarr-link', async (req: Request, res: Response) => {
+  try {
+    const seller = await requireEarner(req, res);
+    if (!seller) return;
+    const link = await sellerAnbarrLinks.disconnect(seller.actor.id);
+    res.json({ success: true, data: { anbarrLink: publicAnbarrLink(link) } });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not reach Anbarr Pay just now. Please try again.');
   }
 });
 
@@ -2990,11 +3082,14 @@ app.get('/api/admin/withdrawals', async (req: Request, res: Response) => {
   if (!allowAdmin(actor, res)) return;
   try {
     const status = String(req.query.status || 'pending');
-    const filter = ['pending', 'paid', 'rejected'].includes(status) ? (status as WithdrawalStatus) : undefined;
-    const requests = await defaultWalletStore().listAllWithdrawals(filter);
+    const filter = WITHDRAWAL_STATUSES.includes(status as WithdrawalStatus) ? (status as WithdrawalStatus) : undefined;
+    let requests = await defaultWalletStore().listAllWithdrawals(filter);
+    if (filter === 'sending') {
+      requests = await Promise.all(requests.slice(0, 20).map((w) => withdrawalPayouts.refresh(w)));
+    }
     const names = await sellerNames(requests.map((request) => request.ownerId));
     const data = requests.map((request) => ({ ...request, sellerName: names.get(request.ownerId) || '' }));
-    res.json({ success: true, count: data.length, data });
+    res.json({ success: true, count: data.length, data, canSendWithAnbarr: Boolean(anbarrGateway) });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not load withdrawals just now.');
   }
@@ -3005,6 +3100,8 @@ app.patch('/api/admin/withdrawals/:id', async (req: Request, res: Response) => {
   const actor = await currentActor(req);
   if (!allowAdmin(actor, res)) return;
   try {
+    const current = await defaultWalletStore().getWithdrawal(req.params.id);
+    if (current?.status === 'pending') await withdrawalPayouts.guardManualDecision(current);
     const withdrawal = await decideWithdrawal(defaultWalletStore(), req.params.id, actor!.id, req.body);
     const message = decisionMessage(withdrawal);
     await createNotification(withdrawal.ownerId, 'system', message.title, message.body, {
@@ -3014,6 +3111,23 @@ app.patch('/api/admin/withdrawals/:id', async (req: Request, res: Response) => {
     res.json({ success: true, data: withdrawal });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not update the withdrawal just now.');
+  }
+});
+
+/** Admin: send a pending request through Anbarr Pay now (again, if it was refused before). */
+app.post('/api/admin/withdrawals/:id/send', async (req: Request, res: Response) => {
+  const actor = await currentActor(req);
+  if (!allowAdmin(actor, res)) return;
+  try {
+    const current = await defaultWalletStore().getWithdrawal(req.params.id);
+    if (!current) return res.status(404).json({ success: false, error: 'No such request.' });
+    if (current.status !== 'pending') {
+      return res.status(409).json({ success: false, error: 'Only a request still waiting can be sent.' });
+    }
+    const withdrawal = await withdrawalPayouts.send(current);
+    res.json({ success: true, data: withdrawal });
+  } catch (err) {
+    walletErrorResponse(res, err, 'Could not send it through Anbarr Pay just now.');
   }
 });
 

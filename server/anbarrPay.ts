@@ -134,6 +134,8 @@ export class AnbarrPayError extends Error {
     readonly status: number,
     /** Safe to show the shopper. */
     readonly shopperMessage: string,
+    /** Anbarr Pay's JSON answer, when it sent one. */
+    readonly body: any = null,
   ) {
     super(message);
     this.name = 'AnbarrPayError';
@@ -272,6 +274,7 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
         `Anbarr Pay ${method} ${path} answered ${response.status}: ${detail}`,
         response.status >= 500 ? 503 : response.status,
         shopperWords(response.status, detail),
+        json,
       );
     }
     return json;
@@ -285,6 +288,16 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
     return json;
   }
   const session = (json: any) => checkoutFromSession(json.session, json.mobileMoney ?? null);
+  const payoutOf = (json: any): AnbarrPayout => {
+    const payout = toAnbarrPayout(json?.payout);
+    if (!payout) throw new AnbarrPayError('Anbarr Pay returned an unexpected payout response', 502, NOT_RESPONDING);
+    return payout;
+  };
+  const walletLinkOf = (json: any): AnbarrWalletLink => {
+    const link = toAnbarrWalletLink(json?.walletLink);
+    if (!link) throw new AnbarrPayError('Anbarr Pay returned an unexpected wallet link response', 502, NOT_RESPONDING);
+    return link;
+  };
   const sessionPath = (id: string) => `/api/v1/checkout/sessions/${encodeURIComponent(id)}`;
 
   return {
@@ -371,7 +384,135 @@ export function createAnbarrClient(config: AnbarrConfig, fetchImpl: FetchLike = 
       );
       return session(out);
     },
+    /**
+     * Pays a seller's withdrawal from ABU's own Anbarr Pay balance (POST /api/v1/payouts). The
+     * withdrawal id is both the Idempotency-Key and the reference, so a retry after a lost answer
+     * returns the same payout and Anbarr Pay refuses a second payout for the same withdrawal.
+     */
+    async createPayout(input: PayoutInput): Promise<AnbarrPayout> {
+      if (input.destination === 'anbarr' && !input.walletLinkId) {
+        throw new AnbarrPayError('An Anbarr Pay wallet payout needs the seller\'s approved wallet link.', 400, NOT_RESPONDING);
+      }
+      // A wallet is paid only through the link its holder approved in the Anbarr Pay app.
+      const destination = input.destination === 'anbarr'
+        ? { type: 'anbarr_wallet', linkId: input.walletLinkId }
+        : { type: 'mobile_money', phone: input.account, network: input.destination === 'orange' ? 'orange' : 'africell' };
+      return payoutOf(await send(
+        'POST',
+        '/api/v1/payouts',
+        {
+          amount: input.amountSLE,
+          destination,
+          feeBearer: input.feeBearer,
+          reference: input.withdrawalId.slice(0, 64),
+          description: 'ABU Marketplace seller earnings',
+          recipientName: input.accountName ? input.accountName.slice(0, 80) : undefined,
+          metadata: { withdrawal_id: input.withdrawalId, source: 'abu-marketplace' },
+        },
+        `abu-withdrawal-${input.withdrawalId}`,
+      ));
+    },
+    /**
+     * Asks the Anbarr Pay account with this phone, email or @handle to approve, in its app, that
+     * ABU may pay it. The answer is the same whether or not an account matched.
+     */
+    async createWalletLink(account: string, reference: string): Promise<AnbarrWalletLink> {
+      return walletLinkOf(await send('POST', '/api/v1/wallet-links', { account, reference: reference.slice(0, 64) }));
+    },
+    async getWalletLink(linkId: string): Promise<AnbarrWalletLink> {
+      return walletLinkOf(await send('GET', `/api/v1/wallet-links/${encodeURIComponent(linkId)}`));
+    },
+    async revokeWalletLink(linkId: string): Promise<AnbarrWalletLink> {
+      return walletLinkOf(await send('DELETE', `/api/v1/wallet-links/${encodeURIComponent(linkId)}`));
+    },
+    async getPayout(payoutId: string): Promise<AnbarrPayout> {
+      return payoutOf(await send('GET', `/api/v1/payouts/${encodeURIComponent(payoutId)}`));
+    },
+    /** The payout Anbarr Pay holds for this withdrawal, if any; the newest first. */
+    async findPayoutByReference(reference: string): Promise<AnbarrPayout | null> {
+      const json = await send('GET', `/api/v1/payouts?reference=${encodeURIComponent(reference.slice(0, 64))}&limit=10`);
+      const list: AnbarrPayout[] = (Array.isArray(json?.payouts) ? json.payouts : [])
+        .map(toAnbarrPayout)
+        .filter((p: AnbarrPayout | null): p is AnbarrPayout => Boolean(p));
+      return list.find((p) => p.status !== 'failed') || list[0] || null;
+    },
   };
+}
+
+export interface PayoutInput {
+  withdrawalId: string;
+  amountSLE: number;
+  destination: 'anbarr' | 'orange' | 'afrimoney';
+  account: string;
+  accountName?: string;
+  /** For an Anbarr Pay wallet: the link the seller approved in the app. Required there. */
+  walletLinkId?: string;
+  /** Who pays the 1% mobile-money cash-out fee: ABU ('merchant') or the seller ('recipient'). */
+  feeBearer: 'merchant' | 'recipient';
+}
+
+/** A seller's link to one Anbarr Pay account, approved by its holder in the app. */
+export interface AnbarrWalletLink {
+  id: string;
+  status: 'pending' | 'approved' | 'declined' | 'expired' | 'revoked';
+  reference: string | null;
+  /** Set once approved: the account ABU will pay. */
+  handle: string | null;
+  name: string | null;
+  expiresAt: string | null;
+}
+
+export function toAnbarrWalletLink(raw: any): AnbarrWalletLink | null {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
+  const status = ['pending', 'approved', 'declined', 'expired', 'revoked'].includes(raw.status) ? raw.status : null;
+  if (!status) return null;
+  const account = raw.account && typeof raw.account === 'object' ? raw.account : null;
+  return {
+    id: raw.id,
+    status,
+    reference: typeof raw.reference === 'string' ? raw.reference : null,
+    handle: account && typeof account.handle === 'string' ? account.handle : null,
+    name: account && typeof account.name === 'string' ? account.name : null,
+    expiresAt: typeof raw.expiresAt === 'string' ? raw.expiresAt : null,
+  };
+}
+
+/** The payout fields ABU reads back from Anbarr Pay. Amounts in Leones. */
+export interface AnbarrPayout {
+  id: string;
+  status: 'pending' | 'processing' | 'completed' | 'failed';
+  amount: number;
+  fee: number;
+  debit: number;
+  reference: string | null;
+  failureReason: string | null;
+  metadata: Record<string, unknown> | null;
+}
+
+export function toAnbarrPayout(raw: any): AnbarrPayout | null {
+  if (!raw || typeof raw !== 'object' || typeof raw.id !== 'string') return null;
+  const status = ['pending', 'processing', 'completed', 'failed'].includes(raw.status) ? raw.status : null;
+  if (!status) return null;
+  return {
+    id: raw.id,
+    status,
+    amount: Number(raw.amount) || 0,
+    fee: Number(raw.fee) || 0,
+    debit: Number(raw.debit) || 0,
+    reference: typeof raw.reference === 'string' ? raw.reference : null,
+    failureReason: typeof raw.failureReason === 'string' ? raw.failureReason : null,
+    metadata: raw.metadata && typeof raw.metadata === 'object' ? raw.metadata : null,
+  };
+}
+
+/**
+ * A signed `payout.completed` / `payout.failed` event from Anbarr Pay, or null for any other
+ * event. `data` is the payout as GET /api/v1/payouts/:id returns it.
+ */
+export function payoutFromEvent(body: unknown): AnbarrPayout | null {
+  const e = body as { type?: unknown; data?: unknown } | null;
+  if (!e || (e.type !== 'payout.completed' && e.type !== 'payout.failed')) return null;
+  return toAnbarrPayout(e.data);
 }
 
 export type AnbarrClient = ReturnType<typeof createAnbarrClient>;
