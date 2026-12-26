@@ -23,8 +23,9 @@
  *                              "anbarr,orange,afrimoney" (all three when not set)
  *   ANBARR_PAY_RETURN_URL      optional; the order page Anbarr Pay returns the buyer to. The
  *                              order id is added to the end (https://…/order → /order/<id>)
- *   ANBARR_PAY_EMBED_ORIGIN    optional; ABU's own origin (https://www.abumarketplace.shop). When
- *                              set, wallet checkouts are shown inside ABU's checkout in an Anbarr
+ *   ANBARR_PAY_EMBED_ORIGIN    optional; ABU's own origin. Defaults to ABU's site
+ *                              (PUBLIC_SITE_URL, else https://www.abumarketplace.shop); "off"
+ *                              turns it off. Wallet checkouts are shown inside ABU's checkout in an Anbarr
  *                              Pay frame: the buyer types their number or email, a one-time code
  *                              and their PIN there, and never leaves ABU. It must also be listed
  *                              exactly in the allowed origins of ABU's key on Anbarr Pay.
@@ -99,15 +100,21 @@ export function anbarrConfigFromEnv(
       webhookSecret,
       returnUrl: (env.ANBARR_PAY_RETURN_URL || `${site}/order`).trim().replace(/\/+$/, ''),
       methods: methodsFromEnv(env.ANBARR_PAY_METHODS),
-      embedOrigin: embedOriginFromEnv(env.ANBARR_PAY_EMBED_ORIGIN, env.NODE_ENV),
+      embedOrigin: embedOriginFromEnv(env.ANBARR_PAY_EMBED_ORIGIN, env.NODE_ENV, site),
     },
     problem: null,
   };
 }
 
-/** ABU's origin for the embedded checkout: https only (http://localhost in development). */
-export function embedOriginFromEnv(value: string | undefined, nodeEnv?: string): string | null {
-  const raw = String(value || '').trim();
+/**
+ * ABU's origin for the embedded checkout: https only (http://localhost in development). When the
+ * setting is empty, ABU's own site is used, so paying inside ABU is on without extra setup; "off"
+ * turns it off. If Anbarr Pay refuses the origin, checkout falls back to Anbarr Pay's own page.
+ */
+export function embedOriginFromEnv(value: string | undefined, nodeEnv?: string, site?: string): string | null {
+  const setting = String(value || '').trim();
+  if (setting.toLowerCase() === 'off') return null;
+  const raw = setting || String(site || '').trim();
   if (!raw) return null;
   try {
     const url = new URL(raw);

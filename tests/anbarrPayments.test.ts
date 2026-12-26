@@ -557,6 +557,23 @@ test('the embed origin must be https, or localhost outside production', () => {
   assert.equal(embedOriginFromEnv(undefined), null);
 });
 
+test('the embed origin defaults to ABU\'s own site, and "off" turns it off', () => {
+  assert.equal(embedOriginFromEnv(undefined, 'production', 'https://www.abumarketplace.shop'), 'https://www.abumarketplace.shop');
+  assert.equal(embedOriginFromEnv('', 'production', 'https://abu.example/'), 'https://abu.example');
+  assert.equal(embedOriginFromEnv('off', 'production', 'https://abu.example'), null);
+  assert.equal(embedOriginFromEnv('OFF'), null);
+  assert.equal(embedOriginFromEnv('https://shop.example', 'production', 'https://abu.example'), 'https://shop.example');
+
+  const env = {
+    ANBARR_PAY_BASE_URL: 'https://pay.example',
+    ANBARR_PAY_API_KEY: 'sk_anbarr_0123456789',
+    ANBARR_PAY_WEBHOOK_SECRET: SECRET,
+  };
+  assert.equal(anbarrConfigFromEnv(env).config?.embedOrigin, 'https://www.abumarketplace.shop');
+  assert.equal(anbarrConfigFromEnv({ ...env, PUBLIC_SITE_URL: 'https://abu.example' }).config?.embedOrigin, 'https://abu.example');
+  assert.equal(anbarrConfigFromEnv({ ...env, ANBARR_PAY_EMBED_ORIGIN: 'off' }).config?.embedOrigin, null);
+});
+
 test('with an embed origin, ABU asks for a framable checkout and keeps only Anbarr Pay’s own frame address', async () => {
   const seen: Array<{ url: string; init: RequestInit }> = [];
   const answer = (embedUrl: string) => async (url: string, init: RequestInit) => {
