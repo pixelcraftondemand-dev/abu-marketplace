@@ -631,7 +631,6 @@ html {
   font-size: 16px !important;
   line-height: 1.25 !important;
   box-shadow: 0 1px 2px rgba(13, 33, 50, 0.05) !important;
-  outline: none !important;
   transition: border-color 150ms ease, box-shadow 150ms ease;
 }
 
@@ -641,6 +640,8 @@ html {
 
 .abu-auth-form .cl-formFieldInput:focus,
 .abu-auth-form .cl-formFieldInput:focus-visible {
+  /* A transparent outline stays visible in Windows high-contrast mode, unlike none. */
+  outline: 2px solid transparent !important;
   border-color: #00875A !important;
   box-shadow: 0 0 0 4px rgba(0, 135, 90, 0.16) !important;
 }
