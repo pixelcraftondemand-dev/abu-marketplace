@@ -1311,5 +1311,6 @@ export const DICTIONARY: Record<string, string> = {
  "Every seller on ABU needs an Anbarr Pay account. Your earnings are paid into it, and ABU approves your store or product once it is linked.": "Obiara a ɔtɔn nneɛma wɔ ABU so hia Anbarr Pay akawnt. Wotua wo mfaso no kɔ mu, na ABU pene wo sotɔɔ anaa wo adetɔnde so bere a woafa abɔ mu.",
  "Your listings are hidden from the shop until you link your Anbarr Pay account.": "Wɔde wo nneɛma a wotɔn no asie wɔ sotɔɔ no mu kosi sɛ wobɛfa wo Anbarr Pay akawnt no abɔ mu.",
  "Link it before {date}, or your listings will be hidden from the shop until you do.": "Fa bɔ mu ansa na {date} adu, anyɛ saa a wɔde wo nneɛma bɛsie wɔ sotɔɔ no mu kosi sɛ wobɛyɛ.",
- "No account yet? Open one at anbarrpay.com, then come back here.": "Wonni akawnt nnɛ? Bue baako wɔ anbarrpay.com, na san bra ha."
+ "No account yet? Open one at anbarrpay.com, then come back here.": "Wonni akawnt nnɛ? Bue baako wɔ anbarrpay.com, na san bra ha.",
+ "Get the Anbarr Pay app": "Nya Anbarr Pay app no"
 };

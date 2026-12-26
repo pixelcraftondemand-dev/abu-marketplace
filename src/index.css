@@ -521,27 +521,28 @@ html {
 }
 
 .abu-auth-form :is(.cl-formFieldInput, .cl-otpCodeFieldInput, .cl-selectButton) {
-  background-color: #f8fafc !important;
-  border-color: #cad6e1 !important;
+  background-color: #ffffff !important;
+  border: 1px solid #cbd5e1 !important;
   color: #0d2132 !important;
 }
 
 .abu-auth-form :is(.cl-formFieldInput, .cl-otpCodeFieldInput)::placeholder {
-  color: #60768a !important;
+  color: #7b8b9a !important;
 }
 
+/* Autofill keeps the white box instead of the browser's yellow or blue tint. */
 .abu-auth-form .cl-formFieldInput:-webkit-autofill {
   -webkit-text-fill-color: #0d2132;
-  -webkit-box-shadow: 0 0 0 1000px #f8fafc inset;
+  -webkit-box-shadow: 0 0 0 1000px #ffffff inset, 0 1px 2px rgba(13, 33, 50, 0.05);
 }
 
 .abu-auth-form .cl-socialButtonsBlockButton {
   background-color: #ffffff !important;
-  border-color: #cad6e1 !important;
+  border: 1px solid #cbd5e1 !important;
 }
 
 .abu-auth-form .cl-formButtonPrimary {
-  background-color: #177852 !important;
+  background-color: #00875A !important;
   color: #ffffff !important;
 }
 
@@ -563,6 +564,141 @@ html {
 
 .abu-auth-form :is(.cl-formFieldHintText, .cl-formFieldInfoText, .cl-formFieldWarningText) {
   color: #435668 !important;
+}
+
+/* ------------------------------------------------------------
+   Auth form layout
+   ------------------------------------------------------------
+   One clean white card inside the dialog, a roomy email box with a clear focus
+   ring, and full-width buttons of the same height. The email box is 48px tall with
+   16px text: big enough to tap, and phones do not zoom the page when it is focused. */
+.abu-auth-form .abu-auth-root,
+.abu-auth-form .abu-auth-cardbox {
+  width: 100% !important;
+  max-width: 100% !important;
+}
+
+.abu-auth-form .abu-auth-cardbox {
+  border: 1px solid #e2e8f0 !important;
+  border-radius: 1rem !important;
+  box-shadow: 0 1px 2px rgba(13, 33, 50, 0.04), 0 8px 24px -12px rgba(13, 33, 50, 0.18) !important;
+  overflow: hidden;
+}
+
+.abu-auth-form .cl-card {
+  background-color: #ffffff !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  padding: 1.5rem 1.25rem 1.25rem !important;
+  gap: 1.25rem !important;
+}
+
+@media (min-width: 640px) {
+  .abu-auth-form .cl-card {
+    padding: 1.75rem 1.75rem 1.5rem !important;
+  }
+}
+
+.abu-auth-form .cl-header {
+  gap: 0.25rem !important;
+  text-align: center;
+}
+
+.abu-auth-form .cl-headerTitle {
+  font-size: 1.25rem !important;
+  font-weight: 800 !important;
+  letter-spacing: -0.01em;
+  line-height: 1.3 !important;
+}
+
+.abu-auth-form .cl-headerSubtitle {
+  color: #516171 !important;
+  font-size: 0.875rem !important;
+  line-height: 1.45 !important;
+}
+
+.abu-auth-form .cl-formFieldLabel {
+  font-size: 0.8125rem !important;
+  font-weight: 700 !important;
+  margin-bottom: 0.25rem;
+}
+
+.abu-auth-form .cl-formFieldInput {
+  height: 3rem !important;
+  padding: 0 0.875rem !important;
+  border-radius: 0.75rem !important;
+  font-size: 16px !important;
+  line-height: 1.25 !important;
+  box-shadow: 0 1px 2px rgba(13, 33, 50, 0.05) !important;
+  outline: none !important;
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+
+.abu-auth-form .cl-formFieldInput:hover {
+  border-color: #94a3b8 !important;
+}
+
+.abu-auth-form .cl-formFieldInput:focus,
+.abu-auth-form .cl-formFieldInput:focus-visible {
+  border-color: #00875A !important;
+  box-shadow: 0 0 0 4px rgba(0, 135, 90, 0.16) !important;
+}
+
+.abu-auth-form .cl-formFieldInput[aria-invalid='true'] {
+  border-color: #c0362c !important;
+  box-shadow: 0 0 0 4px rgba(192, 54, 44, 0.12) !important;
+}
+
+.abu-auth-form .cl-otpCodeFieldInput {
+  border-radius: 0.625rem !important;
+}
+
+.abu-auth-form :is(.cl-formButtonPrimary, .cl-socialButtonsBlockButton) {
+  min-height: 2.875rem !important;
+  border-radius: 0.75rem !important;
+  font-size: 0.9375rem !important;
+  font-weight: 700 !important;
+  box-shadow: none !important;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.abu-auth-form .cl-formButtonPrimary:hover {
+  background-color: #006f4a !important;
+}
+
+.abu-auth-form .cl-formButtonPrimary:focus-visible,
+.abu-auth-form .cl-socialButtonsBlockButton:focus-visible {
+  outline: 3px solid rgba(0, 135, 90, 0.35) !important;
+  outline-offset: 2px;
+}
+
+.abu-auth-form .cl-socialButtonsBlockButton:hover {
+  background-color: #f8fafc !important;
+  border-color: #94a3b8 !important;
+}
+
+.abu-auth-form .cl-dividerLine {
+  background-color: #e2e8f0 !important;
+}
+
+.abu-auth-form .cl-dividerText {
+  color: #6b7b8b !important;
+  font-size: 0.75rem !important;
+}
+
+/* Clerk paints its footer as a grey strip under the card; keep it white and quiet. */
+.abu-auth-form .cl-footer {
+  background: #ffffff !important;
+  border-top: 1px solid #eef2f6;
+}
+
+.abu-auth-form .cl-footerActionText {
+  color: #516171 !important;
+}
+
+.abu-auth-form .cl-footerActionLink {
+  font-weight: 700 !important;
 }
 
 html {

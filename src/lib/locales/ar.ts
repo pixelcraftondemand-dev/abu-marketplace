@@ -1311,5 +1311,6 @@ export const DICTIONARY: Record<string, string> = {
  "Every seller on ABU needs an Anbarr Pay account. Your earnings are paid into it, and ABU approves your store or product once it is linked.": "يحتاج كل بائع على ABU إلى حساب Anbarr Pay. تُدفع أرباحك إليه، وتوافق ABU على متجرك أو منتجك بعد ربطه.",
  "Your listings are hidden from the shop until you link your Anbarr Pay account.": "إعلاناتك مخفية من المتجر حتى تربط حساب Anbarr Pay الخاص بك.",
  "Link it before {date}, or your listings will be hidden from the shop until you do.": "اربطه قبل {date}، وإلا ستُخفى إعلاناتك من المتجر حتى تفعل ذلك.",
- "No account yet? Open one at anbarrpay.com, then come back here.": "ليس لديك حساب بعد؟ افتح حسابًا على anbarrpay.com ثم عد إلى هنا."
+ "No account yet? Open one at anbarrpay.com, then come back here.": "ليس لديك حساب بعد؟ افتح حسابًا على anbarrpay.com ثم عد إلى هنا.",
+ "Get the Anbarr Pay app": "احصل على تطبيق Anbarr Pay"
 };

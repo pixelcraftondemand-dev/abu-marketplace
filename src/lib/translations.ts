@@ -1320,4 +1320,5 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Your listings are hidden from the shop until you link your Anbarr Pay account.", "Vos annonces sont masquées de la boutique jusqu’à ce que vous associiez votre compte Anbarr Pay.", "Os seus anúncios ficam ocultos na loja até associar a sua conta Anbarr Pay."],
   ["Link it before {date}, or your listings will be hidden from the shop until you do.", "Associez-le avant le {date}, sinon vos annonces seront masquées de la boutique jusqu’à ce que vous le fassiez.", "Associe-a antes de {date}, ou os seus anúncios ficarão ocultos na loja até o fazer."],
   ["No account yet? Open one at anbarrpay.com, then come back here.", "Pas encore de compte ? Ouvrez-en un sur anbarrpay.com, puis revenez ici.", "Ainda não tem conta? Abra uma em anbarrpay.com e depois volte aqui."],
+  ["Get the Anbarr Pay app", "Obtenir l’application Anbarr Pay", "Obter a aplicação Anbarr Pay"],
 ];
