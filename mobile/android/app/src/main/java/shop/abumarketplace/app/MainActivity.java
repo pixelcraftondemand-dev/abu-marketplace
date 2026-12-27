@@ -11,6 +11,7 @@ import android.graphics.drawable.LayerDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Message;
+import android.view.Gravity;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.GeolocationPermissions;
@@ -56,7 +57,15 @@ public class MainActivity extends BridgeActivity {
     private static final int BOTTOM_LIGHT = Color.WHITE;
     private static final int BOTTOM_DARK = NAVY;
 
-    private int bottomInset = 0;
+    /** A deeper shade than the header, so the strip behind the clock reads as the phone's, not the app's. */
+    private static final int STATUS_STRIP = Color.rgb(0x00, 0x1A, 0x2E);
+
+    /** The thin line between the app and the strip behind the phone's buttons. */
+    private static final int LINE_LIGHT = Color.rgb(0xE2, 0xE8, 0xF0);
+    private static final int LINE_DARK = Color.rgb(0x1B, 0x33, 0x47);
+
+    private Insets barInsets = Insets.NONE;
+    private int keyboardBottom = 0;
     private boolean dark = false;
 
     /**
@@ -163,13 +172,18 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    /**
+     * Keeps every screen between the phone's status bar (clock, battery) and its Back, Home and
+     * Recent apps buttons. The window's frame is padded by the size of those bars, so the page is
+     * laid out in the space left between them and nothing of it runs underneath.
+     */
     private void keepPageClearOfSystemBars() {
         View root = getWindow().getDecorView();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
-            view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
-            bottomInset = bars.bottom;
+            barInsets = bars;
+            keyboardBottom = keyboard.bottom;
             paintSystemBars();
             // Zeroed, not consumed: the page must not add the same space again.
             return new WindowInsetsCompat.Builder(insets)
@@ -180,14 +194,30 @@ public class MainActivity extends BridgeActivity {
         ViewCompat.requestApplyInsets(root);
     }
 
-    /** Navy behind the clock, like the shop's header, and the shop's bottom bar colour below. */
+    /**
+     * Paints the two bars as strips of their own: a deeper navy behind the clock, and below
+     * the page a strip with a thin line on top, so the app visibly ends where the phone's buttons
+     * begin.
+     */
     private void paintSystemBars() {
         View root = getWindow().getDecorView();
+        int bottom = barInsets.bottom;
+        int hairline = Math.max(1, Math.round(getResources().getDisplayMetrics().density));
         LayerDrawable strips = new LayerDrawable(
-            new Drawable[] { new ColorDrawable(dark ? BOTTOM_DARK : BOTTOM_LIGHT), new ColorDrawable(NAVY) }
+            new Drawable[] {
+                new ColorDrawable(dark ? BOTTOM_DARK : BOTTOM_LIGHT),
+                new ColorDrawable(STATUS_STRIP),
+                new ColorDrawable(bottom == 0 ? Color.TRANSPARENT : dark ? LINE_DARK : LINE_LIGHT),
+            }
         );
-        strips.setLayerInset(1, 0, 0, 0, bottomInset);
+        strips.setLayerInset(1, 0, 0, 0, bottom);
+        strips.setLayerGravity(2, Gravity.BOTTOM | Gravity.FILL_HORIZONTAL);
+        strips.setLayerHeight(2, hairline);
+        strips.setLayerInsetBottom(2, bottom);
+        // A new window background resets the frame's padding to none, so the room for the bars is
+        // set again right after it. Without this the page ran under both bars.
         root.setBackground(strips);
+        root.setPadding(barInsets.left, barInsets.top, barInsets.right, Math.max(barInsets.bottom, keyboardBottom));
         WindowInsetsControllerCompat icons = WindowCompat.getInsetsController(getWindow(), root);
         icons.setAppearanceLightStatusBars(false);
         icons.setAppearanceLightNavigationBars(!dark);
