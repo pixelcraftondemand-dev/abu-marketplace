@@ -155,6 +155,7 @@ import { productRatings, productReviewFeed, recordOrderRating, storeRatings, sto
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
 import { installBookingRoutes } from './server/bookingRoutes.js';
 import { installBulkOrderRoutes } from './server/bulkOrderRoutes.js';
+import { installPushRoutes } from './server/pushRoutes.js';
 import { createServiceJobs, tellJob } from './server/serviceJobs.js';
 import { honestService, serviceScores } from './server/serviceReviews.js';
 import { validateItem } from './src/lib/itemForm.js';
@@ -2653,6 +2654,12 @@ installBulkOrderRoutes(app, {
   advance: (sellerIds, orderId, status, rider, actor) => updateOrderFulfillment(sellerIds, orderId, status, rider, actor),
   announce: announceFulfillment,
   placeName: (destinationId) => ORDER_DESTINATIONS.find((place) => place.id === destinationId)?.name || destinationId,
+});
+
+/** Phones of the ABU app that get a notification when a seller has a new order (server/pushRoutes.ts). */
+installPushRoutes(app, {
+  currentUser: currentActor,
+  sells: async (userId) => (await sellerIdsForOwner(userId)).length > 0,
 });
 
 /** Seller: they cannot send their part of an order. The buyer gets that part of their money back. */

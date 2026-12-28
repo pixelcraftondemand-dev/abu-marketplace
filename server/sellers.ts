@@ -1,5 +1,7 @@
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
 import { createNotification, type NotificationType } from './notifications.js';
+import { afterReply } from './background.js';
+import { alertSellersOfNewOrder, type NewOrderAlert } from './sellerAlerts.js';
 import { currencyOf, destinationCountry, formatMoneyText, type CurrencyCode } from '../src/lib/westAfrica.js';
 
 /**
@@ -302,6 +304,8 @@ export async function notifySellers(
     else byOwner.set(seller.ownerId, { seller, lines: [line] });
   }
   const sales = [...byOwner.values()];
+  // A new order to pack also buzzes the seller's phone (server/sellerAlerts.ts).
+  const toAlert: NewOrderAlert[] = [];
   await Promise.all(
     sales.map(async ({ seller, lines: own }) => {
       if (await details.unless?.(seller.ownerId)) return;
@@ -311,8 +315,12 @@ export async function notifySellers(
         entityType: details.entityType ?? 'sale',
         entityId: order.id,
       });
+      if (event === 'sold' || event === 'paid') {
+        toAlert.push({ ownerId: seller.ownerId, phone: seller.phone, title: message.title, body: message.body, lines: own });
+      }
     }),
   );
+  if (toAlert.length) afterReply(alertSellersOfNewOrder(order, toAlert), 'seller phone alerts');
   return sales;
 }
 

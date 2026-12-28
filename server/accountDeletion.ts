@@ -189,6 +189,8 @@ export async function deleteAccount(
   await removed('vendor_stores', 'owner_id', 'remove your store details');
   await removed('merchant_entitlements', 'owner_id', 'remove your seller plan');
   await removed('clerk_profiles', 'clerk_id', 'remove your profile');
+  // The phones that got this account's order notifications.
+  await removed('push_devices', 'user_id', 'remove your phones from notifications');
 
   try {
     await deleteSignIn(id);
