@@ -150,6 +150,7 @@ import {
   sendMerchantNewOrder,
   sendOrderConfirmation,
   sendOrderStatusUpdate,
+  sendPackReminder,
 } from './server/mailer.js';
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
@@ -160,6 +161,7 @@ import { honestService, serviceScores } from './server/serviceReviews.js';
 import { validateItem } from './src/lib/itemForm.js';
 import { MAX_EXPERIENCE_YEARS, TRADE_CATEGORIES, internationalPhone, validateArtisan } from './src/lib/serviceForms.js';
 import { EMPTY_STORE_REMINDER, remindEmptyStores, type EmptyStoreSummary } from './server/emptyStores.js';
+import { databaseScheduler, runAnbarrLinkReminders, runLowStockReminders, runStuckDeliveryCheck } from './server/scheduledJobs.js';
 import {
   AiToolsError,
   PRO_PLAN,
@@ -406,14 +408,27 @@ const orderFlow = createOrderFlow({
   sendDelivered: (orderId) => notifyBuyerOfOrderStatus(orderId, 'delivered'),
   tellJob,
   emailSellers: emailSellersOfStoredOrder,
+  emailPackReminder: async (sale) => {
+    if (!sale.seller.email) return;
+    await sendPackReminder({
+      to: sale.seller.email,
+      ownerName: sale.seller.ownerName,
+      trackingNumber: sale.trackingNumber,
+      items: sale.lines.map((line) => ({ title: line.title, quantity: line.quantity })),
+      held: sale.held,
+      reminderNumber: sale.reminderNumber,
+      totalReminders: sale.totalReminders,
+    });
+  },
 });
 
 /** Artisans' jobs: an accepted booking has an order, and its money goes through `orderFlow` too. */
 const serviceJobs = createServiceJobs({ flow: orderFlow, onlineAllowed: () => onlineMethods.includes('anbarr') });
 
 /**
- * Finishes refunds, releases and payments that could not be completed at the time. The host's own
- * schedule runs once a day; between those runs, visits to the shop keep this moving.
+ * Finishes refunds, releases and payments that could not be completed at the time, closes unpaid
+ * orders and nudges sellers to pack. Supabase runs it every 5 minutes through /api/cron/orders;
+ * visits to the shop keep it moving if that schedule ever stops.
  */
 async function sweepOrders() {
   const summary = {
@@ -1877,24 +1892,70 @@ app.patch('/api/admin/disputes/:id', requireSupabaseForBearer, async (req: Reque
 // 6. Payments through Anbarr Pay
 
 /**
- * The daily run for hosts without a long-running process (Vercel Cron calls it with
- * `Authorization: Bearer $CRON_SECRET`). Without CRON_SECRET the route does not exist.
+ * Lets a scheduler in (`Authorization: Bearer $CRON_SECRET`). Without a CRON_SECRET of at least
+ * 16 characters the scheduled routes do not exist.
+ */
+function cronAllowed(req: Request, res: Response): boolean {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || secret.length < 16) {
+    res.status(404).json({ success: false, error: 'Not found' });
+    return false;
+  }
+  const a = Buffer.from(String(req.headers.authorization || ''));
+  const b = Buffer.from(`Bearer ${secret}`);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    res.status(401).json({ success: false, error: 'Unauthorized' });
+    return false;
+  }
+  return true;
+}
+
+/** Once a day, after ABU_DAILY_JOBS_HOUR: see server/scheduledJobs.ts. */
+async function dailyJobs() {
+  // Makes sure the operations watch checks in at least once a day.
+  const opsCheck = await ops
+    .sweep(true)
+    .then(() => 'done')
+    .catch((err) => (console.error('[ops] daily check failed:', err?.message || err), 'failed'));
+  return {
+    ops: opsCheck,
+    emptyStores: await sweepEmptyStores(),
+    anbarrLinks: await runAnbarrLinkReminders(anbarrRequirement.settings, () =>
+      defaultWalletStore().listApprovedAnbarrOwnerIds(),
+    ).catch((err) => ({ error: err instanceof Error ? err.message : String(err) })),
+    lowStock: await runLowStockReminders().catch((err) => ({ error: err instanceof Error ? err.message : String(err) })),
+  };
+}
+
+const scheduler = databaseScheduler({
+  frequent: sweepOrders,
+  hourly: async () => ({ stuckDeliveries: await runStuckDeliveryCheck((alert) => ops.report(alert)) }),
+  daily: dailyJobs,
+});
+
+/**
+ * Every 5 minutes, from Supabase (supabase/cron/orders_every_5_minutes.sql): the order sweep,
+ * plus the hourly and daily jobs when they are due. Safe to call more often or from two places.
+ */
+const runScheduled = async (req: Request, res: Response) => {
+  if (!cronAllowed(req, res)) return;
+  const result = await scheduler.tick();
+  res.json({ success: true, data: result });
+};
+app.get('/api/cron/orders', runScheduled);
+app.post('/api/cron/orders', runScheduled);
+
+/**
+ * Vercel Cron's daily call at 6 AM, kept as a backup for the 5-minute schedule: the order sweep,
+ * and the daily jobs unless the 5-minute schedule already ran them today.
  */
 app.get('/api/cron/dealguard', async (req: Request, res: Response) => {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || secret.length < 16) return res.status(404).json({ success: false, error: 'Not found' });
-  const header = String(req.headers.authorization || '');
-  const expected = `Bearer ${secret}`;
-  const a = Buffer.from(header);
-  const b = Buffer.from(expected);
-  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
-    return res.status(401).json({ success: false, error: 'Unauthorized' });
-  }
+  if (!cronAllowed(req, res)) return;
   const summary = await sweepOrders();
-  // The daily run also makes sure the operations watch checks in at least once a day.
-  await ops.sweep(true).catch((err) => console.error('[ops] daily check failed:', err?.message || err));
-  const emptyStores = await sweepEmptyStores();
-  res.json({ success: true, data: summary, emptyStores });
+  const daily = await scheduler.daily();
+  const emptyStores =
+    daily && typeof daily === 'object' && 'emptyStores' in daily ? (daily as { emptyStores: unknown }).emptyStores : daily;
+  res.json({ success: true, data: summary, emptyStores, daily });
 });
 
 /**
@@ -3543,10 +3604,11 @@ async function startServer() {
     assertOrderSchemaComplete(await schemaCheck);
   }
 
-  // Refunds, releases and payments left unfinished: hourly, and once shortly after boot.
-  const runSweep = () => void sweepOrders().catch((err) => console.error('[orders] sweep failed:', err));
+  // The same schedule as the hosted site: the order sweep every 5 minutes, the hourly and daily
+  // jobs when due (server/scheduledJobs.ts), and once shortly after boot.
+  const runSweep = () => void scheduler.tick().catch((err) => console.error('[jobs] scheduled run failed:', err));
   setTimeout(runSweep, 60_000).unref();
-  setInterval(runSweep, 60 * 60 * 1000).unref();
+  setInterval(runSweep, 5 * 60 * 1000).unref();
 
   if (process.env.NODE_ENV === 'production') {
     // Vite emits content-hashed filenames under /assets, so those files can be cached

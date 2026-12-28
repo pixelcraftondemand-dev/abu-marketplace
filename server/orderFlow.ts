@@ -4,6 +4,9 @@ import { anbarrHoldId, autoReleaseDecision, checkoutIdFromHold, isAnbarrHold } f
 import { planDisputeClose, type DisputeAction } from './disputes.js';
 import { findDeliveryKeyInText, generateDeliveryKey, generateSalt, hashDeliveryKey } from './escrow.js';
 import { createNotification, notificationHistory, notifyBuyerOfMilestone, type NotificationType } from './notifications.js';
+import { claimSend } from './jobRuns.js';
+import { packReminderMinutes, unpaidOrderMinutes } from './jobSettings.js';
+import { nudgeSeller } from './sellerNudges.js';
 import { closeOpenPayment, refreshPayment, PaymentRequestError, type PaymentRecord, type PaymentStore } from './payments.js';
 import { notifySellersOfStoredOrder, type SaleDetails, type SaleEvent } from './sellers.js';
 import { isSupabaseConfigured, supabaseAdmin } from './supabase.js';
@@ -139,10 +142,31 @@ export interface OrderFlowDeps {
   sendReceipt?: (orderId: string, extras?: { deliveryKey?: string }) => Promise<unknown>;
   /** The "new order" email to the sellers; for an online order, only once its money has arrived. */
   emailSellers?: (orderId: string, sales: Awaited<ReturnType<typeof notifySellersOfStoredOrder>>) => Promise<unknown>;
+  /** The "an order is waiting" email to a seller who has not packed it, with each nudge. */
+  emailPackReminder?: (sale: PackReminderSale) => Promise<unknown>;
+  /** How long an online order for goods waits for its money, in minutes (ABU_UNPAID_ORDER_MINUTES). */
+  unpaidGoodsMinutes?: number;
+  /** When an unpacked paid order's sellers are nudged, in minutes after it was paid (ABU_PACK_REMINDER_MINUTES). */
+  packReminderMinutes?: number[];
+  /** Marks one message as sent before it goes; false when it already went (server/jobRuns.ts). */
+  claimSend?: (job: string, key: string) => Promise<boolean>;
   /** The "delivered" email. */
   sendDelivered?: (orderId: string) => Promise<unknown>;
   tellJob?: (event: JobEvent, order: FlowOrder, details: SaleDetails) => Promise<unknown>;
   now?: () => number;
+}
+
+/** One seller nudged about an order they have not packed. */
+export interface PackReminderSale {
+  seller: Awaited<ReturnType<typeof notifySellersOfStoredOrder>>[number]['seller'];
+  lines: Awaited<ReturnType<typeof notifySellersOfStoredOrder>>[number]['lines'];
+  trackingNumber: string;
+  orderId: string;
+  /** 1 for the first nudge. */
+  reminderNumber: number;
+  totalReminders: number;
+  /** DealGuard holds the payment (an online order); false for Pay on Delivery. */
+  held: boolean;
 }
 
 export interface CancelResult {
@@ -163,12 +187,22 @@ export interface SweepSummary {
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-/** How long an order chosen to be paid online waits for its money before it is cancelled. */
-export const UNPAID_ORDER_MS = { goods: DAY_MS, service: 7 * DAY_MS } as const;
-/** An order nobody has packed: the seller is reminded once a day, three times at most. */
-const REMINDER_EVERY_MS = DAY_MS;
-const MAX_REMINDERS = 3;
-/** After this long an unpacked order is a matter for the buyer or support, not for reminders. */
+const MINUTE_MS = 60 * 1000;
+/**
+ * How long an order chosen to be paid online waits for its money before it is cancelled and its
+ * items go back on sale. Goods: ABU_UNPAID_ORDER_MINUTES (45 minutes unless set). A job keeps the
+ * artisan's week, as before.
+ */
+const UNPAID_SERVICE_MS = 7 * DAY_MS;
+/** An unpaid order is left alone while its payment had news this recently: the buyer may be paying. */
+const PAYING_NOW_MS = 10 * MINUTE_MS;
+/**
+ * An order nobody has packed: each of its sellers is nudged at these times after it was paid
+ * (ABU_PACK_REMINDER_MINUTES; 30 minutes, 90 minutes and a day unless set). With the last nudge the
+ * buyer is told they can cancel. A nudge that is late (the schedule was off) never follows the one
+ * before it sooner than the gap between them. After REMINDER_UNTIL_MS an unpacked order is a
+ * matter for the buyer or support, not for reminders.
+ */
 const REMINDER_UNTIL_MS = 14 * DAY_MS;
 const SALE_REMINDER = 'sale_reminder';
 /** A server that claimed a refund and then stopped gives it up after this long. */
@@ -178,10 +212,23 @@ const QUIET_PAYMENT_MS = 2 * 60 * 1000;
 /** The sweep starts nothing new after this long: a host may stop it, and the next run carries on. */
 const SWEEP_BUDGET_MS = 40 * 1000;
 
+/** "45 minutes", "an hour", "a day": how long a wait was, for a message. */
+function waitText(ms: number): string {
+  const minutes = Math.round(ms / MINUTE_MS);
+  if (minutes % (24 * 60) === 0) return minutes === 24 * 60 ? 'a day' : `${minutes / (24 * 60)} days`;
+  if (minutes % 60 === 0) return minutes === 60 ? 'an hour' : `${minutes / 60} hours`;
+  return `${minutes} minutes`;
+}
+
 export function createOrderFlow(deps: OrderFlowDeps) {
   const { gateway, payments } = deps;
   const now = deps.now ?? Date.now;
   const iso = (ms: number) => new Date(ms).toISOString();
+  const unpaidMs = { goods: (deps.unpaidGoodsMinutes ?? unpaidOrderMinutes()) * MINUTE_MS, service: UNPAID_SERVICE_MS };
+  const reminderMs = (deps.packReminderMinutes?.length ? deps.packReminderMinutes : packReminderMinutes()).map(
+    (minutes) => minutes * MINUTE_MS,
+  );
+  const claim = deps.claimSend ?? claimSend;
 
   /** Nothing that only informs people may undo or hide what has already happened to the order. */
   async function quietly(label: string, work: Promise<unknown> | undefined): Promise<void> {
@@ -619,7 +666,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
     // the order is left alone and looked at again next time.
     const latest = await payments.latest(orderId);
     if (latest) {
-      if (now() - Date.parse(latest.updatedAt) < HOUR_MS) return false;
+      if (now() - Date.parse(latest.updatedAt) < PAYING_NOW_MS) return false;
       try {
         if (!(await stopPayment(orderId))) return false;
       } catch {
@@ -647,7 +694,8 @@ export function createOrderFlow(deps: OrderFlowDeps) {
           order,
           'order_cancelled',
           'Order cancelled',
-          `Order ${order.tracking_number} was not paid for within a day, so we cancelled it. Nothing was charged. You can order again any time.`,
+          `Order ${order.tracking_number} was not paid for within ${waitText(unpaidMs.goods)}, so we cancelled it. ` +
+            'Nothing was charged. You can order again any time.',
         ),
       );
       // Its sellers were never told about it, so there is nothing to take back.
@@ -978,7 +1026,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
           .eq('order_status', 'placed')
           .in('payment_method', [...ONLINE_METHODS])
           .in('payment_status', ['awaiting_payment', 'failed', 'expired', 'cancelled'])
-          .lt('created_at', iso(t - UNPAID_ORDER_MS[kind]))
+          .lt('created_at', iso(t - unpaidMs[kind]))
           .order('created_at')
           .limit(limit),
       );
@@ -992,15 +1040,16 @@ export function createOrderFlow(deps: OrderFlowDeps) {
     const waiting = await pick(
       'orders to pack',
       orders()
-        .select(ORDER_COLUMNS)
+        .select(`${ORDER_COLUMNS}, created_at`)
         .eq('kind', 'goods')
         .eq('order_status', 'placed')
-        .lt('created_at', iso(t - REMINDER_EVERY_MS))
+        // An order is paid after it was placed, so nothing younger than the first nudge can be due.
+        .lt('created_at', iso(t - reminderMs[0]))
         .gt('created_at', iso(t - REMINDER_UNTIL_MS))
         .order('created_at')
         .limit(200),
     );
-    for (const order of waiting as FlowOrder[]) {
+    for (const order of waiting as Array<FlowOrder & { created_at: string }>) {
       if (!isHeld(order) && order.payment_method !== 'cash') continue; // not paid for yet
       await attempt('reminder', order.id, async () => {
         if (await remindSellers(order, t)) summary.reminded += 1;
@@ -1009,32 +1058,73 @@ export function createOrderFlow(deps: OrderFlowDeps) {
     return summary;
   }
 
+  /** When the seller's wait began: the money arriving for an online order, placing it for Pay on Delivery. */
+  async function waitingSince(order: FlowOrder & { created_at: string }): Promise<number> {
+    const placedAt = Date.parse(order.created_at);
+    if (order.payment_method === 'cash') return placedAt;
+    const record = await payments.latest(order.id);
+    const paidAt = record?.status === 'paid' ? Date.parse(record.updatedAt) : NaN;
+    return Number.isFinite(paidAt) ? Math.max(paidAt, placedAt) : placedAt;
+  }
+
   /**
-   * One reminder a day to sellers who have not packed an order. With the last one the buyer is
-   * told as well, because they can still cancel and have everything back.
+   * Nudges the sellers who have not packed an order, at the times in `reminderMs` after it was paid,
+   * in their inbox, by email and through any faster seller channel plugged in. With the last nudge
+   * the buyer is told as well, because they can still cancel and have everything back. Each nudge is
+   * claimed before it goes, so two sweeps at the same moment send it once.
    */
-  async function remindSellers(order: FlowOrder, t: number): Promise<boolean> {
+  async function remindSellers(order: FlowOrder & { created_at: string }, t: number): Promise<boolean> {
     const { data, error } = await supabaseAdmin
       .from('order_items')
       .select('store_id')
       .eq('order_id', order.id)
       .eq('fulfillment_status', 'placed');
     if (error) throw new Error(error.message);
-    let sent = 0;
+    const since = await waitingSince(order);
+    const total = reminderMs.length;
+    const nudged = new Map<string, number>();
     let last = false;
-    await notifySellersOfStoredOrder('reminder', order.id, {
+    const sales = await notifySellersOfStoredOrder('reminder', order.id, {
       onlySellers: sellersOf((data || []) as Array<{ store_id: string | null }>),
       held: isHeld(order),
       entityType: SALE_REMINDER,
       unless: async (ownerId) => {
         const history = await notificationHistory(ownerId, SALE_REMINDER, order.id);
-        if (history.count >= MAX_REMINDERS) return true;
-        if (history.lastAt !== null && t - Date.parse(history.lastAt) < REMINDER_EVERY_MS) return true;
-        sent += 1;
-        if (history.count === MAX_REMINDERS - 1) last = true;
+        const next = history.count;
+        if (next >= total) return true;
+        if (t - since < reminderMs[next]) return true;
+        const gap = next === 0 ? 0 : reminderMs[next] - reminderMs[next - 1];
+        if (history.lastAt !== null && t - Date.parse(history.lastAt) < gap) return true;
+        if (!(await claim(SALE_REMINDER, `${order.id}:${ownerId}:${next + 1}`))) return true;
+        nudged.set(ownerId, next + 1);
+        if (next === total - 1) last = true;
         return false;
       },
     });
+    for (const { seller, lines } of sales) {
+      const number = nudged.get(seller.ownerId);
+      if (!number) continue;
+      await quietly(
+        'emailing the seller',
+        deps.emailPackReminder?.({
+          seller,
+          lines,
+          trackingNumber: order.tracking_number,
+          orderId: order.id,
+          reminderNumber: number,
+          totalReminders: total,
+          held: isHeld(order),
+        }),
+      );
+      await nudgeSeller({
+        kind: 'pack_reminder',
+        ownerId: seller.ownerId,
+        title: isHeld(order) ? 'A paid order is waiting' : 'An order is waiting',
+        body: `Order ${order.tracking_number} is not packed yet. Pack it, or tell the buyer you cannot send it.`,
+        link: '/?inbox=1',
+        entityId: order.id,
+      });
+    }
     if (last) {
       await tellBuyer(
         order,
@@ -1044,7 +1134,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
           (isHeld(order) ? ' and get your money back.' : '.'),
       );
     }
-    return sent > 0;
+    return nudged.size > 0;
   }
 
   return {

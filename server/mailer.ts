@@ -3,6 +3,8 @@ import 'dotenv/config';
 import nodemailer from 'nodemailer';
 import type { Transporter } from 'nodemailer';
 import type { EmptyStoreReminderInput } from './emptyStores.js';
+import type { AnbarrLinkReminderInput } from './anbarrLinkReminders.js';
+import type { LowStockMailInput } from './lowStock.js';
 import { ADD_PRODUCT_PARAM } from '../src/lib/emptyStore.js';
 import { formatMoneyText, type CurrencyCode } from '../src/lib/westAfrica.js';
 import {
@@ -44,7 +46,11 @@ export type StoreMailKind =
   | 'store_empty_reminder'
   | 'artisan_new_booking'
   | 'booking_update'
-  | 'ops_alert';
+  | 'ops_alert'
+  | 'pack_reminder'
+  | 'anbarr_link_reminder'
+  | 'low_stock'
+  | 'stuck_deliveries';
 
 // The verified Resend sending domain, so the default sender is deliverable.
 const FROM =
@@ -1007,4 +1013,158 @@ export function buildOpsAlertEmail(input: OpsAlertMailInput): BuiltEmail {
 export async function sendOpsAlert(input: OpsAlertMailInput): Promise<MailResult> {
   const email = buildOpsAlertEmail(input);
   return deliver(input.to, email.subject, 'ops_alert', email.html, email.text);
+}
+
+const paragraph = (html: string) => `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">${html}</p>`;
+const freetownDay = (iso: string) =>
+  new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', timeZone: 'Africa/Freetown' });
+
+export interface PackReminderMailInput {
+  to: string;
+  ownerName?: string | null;
+  trackingNumber: string;
+  items: Array<{ title: string; quantity: number }>;
+  /** DealGuard holds the payment. */
+  held: boolean;
+  reminderNumber: number;
+  totalReminders: number;
+}
+
+/** A seller has not packed an order yet. */
+export function buildPackReminderEmail(input: PackReminderMailInput): BuiltEmail {
+  const items = input.items.map((item) => `${item.quantity} × ${item.title}`).join(', ');
+  const last = input.reminderNumber >= input.totalReminders;
+  const subject = `Order ${input.trackingNumber} is waiting to be packed`;
+  const inboxUrl = `${publicAppBase()}/?inbox=1`;
+  const lead = input.held ? 'is paid for, and the money is held safely by DealGuard, but it is' : 'is';
+  const html = layout(
+    'An order is waiting for you',
+    paragraph(`Hello ${escapeHtml(input.ownerName || 'there')},`) +
+      paragraph(`Order <strong>${escapeHtml(input.trackingNumber)}</strong> (${escapeHtml(items)}) ${lead} not packed yet.`) +
+      paragraph('Pack it and update the tracking, or tell the buyer you cannot send it, from your inbox.') +
+      button('Open my inbox', '/?inbox=1') +
+      (last ? paragraph('We have also told the buyer that they can cancel and get their money back.') : ''),
+    `Reminder ${input.reminderNumber} of ${input.totalReminders} about this order.`,
+    'Orders',
+  );
+  const text =
+    `Hello ${input.ownerName || 'there'},\n\n` +
+    `Order ${input.trackingNumber} (${items}) ${lead} not packed yet.\n` +
+    `Pack it and update the tracking, or tell the buyer you cannot send it: ${inboxUrl}\n\n` +
+    (last ? 'We have also told the buyer that they can cancel and get their money back.\n\n' : '') +
+    `Reminder ${input.reminderNumber} of ${input.totalReminders} about this order.\n`;
+  return { subject, html, text };
+}
+
+export async function sendPackReminder(input: PackReminderMailInput): Promise<MailResult> {
+  const email = buildPackReminderEmail(input);
+  return deliver(input.to, email.subject, 'pack_reminder', email.html, email.text);
+}
+
+/** A seller still has no approved Anbarr Pay link, and their listings hide on the deadline. */
+export function buildAnbarrLinkReminderEmail(input: AnbarrLinkReminderInput): BuiltEmail {
+  const day = freetownDay(input.hideFrom);
+  const names = input.sellerNames.length ? input.sellerNames.join(', ') : 'your listings';
+  const hidden = input.daysLeft <= 0;
+  const when = input.daysLeft === 1 ? 'tomorrow' : `in ${input.daysLeft} days`;
+  const subject = hidden
+    ? 'Your ABU listings are hidden until you link Anbarr Pay'
+    : `Link Anbarr Pay before ${day} to keep selling on ABU`;
+  const steps =
+    'Open ABU, go to your seller hub and enter the phone number or email your Anbarr Pay wallet uses. Then approve the link in the Anbarr Pay app with your PIN.';
+  const html = layout(
+    hidden ? 'Your listings are hidden for now' : `Link Anbarr Pay before ${escapeHtml(day)}`,
+    paragraph(`Hello ${escapeHtml(input.ownerName || 'there')},`) +
+      (hidden
+        ? paragraph(
+            `From today, buyers cannot see or order <strong>${escapeHtml(names)}</strong>, because your ABU account has no approved Anbarr Pay link. They come back as soon as you link one.`,
+          )
+        : paragraph(
+            `<strong>${escapeHtml(names)}</strong> will be hidden from buyers ${when}, on ${escapeHtml(day)}, unless you link a verified Anbarr Pay account. Your ABU earnings are paid into that account.`,
+          )) +
+      paragraph(escapeHtml(steps)) +
+      button('Open ABU', '/') +
+      `<p style="margin:0;font-size:13px;line-height:1.6;color:#5A6872">Need help? Call or WhatsApp us on ${SUPPORT_PHONE}.</p>`,
+    hidden ? 'This is the last reminder we will send about this.' : 'These reminders stop as soon as your link is approved.',
+  );
+  const text =
+    `Hello ${input.ownerName || 'there'},\n\n` +
+    (hidden
+      ? `From today, buyers cannot see or order ${names}, because your ABU account has no approved Anbarr Pay link. They come back as soon as you link one.\n\n`
+      : `${names} will be hidden from buyers ${when}, on ${day}, unless you link a verified Anbarr Pay account. Your ABU earnings are paid into that account.\n\n`) +
+    `${steps}\n${publicAppBase()}\n\nNeed help? Call or WhatsApp us on ${SUPPORT_PHONE}.\n`;
+  return { subject, html, text };
+}
+
+export async function sendAnbarrLinkReminder(input: AnbarrLinkReminderInput): Promise<MailResult> {
+  const email = buildAnbarrLinkReminderEmail(input);
+  return deliver(input.to, email.subject, 'anbarr_link_reminder', email.html, email.text);
+}
+
+/** Items that are running low or sold out. */
+export function buildLowStockEmail(input: LowStockMailInput): BuiltEmail {
+  const out = input.items.filter((item) => item.stock <= 0);
+  const low = input.items.filter((item) => item.stock > 0);
+  const subject = out.length && !low.length ? 'An item has sold out on ABU' : 'Some of your items are running low on ABU';
+  const list = (items: typeof input.items, label: (item: (typeof input.items)[number]) => string) =>
+    `<ul style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.6">${items
+      .map((item) => `<li>${escapeHtml(label(item))}</li>`)
+      .join('')}</ul>`;
+  const html = layout(
+    subject,
+    paragraph(`Hello ${escapeHtml(input.ownerName || 'there')},`) +
+      (out.length ? paragraph('<strong>Sold out</strong>, so buyers cannot order these:') + list(out, (item) => item.title) : '') +
+      (low.length ? paragraph('<strong>Almost gone:</strong>') + list(low, (item) => `${item.title}: ${item.stock} left`) : '') +
+      paragraph('If you have more, update how many you have from your store dashboard so buyers can keep ordering.') +
+      button('Open ABU', '/'),
+    `You get this once for each item that drops below ${input.below} or sells out.`,
+  );
+  const text =
+    `Hello ${input.ownerName || 'there'},\n\n` +
+    (out.length ? `Sold out: ${out.map((item) => item.title).join(', ')}\n` : '') +
+    (low.length ? `Almost gone: ${low.map((item) => `${item.title} (${item.stock} left)`).join(', ')}\n` : '') +
+    `\nIf you have more, update how many you have from your store dashboard: ${publicAppBase()}\n`;
+  return { subject, html, text };
+}
+
+export async function sendLowStock(input: LowStockMailInput): Promise<MailResult> {
+  const email = buildLowStockEmail(input);
+  return deliver(input.to, email.subject, 'low_stock', email.html, email.text);
+}
+
+export interface StuckDeliveriesMailInput {
+  to: string;
+  parcels: Array<{ trackingNumber: string; hoursWithRider: number; riderName: string | null; riderPhone: string | null }>;
+}
+
+/** Parcels that have been with a rider too long. Admin mailboxes only. */
+export function buildStuckDeliveriesEmail(input: StuckDeliveriesMailInput): BuiltEmail {
+  const count = input.parcels.length;
+  const subject = count === 1 ? 'A parcel has been with the rider too long' : `${count} parcels have been with the rider too long`;
+  const line = (parcel: StuckDeliveriesMailInput['parcels'][number]) => {
+    const rider = [parcel.riderName, parcel.riderPhone].filter(Boolean).join(', ');
+    return `Order ${parcel.trackingNumber}: ${parcel.hoursWithRider} hours with ${rider || 'the rider'}`;
+  };
+  const html = layout(
+    escapeHtml(subject),
+    paragraph('These parcels were handed to a rider and are still not delivered:') +
+      `<ul style="margin:0 0 12px;padding-left:20px;font-size:14px;line-height:1.6">${input.parcels
+        .map((parcel) => `<li>${escapeHtml(line(parcel))}</li>`)
+        .join('')}</ul>` +
+      paragraph('Call the rider and the buyer. If a parcel is lost, cancel the order so the buyer gets their money back.') +
+      paragraph('Each one is also open in ABU under Admin, then Operations, in Delivery Watch.') +
+      button('Open ABU', '/'),
+    'You are receiving this because you are an ABU admin. Each parcel is reported once.',
+    'Operations',
+  );
+  const text =
+    `${subject}\n\n${input.parcels.map(line).join('\n')}\n\n` +
+    `Call the rider and the buyer. If a parcel is lost, cancel the order so the buyer gets their money back.\n` +
+    `Each one is also open in ABU under Admin, then Operations, in Delivery Watch: ${publicAppBase()}\n`;
+  return { subject, html, text };
+}
+
+export async function sendStuckDeliveries(input: StuckDeliveriesMailInput): Promise<MailResult> {
+  const email = buildStuckDeliveriesEmail(input);
+  return deliver(input.to, email.subject, 'stuck_deliveries', email.html, email.text);
 }

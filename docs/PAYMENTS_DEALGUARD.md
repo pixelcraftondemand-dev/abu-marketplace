@@ -40,7 +40,7 @@ Refunds go through `POST /api/v1/refunds` and land back in the buyer's Anbarr Pa
 
 ## Automatic release
 
-A sweep runs regularly: every 15 minutes while the shop has visitors, and once a day on Vercel through the cron in `vercel.json` calling `GET /api/cron/dealguard` with `Authorization: Bearer $CRON_SECRET`.
+A sweep runs every 5 minutes: Supabase calls `GET /api/cron/orders` with `Authorization: Bearer $CRON_SECRET` (see `docs/BACKGROUND_JOBS.md`). Vercel's daily cron in `vercel.json` still calls `GET /api/cron/dealguard` as a backup, and visits to the shop run it every 15 minutes if both stop.
 
 - If the buyer confirmed delivery or the rider entered the key but the release failed (for example Anbarr Pay was briefly down), it retries the release.
 - If a delivery was marked done without the buyer's key and **3 days** pass with no open dispute, it releases the money (`auto_release` in `escrow_audit_log`).
