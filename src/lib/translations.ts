@@ -1292,6 +1292,7 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Could not send your request", "Impossible d’envoyer votre demande", "Não foi possível enviar o seu pedido"],
   ["Loading your wallet…", "Chargement de votre portefeuille…", "A carregar a sua carteira…"],
   ["Wallet balance", "Solde du portefeuille", "Saldo da carteira"],
+  ["Updates live", "Mis à jour en direct", "Atualiza em direto"],
   ["Held until delivery", "Retenu jusqu’à la livraison", "Retido até à entrega"],
   ["On its way to you", "En route vers vous", "A caminho para si"],
   ["Sent to you", "Envoyé à vous", "Enviado para si"],

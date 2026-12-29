@@ -51,6 +51,7 @@ import { SellerWalletPanel } from './SellerWalletPanel';
 import { JobsStrip, SetupChecklist, WalletCard, setupSteps } from './StoreHomeCards';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
 import { i18nKey, t } from '../lib/i18n';
+import { startLiveFeed } from '../lib/walletLive';
 
 /** An amount in the store's own currency (Leones for a Sierra Leone store). */
 const moneyIn = (value: number, currency: CurrencyCode = 'SLE') => formatMoney(Number(value || 0), currency);
@@ -147,6 +148,18 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The wallet card on the home tab moves by itself when money comes in or goes out. The wallet
+  // tab keeps its own live copy, so only one stays open at a time.
+  useEffect(() => {
+    if (tab !== 'overview' || state !== 'ready') return;
+    const feed = startLiveFeed<SellerWallet>({
+      open: (signal) => api.openSellerWalletStream(signal),
+      read: () => api.getSellerWallet(),
+      onData: setWallet,
+    });
+    return () => feed.stop();
+  }, [tab, state]);
 
   const flash = (message: string) => {
     setNotice(message);

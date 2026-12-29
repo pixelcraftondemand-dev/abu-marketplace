@@ -1284,6 +1284,7 @@ export const DICTIONARY: Record<string, string> = {
  "Could not send your request": "Ba a iya aika buƙatarka ba",
  "Loading your wallet…": "Ana buɗe walat ɗinka…",
  "Wallet balance": "Kuɗin da ke walat",
+ "Updates live": "Yana sabuntawa kai tsaye",
  "Held until delivery": "Ana riƙe har sai an kawo",
  "On its way to you": "Yana kan hanyar zuwa gare ka",
  "Sent to you": "An aika maka",

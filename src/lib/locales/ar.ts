@@ -1284,6 +1284,7 @@ export const DICTIONARY: Record<string, string> = {
  "Could not send your request": "تعذّر إرسال طلبك",
  "Loading your wallet…": "جارٍ تحميل محفظتك…",
  "Wallet balance": "رصيد المحفظة",
+ "Updates live": "يتحدّث مباشرة",
  "Held until delivery": "محجوز حتى التسليم",
  "On its way to you": "في الطريق إليك",
  "Sent to you": "أُرسل إليك",

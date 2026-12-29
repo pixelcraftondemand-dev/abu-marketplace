@@ -1284,6 +1284,7 @@ export const DICTIONARY: Record<string, string> = {
  "Could not send your request": "Wi nɔ ebul sɛn yu rikwɛst",
  "Loading your wallet…": "Wi de opin yu walɛt…",
  "Wallet balance": "Wetin de na di walɛt",
+ "Updates live": "I de chenj insɛf",
  "Held until delivery": "Wi de ol am te dɛn kɛr di tin go",
  "On its way to you": "I de kam to yu",
  "Sent to you": "Wi dɔn sɛn am to yu",
