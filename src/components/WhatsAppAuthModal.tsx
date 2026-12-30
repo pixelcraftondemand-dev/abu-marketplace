@@ -14,35 +14,37 @@ import { easedFade } from '../lib/easedGradient';
 /** Deepens the doodle band towards its foot in the band's own navy, easing in. */
 const BAND_SCRIM = easedFade('to bottom', '0 37 65', 0, 0.9);
 
+/**
+ * Clerk's look for the sign-in and sign-up forms. @clerk/react 6 reads the variable names below
+ * (colorForeground, colorInput, ...); the older names (colorText, colorInputBackground) and the
+ * `layout` key are ignored there, which left the form on Clerk's stock styling. Clerk's own
+ * styles also win over Tailwind classes passed in `elements`, so the detailed styling of the
+ * card, the email box and the buttons lives in index.css under `.abu-auth-form`.
+ */
 const clerkAppearance = {
   variables: {
     colorPrimary: '#00875A',
-    colorText: '#0d2132',
-    colorTextSecondary: '#516171',
+    colorPrimaryForeground: '#ffffff',
+    colorForeground: '#0d2132',
+    colorMutedForeground: '#516171',
     colorBackground: '#ffffff',
-    colorInputBackground: '#f8fafc',
-    colorInputText: '#0d2132',
+    colorInput: '#ffffff',
+    colorInputForeground: '#0d2132',
+    colorBorder: '#cbd5e1',
+    colorRing: 'rgba(0, 135, 90, 0.35)',
+    colorDanger: '#c0362c',
+    fontFamily: "'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', system-ui, sans-serif",
+    fontSize: '0.9375rem',
     borderRadius: '0.75rem',
   },
-  layout: {
-    // Always show the current ABU brand mark instead of the logo configured in Clerk.
-    logoImageUrl: '/abu-logo.svg',
+  options: {
+    // The dialog's header band already carries the ABU mark, so the form does not repeat it.
+    logoPlacement: 'none' as const,
+    socialButtonsVariant: 'blockButton' as const,
   },
   elements: {
-    rootBox: 'w-full',
-    cardBox: 'w-full shadow-none',
-    logoBox: 'mx-auto mb-1 flex items-center justify-center',
-    logoImage: 'h-12 w-12',
-    card: 'w-full rounded-xl border border-slate-200 bg-white p-4 shadow-none text-slate-900',
-    headerTitle: 'text-xl font-black text-slate-900',
-    headerSubtitle: 'text-sm text-slate-600',
-    formFieldLabel: 'text-xs font-bold text-slate-800',
-    formFieldInput: 'h-10 border-slate-300 bg-white text-sm text-slate-900 placeholder:text-slate-500 focus:border-emerald-700 focus:ring-emerald-700',
-    formButtonPrimary: 'h-10 bg-emerald-700 text-sm font-bold text-white shadow-sm hover:bg-emerald-800',
-    footer: 'bg-transparent shadow-none',
-    footerActionLink: 'font-bold text-emerald-800 hover:text-emerald-900',
-    dividerLine: 'bg-slate-200',
-    dividerText: 'text-xs text-slate-500',
+    rootBox: 'abu-auth-root',
+    cardBox: 'abu-auth-cardbox',
   },
 };
 
@@ -167,7 +169,8 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
         <div className="relative overflow-hidden p-4 sm:p-6">
           {/* Telegram-style chat doodle wallpaper behind the auth form. Simplified while
               signing in: no blend/mask layers to re-rasterize on each form repaint. */}
-          <EcommerceDoodles className="opacity-90" weight="bold" simplified />
+          {/* Fainter behind the sign-in form, so the email box sits on a calm surface. */}
+          <EcommerceDoodles className={currentUser ? 'opacity-90' : 'opacity-40'} weight="bold" simplified />
 
           <div className="relative z-10">
             {currentUser && deleting && onAccountDeleted ? (
@@ -297,10 +300,9 @@ export const WhatsAppAuthModal: React.FC<WhatsAppAuthModalProps> = ({
               </div>
             ) : (
               <>
-                <div className="mb-2 flex justify-center">
-                  <AbuLogo size={56} className="shrink-0" />
-                </div>
-                <h2 className="mb-3 text-center text-xl font-black text-slate-900 dark:text-white">
+                {/* The form's own heading follows each step ("Check your email" and so on),
+                    so this one is for screen readers and does not repeat it on screen. */}
+                <h2 className="sr-only">
                   {mode === 'signup' ? t('Create your ABU account') : t('Sign in to ABU')}
                 </h2>
 
