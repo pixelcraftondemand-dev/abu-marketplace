@@ -19,6 +19,13 @@
   "plugins": {
     "SystemBars": {
       "insetsHandling": "disable"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "badge",
+        "sound",
+        "alert"
+      ]
     }
   }
 }

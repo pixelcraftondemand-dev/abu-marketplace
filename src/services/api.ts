@@ -597,6 +597,33 @@ export const api = {
     return Number(data.markedCount) || 0;
   },
 
+  /** Whether to ask this account to allow phone notifications in the ABU app (sellers only, for now). */
+  async shouldAskForPhoneAlerts(): Promise<boolean> {
+    const res = await authFetch('/api/push/setup');
+    if (!res.ok) return false;
+    const data = await res.json().catch(() => ({}));
+    return data?.ask === true;
+  },
+
+  /** Tells the shop that this phone's notifications belong to the signed-in account. */
+  async savePushDevice(token: string, platform: 'android' | 'ios'): Promise<void> {
+    const res = await authFetch('/api/push/devices', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token, platform }),
+    });
+    if (!res.ok) await throwApiError(res, 'Could not turn on notifications');
+  },
+
+  /** After sign-out: this phone stops getting the account's notifications. */
+  async forgetPushDevice(token: string): Promise<void> {
+    await fetch('/api/push/devices', {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    });
+  },
+
   // 1. Fetch products
   async getProducts(params?: { category?: string; search?: string; flashDeals?: boolean }): Promise<Product[]> {
     try {

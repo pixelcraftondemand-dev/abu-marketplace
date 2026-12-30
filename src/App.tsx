@@ -126,6 +126,7 @@ import {
   type MerchantSaleRow,
   type StoreSubmission,
 } from './services/api';
+import { forgetThisPhone, startPhoneAlerts } from './lib/phoneAlerts';
 import { 
   PackageSearch,
   Search,
@@ -283,6 +284,19 @@ export default function App() {
     setClerkTokenProvider(isSignedIn ? getToken : null);
     return () => setClerkTokenProvider(null);
   }, [getToken, isSignedIn]);
+
+  // In the ABU app, a seller's phone rings when they get an order (src/lib/phoneAlerts.ts).
+  useEffect(() => {
+    if (!isSignedIn) return;
+    return startPhoneAlerts({
+      ask: () => api.shouldAskForPhoneAlerts(),
+      save: (token, platform) => api.savePushDevice(token, platform),
+      open: (link) => {
+        if (new URL(link, window.location.origin).searchParams.get('inbox') === '1') setWantsInbox(true);
+        else window.location.assign(link);
+      },
+    });
+  }, [isSignedIn]);
 
   // Light, dark, or (by default) whatever the phone or computer is set to.
   const [themePreference, setThemePreference] = useState<ThemePreference>(() => getThemePreference());
@@ -1458,6 +1472,7 @@ export default function App() {
   const booksArtProducts = useMemo(() => marketProducts.filter((p) => p.category === 'Books, Art & Stationery'), [marketProducts]);
 
   const handleLogout = () => {
+    void forgetThisPhone((token) => api.forgetPushDevice(token));
     void signOut();
     setCurrentUser(null);
     setIsAdmin(false);
@@ -1479,6 +1494,7 @@ export default function App() {
     setIsWhatsAppAuthOpen(false);
     setAuthStartsWithDelete(false);
     // The session ended with the account; signing out only clears what this device still holds.
+    void forgetThisPhone((token) => api.forgetPushDevice(token));
     void signOut().catch(() => undefined);
     setCurrentUser(null);
     setIsAdmin(false);
