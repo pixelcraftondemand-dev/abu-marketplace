@@ -28,6 +28,13 @@ import {
 } from './server/sellerWallet.js';
 import { createWithdrawalPayouts, NO_LINK_REASON } from './server/withdrawalPayouts.js';
 import { createSellerAnbarrLinks, publicAnbarrLink } from './server/sellerAnbarrLink.js';
+import {
+  pollingWatcher,
+  streamSecondsFromEnv,
+  streamWallet,
+  supabaseLatestWalletEventId,
+  supabaseRealtimeWatcher,
+} from './server/walletLive.js';
 import { rankProducts } from './src/lib/search.js';
 import { askOpenAiCompatible, openAiConfigured, type ChatTurn } from './server/chatAi.js';
 import { assistantIntent, paymentSentence, pickArtisans, pickProductMatches, resultsBrief, wantsToSell } from './server/assistant.js';
@@ -3108,6 +3115,49 @@ app.get('/api/merchant/wallet', async (req: Request, res: Response) => {
     });
   } catch (err) {
     walletErrorResponse(res, err, 'Could not load your wallet just now. Please try again.');
+  }
+});
+
+/**
+ * Watches `wallet_events` for an open wallet page (server/walletLive.ts): Supabase Realtime first,
+ * then checking the newest row every few seconds.
+ */
+const walletWatchers = isSupabaseConfigured()
+  ? [supabaseRealtimeWatcher(() => supabaseAdmin), pollingWatcher(supabaseLatestWalletEventId(() => supabaseAdmin))]
+  : [];
+const WALLET_STREAM_MS = streamSecondsFromEnv(process.env.ABU_WALLET_STREAM_SECONDS) * 1000;
+
+/**
+ * Seller: the wallet, sent again whenever money in it moves (Server-Sent Events). Each stream
+ * ends by itself after ABU_WALLET_STREAM_SECONDS and the page opens a new one.
+ */
+app.get('/api/merchant/wallet/stream', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'wallet-stream', 200, 10 * 60 * 1000)) return;
+  try {
+    const seller = await requireEarner(req, res);
+    if (!seller) return;
+    const store = defaultWalletStore();
+    const ownerId = seller.actor.id;
+    res.status(200);
+    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Connection', 'keep-alive');
+    res.setHeader('X-Accel-Buffering', 'no');
+    res.flushHeaders?.();
+    await streamWallet(res, {
+      keys: [ownerId, ...seller.sellerIds],
+      watchers: walletWatchers,
+      maxMs: WALLET_STREAM_MS,
+      // The same shape as GET /api/merchant/wallet, read from ABU's own tables only.
+      load: async () => ({
+        ...(await walletSummary(store, ownerId, seller.sellerIds)),
+        autoPayouts: withdrawalPayouts.enabled(),
+        anbarrLink: publicAnbarrLink(await store.getAnbarrLink(ownerId).catch(() => null)),
+      }),
+    });
+  } catch (err) {
+    if (!res.headersSent) walletErrorResponse(res, err, 'Could not load your wallet just now. Please try again.');
+    else res.end();
   }
 });
 

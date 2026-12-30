@@ -1184,6 +1184,18 @@ export const api = {
     return data.data as SellerWallet;
   },
 
+  /**
+   * Seller: the wallet as a stream that sends it again whenever money in it moves
+   * (server/walletLive.ts). Read it with startLiveFeed (src/lib/walletLive.ts).
+   */
+  openSellerWalletStream(signal: AbortSignal): Promise<Response> {
+    return authFetch('/api/merchant/wallet/stream', {
+      headers: { Accept: 'text/event-stream' },
+      cache: 'no-store',
+      signal,
+    });
+  },
+
   /** Seller: ask ABU to move money out of the wallet. */
   async requestSellerWithdrawal(input: {
     amountSLE: number;

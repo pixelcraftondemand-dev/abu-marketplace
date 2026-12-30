@@ -1,8 +1,9 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertCircle, ArrowUpRight, Check, Clock, Loader2, RefreshCw, Wallet } from 'lucide-react';
 import { api, type SellerWallet, type SellerWithdrawal, type WithdrawalDestination } from '../services/api';
 import { formatMoney } from '../lib/westAfrica';
 import { i18nKey, t } from '../lib/i18n';
+import { startLiveFeed, type LiveState } from '../lib/walletLive';
 
 const money = (value: number) => formatMoney(Number(value || 0), 'SLE');
 
@@ -74,6 +75,34 @@ export const SellerWalletPanel: React.FC<{
   useEffect(() => {
     void load();
   }, [load]);
+
+  // The balance moves by itself: the server sends the wallet again whenever money in it moves.
+  const [live, setLive] = useState<LiveState>('connecting');
+  const [change, setChange] = useState<number | null>(null);
+  const shown = useRef<number | null>(null);
+  useEffect(() => {
+    const feed = startLiveFeed<SellerWallet>({
+      open: (signal) => api.openSellerWalletStream(signal),
+      read: () => api.getSellerWallet(),
+      onData: (next) => {
+        setWallet(next);
+        setLoadError('');
+      },
+      onState: setLive,
+    });
+    return () => feed.stop();
+  }, []);
+
+  // A short "+SLE 500" or "−SLE 200" beside the balance when it moves while the page is open.
+  useEffect(() => {
+    if (!wallet) return;
+    const before = shown.current;
+    shown.current = wallet.availableSLE;
+    if (before === null || before === wallet.availableSLE) return;
+    setChange(Math.round((wallet.availableSLE - before) * 100) / 100);
+    const timer = window.setTimeout(() => setChange(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [wallet?.availableSLE]);
 
   const link = wallet?.anbarrLink ?? null;
   const linkApproved = link?.status === 'approved';
@@ -182,7 +211,24 @@ export const SellerWalletPanel: React.FC<{
         <p className="flex items-center gap-2 text-xs font-bold text-white/80">
           <Wallet className="h-4 w-4" /> {t('Wallet balance')}
         </p>
-        <p className="mt-1 text-3xl font-extrabold tabular-nums">{money(wallet.availableSLE)}</p>
+        <p className="mt-1 flex flex-wrap items-baseline gap-2">
+          <span className="text-3xl font-extrabold tabular-nums">{money(wallet.availableSLE)}</span>
+          {change !== null && (
+            <span
+              role="status"
+              className={`rounded px-1.5 py-0.5 text-xs font-bold tabular-nums ${change > 0 ? 'bg-white/20' : 'bg-black/20'}`}
+            >
+              {change > 0 ? '+' : '−'}
+              {money(Math.abs(change))}
+            </span>
+          )}
+        </p>
+        {live === 'live' && (
+          <p className="mt-1 flex items-center gap-1.5 text-[11px] font-bold text-white/70">
+            <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-white" aria-hidden="true" />
+            {t('Updates live')}
+          </p>
+        )}
         <div className="mt-3 grid grid-cols-3 gap-2 text-xs">
           <div>
             <p className="text-white/60">{t('Held by DealGuard')}</p>
