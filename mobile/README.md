@@ -16,6 +16,7 @@ this folder changes.
 | Photos for listings | The phone's photo picker or camera. |
 | Shop links | `www.abumarketplace.shop` links, such as products shared on WhatsApp, open in the app. The shop vouches for the app in `public/.well-known/assetlinks.json` (Android) and, later, `apple-app-site-association` (iPhone, below). |
 | WhatsApp, maps, other sites | Open in their own app or the browser. |
+| Status bar and phone buttons (Android) | The shop sits between the phone's status bar (clock, battery) and its Back, Home and Recent apps buttons, never under them. The strip behind the clock is a deeper navy than the header, and a thin line marks where the shop ends above the buttons. See `keepPageClearOfSystemBars` in `MainActivity.java`. |
 | Light and dark | The strip behind the phone's buttons follows the shop's look. |
 | No internet | `www/offline.html`, with a Try again button. |
 
