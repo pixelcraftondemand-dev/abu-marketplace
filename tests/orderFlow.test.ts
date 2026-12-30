@@ -25,6 +25,7 @@ function cancelWhole(order: Row, by: string) {
 const db = fakeDatabase(
   {},
   {
+    unique: { scheduled_sends: ['job', 'key'] },
     steps: {
       cancel_order: ({ p_order_id, p_cancelled_by }) => {
         const order = orderOf(p_order_id);
@@ -76,8 +77,10 @@ const { memoryPaymentStore } = await import('../server/payments.ts');
 const { OrderFlowError, createOrderFlow } = await import('../server/orderFlow.ts');
 const { AUTO_RELEASE_AFTER_MS } = await import('../server/dealGuard.ts');
 const { findDeliveryKeyInText } = await import('../server/escrow.ts');
+const { useSellerNudgeChannel } = await import('../server/sellerNudges.ts');
 
-const DAY = 24 * 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const DAY = 24 * 60 * MINUTE;
 let clock = 0;
 /** Money at Anbarr Pay, in minor units. */
 let bank: Record<string, { amount: number; refunded: number; status: string; hold: string | null }>;
@@ -125,6 +128,8 @@ let payments: ReturnType<typeof memoryPaymentStore>;
 let receipts: string[];
 let receiptKeys: Array<string | undefined>;
 let emailed: string[];
+let packEmails: Array<{ owner: string; number: number; total: number; to: string }>;
+let sellerNudges: Array<{ kind: string; ownerId: string }>;
 let flow: ReturnType<typeof createOrderFlow>;
 
 const inbox = (user: string) => db.tables.notifications.filter((row) => row.user_id === user);
@@ -139,16 +144,24 @@ beforeEach(() => {
   receipts = [];
   receiptKeys = [];
   emailed = [];
+  packEmails = [];
+  sellerNudges = [];
+  useSellerNudgeChannel(async (alert) => {
+    sellerNudges.push({ kind: alert.kind, ownerId: alert.ownerId });
+  });
   payments = memoryPaymentStore((orderId, status) => Object.assign(orderOf(orderId), { payment_status: status }));
   Object.assign(db.tables, {
-    orders: [], order_items: [], notifications: [], escrow_audit_log: [], disputes: [], seller_wallet_credits: [], order_payments: [],
+    orders: [], order_items: [], notifications: [], escrow_audit_log: [], disputes: [], seller_wallet_credits: [], order_payments: [], scheduled_sends: [],
     store_submissions: ['a', 'b'].map((name) => ({
       id: name, kind: 'store', status: 'approved', owner_id: `seller-${name}`, owner_email: `${name}@example.com`, name: `Store ${name}`, created_store_id: `store-${name}`,
     })),
   });
   db.broken.clear();
   flow = createOrderFlow({ gateway, payments, now: () => clock, sendReceipt: async (id, extras) => { receipts.push(id); receiptKeys.push(extras?.deliveryKey); },
-    emailSellers: async (_id, sales) => emailed.push(...sales.map(({ seller }) => seller.ownerId)) });
+    emailSellers: async (_id, sales) => emailed.push(...sales.map(({ seller }) => seller.ownerId)),
+    emailPackReminder: async (sale) =>
+      packEmails.push({ owner: sale.seller.ownerId, number: sale.reminderNumber, total: sale.totalReminders, to: sale.seller.email }),
+    packReminderMinutes: [30, 90, 24 * 60] });
 });
 
 /** An order for 100 from store a and 60 from store b, with 15 delivery. */
@@ -469,21 +482,31 @@ test('the key can be read again, and is replaced only if its message never arriv
   await assert.rejects(flow.deliveryKey('ord', 'buyer'), refused('NO_DELIVERY_KEY'));
 });
 
-test('an order nobody paid for is closed after a day, but not under a buyer who is paying', async () => {
+test('an order nobody paid for is closed after 45 minutes, but not under a buyer who is paying', async () => {
   await placed();
-  clock += DAY - 1000;
+  clock += 45 * MINUTE - 1000;
   assert.equal((await flow.sweep()).expired, 0);
   clock += 2000;
   await payments.update('chk', { updatedAt: new Date(clock).toISOString() });
   assert.equal((await flow.sweep()).expired, 0, 'they opened the payment a moment ago');
-  clock += 2 * 60 * 60 * 1000;
+  clock += 11 * MINUTE;
   line = 'down';
   assert.equal((await flow.sweep()).expired, 0, 'Anbarr Pay cannot say whether it was paid');
   line = 'up';
   assert.equal((await flow.sweep()).expired, 1);
   assert.equal(orderOf('ord').cancelled_by, 'system');
-  assert.match(inbox('buyer')[0].body, /not paid for within a day/);
+  assert.match(inbox('buyer')[0].body, /not paid for within 45 minutes/);
   assert.deepEqual(inbox('seller-a'), [], 'its sellers never heard of it');
+});
+
+test('the wait for an unpaid order follows its setting', async () => {
+  flow = createOrderFlow({ gateway, payments, now: () => clock, unpaidGoodsMinutes: 120 });
+  await placed();
+  clock += 100 * MINUTE;
+  assert.equal((await flow.sweep()).expired, 0);
+  clock += 21 * MINUTE;
+  assert.equal((await flow.sweep()).expired, 1);
+  assert.match(inbox('buyer')[0].body, /not paid for within 2 hours/);
 });
 
 test('a payment made in the last second is kept, not closed', async () => {
@@ -494,27 +517,76 @@ test('a payment made in the last second is kept, not closed', async () => {
   assert.deepEqual([orderOf('ord').order_status, orderOf('ord').escrow_status], ['placed', 'held']);
 });
 
-test('a seller who has not packed is reminded once a day, three times, and then the buyer can choose', async () => {
+/** Sweeps at this many minutes after the order was paid, stamping new messages with the test's clock. */
+async function sweepAtMinute(minutes: number, start = Date.parse('2026-12-20T10:00:00Z')) {
+  clock = start + minutes * MINUTE;
+  const known = db.tables.notifications.length;
+  const { reminded } = await flow.sweep();
+  for (const row of db.tables.notifications.slice(known)) row.created_at = new Date(clock).toISOString();
+  return reminded;
+}
+
+test('a seller who has not packed is nudged at 30 and 90 minutes and after a day, and then the buyer can choose', async () => {
   await paid();
-  // The stand-in database stamps messages with the real time, so they are given the test's.
-  const sweepAt = async (days: number) => {
-    clock = Date.parse('2026-12-20T10:00:00Z') + days * DAY;
-    const known = db.tables.notifications.length;
-    const { reminded } = await flow.sweep();
-    for (const row of db.tables.notifications.slice(known)) row.created_at = new Date(clock).toISOString();
-    return reminded;
-  };
-  assert.equal(await sweepAt(0.5), 0);
-  assert.equal(await sweepAt(1.1), 1);
-  assert.equal(await sweepAt(1.5), 0, 'not twice in a day');
+  assert.equal(await sweepAtMinute(20), 0);
+  assert.equal(await sweepAtMinute(31), 1);
+  assert.deepEqual([inbox('seller-a').length, inbox('seller-b').length], [1, 1]);
+  assert.equal(await sweepAtMinute(40), 0, 'not twice for the same nudge');
   linesOf('ord')[1].fulfillment_status = 'packed';
-  assert.equal(await sweepAt(2.2), 1);
+  assert.equal(await sweepAtMinute(91), 1);
   assert.equal(inbox('buyer').some((row) => row.type === 'system'), false);
-  assert.equal(await sweepAt(3.3), 1);
+  assert.equal(await sweepAtMinute(6 * 60), 0);
+  assert.equal(await sweepAtMinute(24 * 60 + 1), 1);
   assert.match(inbox('buyer').at(-1)!.body, /cancel it and get your money back/);
-  assert.equal(await sweepAt(4.4), 0);
+  assert.equal(await sweepAtMinute(3 * 24 * 60), 0);
   assert.equal(inbox('seller-a').length, 3);
   assert.equal(inbox('seller-b').length, 1, 'a seller who has packed is left alone');
+  assert.deepEqual(
+    packEmails.map(({ owner, number, total }) => `${owner} ${number}/${total}`),
+    ['seller-a 1/3', 'seller-b 1/3', 'seller-a 2/3', 'seller-a 3/3'],
+    'each nudge is emailed as well',
+  );
+  assert.equal(packEmails[0].to, 'a@example.com');
+  assert.deepEqual(
+    sellerNudges.filter((alert) => alert.kind === 'pack_reminder').map((alert) => alert.ownerId),
+    ['seller-a', 'seller-b', 'seller-a', 'seller-a'],
+    'and handed to the faster seller channel when one is plugged in',
+  );
+});
+
+test('the wait for a nudge counts from the payment, not from placing the order', async () => {
+  await placed();
+  clock += 25 * MINUTE;
+  buyerPays();
+  await flow.settle('ord', 0);
+  db.tables.notifications = db.tables.notifications.filter((row) => row.type === 'payment_secured');
+  assert.equal(await sweepAtMinute(40), 0, 'paid 15 minutes ago');
+  assert.equal(await sweepAtMinute(56), 1, 'paid 31 minutes ago');
+});
+
+test('two sweeps at the same moment send a nudge once', async () => {
+  await paid();
+  clock = Date.parse('2026-12-20T10:00:00Z') + 31 * MINUTE;
+  await Promise.all([flow.sweep(), flow.sweep(), flow.sweep()]);
+  assert.equal(inbox('seller-a').length, 1);
+  assert.equal(packEmails.filter((mail) => mail.owner === 'seller-a').length, 1);
+});
+
+test('nudges that are late never arrive in a burst', async () => {
+  await paid();
+  assert.equal(await sweepAtMinute(3 * 24 * 60), 1, 'the first one goes');
+  assert.equal(await sweepAtMinute(3 * 24 * 60 + 5), 0, 'the next one waits the gap between them');
+  assert.equal(await sweepAtMinute(3 * 24 * 60 + 61), 1);
+  assert.equal(await sweepAtMinute(3 * 24 * 60 + 66), 0);
+});
+
+test('a nudge with no faster seller channel still goes by inbox and email', async () => {
+  useSellerNudgeChannel(null);
+  await paid();
+  assert.equal(await sweepAtMinute(31), 1);
+  assert.equal(inbox('seller-a').length, 1);
+  assert.equal(packEmails.length, 2);
+  assert.equal(sellerNudges.length, 0);
 });
 
 test('a message that cannot be sent never undoes what happened to the order', async () => {

@@ -10,7 +10,7 @@ import type { NextFunction, Request, RequestHandler, Response } from 'express';
  * advice reach a browser only through the admin-only routes, never the public app.
  */
 
-export type OpsUnit = 'perimeter' | 'sessions' | 'fraud' | 'money';
+export type OpsUnit = 'perimeter' | 'sessions' | 'fraud' | 'money' | 'deliveries';
 export type OpsSeverity = 'low' | 'medium' | 'high' | 'critical';
 export type SignalKind =
   | 'probe'
@@ -30,6 +30,7 @@ export const OPS_UNITS: Record<OpsUnit, { name: string; watches: string }> = {
   sessions: { name: 'Session Guard', watches: 'Forged sign-ins and customer accounts trying admin pages' },
   fraud: { name: 'Fraud Watch', watches: 'Bursts of orders or cancellations and guessed delivery keys' },
   money: { name: 'Money Controller', watches: 'Stuck or failing payments and fake payment confirmations' },
+  deliveries: { name: 'Delivery Watch', watches: 'Parcels that have been with a rider too long' },
 };
 
 /** What each kind of signal is called in the operations center's activity list. */
@@ -557,6 +558,16 @@ export function createOps({ store, notify, allowIps = [], now = Date.now }: OpsO
     };
   }
 
+  /**
+   * Opens an alert found by a job outside the watch, such as a parcel stuck with a rider. Like the
+   * watch's own, a new high or critical alert is also sent to the admins.
+   */
+  async function report(alert: NewAlert): Promise<OpsAlert> {
+    const raised = await store.raiseAlert(alert, iso(now()));
+    if (raised.isNew && notify && SEVERITY_RANK[raised.alert.severity] >= SEVERITY_RANK.high) await notify(raised.alert);
+    return raised.alert;
+  }
+
   async function closeAlert(id: string, admin: string, note: string) {
     const alert = await store.closeAlert(id, admin, note.slice(0, 500), iso(now()));
     if (alert) await store.logAction(admin, 'Resolved an alert', alert.subject, `${alert.title}${note ? ` — ${note.slice(0, 200)}` : ''}`);
@@ -584,7 +595,7 @@ export function createOps({ store, notify, allowIps = [], now = Date.now }: OpsO
     await store.logAction(admin, 'Ran a check now', null, '');
   }
 
-  return { observe, sweep, middleware, overview, closeAlert, blockByAdmin, unblockByAdmin, checkNow, blockedUntil };
+  return { observe, sweep, middleware, overview, report, closeAlert, blockByAdmin, unblockByAdmin, checkNow, blockedUntil };
 }
 
 export type Ops = ReturnType<typeof createOps>;
