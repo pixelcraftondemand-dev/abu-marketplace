@@ -173,6 +173,8 @@ export interface Order {
   /** What went back to the buyer, and whether it is still on its way. */
   refundedSLE?: number;
   refundPending?: boolean;
+  /** From when the buyer may take back the money for a parcel that has not arrived (absent when they may not). */
+  refundOpensAt?: string;
   cancelledBy?: 'buyer' | 'seller' | 'system' | 'support';
   cancelReason?: string;
   /** Courier carrying the parcel, once the merchant has dispatched it. */

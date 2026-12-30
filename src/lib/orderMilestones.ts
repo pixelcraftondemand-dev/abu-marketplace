@@ -69,6 +69,7 @@ export function orderStatusLabel(
 export function closedReason(reason: string): string {
   if (reason === 'unpaid') return t('It was not paid for in time.');
   if (reason === 'unanswered') return t('No answer came in time.');
+  if (reason === 'not_delivered') return t('It had not arrived, so you took your money back.');
   return `“${reason}”`;
 }
 
