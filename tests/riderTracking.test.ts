@@ -127,7 +127,12 @@ test('only the code of this delivery may post its position', async () => {
   for (const code of [runCode('ord-2'), '000000', '', undefined, Number(runCode('ord-1'))]) {
     await assert.rejects(() => recordRiderPosition(positionInput({ code })), /link does not work/);
   }
-  assert.equal(requests.length, 0, 'a wrong code is refused before anything is read');
+  // A code of the wrong shape is a slip and reads nothing. A six-digit guess is counted against
+  // the order in the database, so guesses add up across every server instance.
+  assert.deepEqual(
+    requests.map((request) => `${request.method} ${request.table}`),
+    ['GET orders', 'POST note_rider_code_miss', 'GET orders', 'POST note_rider_code_miss'],
+  );
 });
 
 test('a closed delivery rejects new positions', async () => {

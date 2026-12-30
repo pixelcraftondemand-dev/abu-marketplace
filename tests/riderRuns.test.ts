@@ -9,9 +9,25 @@ import { readRunKey, runLink } from '../src/lib/riderRuns.ts';
  */
 
 process.env.SUPABASE_SECRET_KEY = 'test-secret';
-const db = fakeDatabase({}, { steps: { advance_order_lines: () => 'in_transit' } });
+const LOCK_MS = 15 * 60 * 1000;
+// What the note_rider_code_miss migration does, row for row.
+const noteMiss = ({ p_order_id, p_max_misses }: Row) => {
+  const row = db.tables.orders.find((o) => o.id === p_order_id);
+  if (!row || (row.rider_code_locked_until && new Date(row.rider_code_locked_until).getTime() > Date.now())) return null;
+  const misses = (row.rider_code_misses || 0) + 1;
+  if (misses >= p_max_misses) {
+    row.rider_code_misses = 0;
+    row.rider_code_locked_until = new Date(Date.now() + LOCK_MS).toISOString();
+    return row.rider_code_locked_until;
+  }
+  row.rider_code_misses = misses;
+  return null;
+};
+const db = fakeDatabase({}, { steps: { advance_order_lines: () => 'in_transit', note_rider_code_miss: noteMiss } });
 mock.module(new URL('../server/supabase.ts', import.meta.url).href, { namedExports: supabaseExports(db.client) });
-const { assignRider, isRunCode, listRiderRuns, pickUpRun, requireRun, runCode } = await import('../server/riderRuns.ts');
+const { assignRider, isRunCode, isRunLocked, listRiderRuns, pickUpRun, requireRun, runCode, runCodeFits, RIDER_CODE_LIMIT } = await import(
+  '../server/riderRuns.ts'
+);
 
 const A = 'ABU-SL-ABCD-2345';
 const B = 'ABU-SL-WXYZ-6789';
@@ -79,11 +95,62 @@ test('picking up needs the code and a packed parcel, and happens once', async ()
   await assert.rejects(pickUpRun('a', runCode('b')), /link does not work/);
   await assert.rejects(requireRun('gone', runCode('gone')), /link does not work/);
   assert.equal(await pickUpRun('a', runCode('a')), true);
-  assert.equal(db.calls[0].args.p_to, 'dispatched');
+  assert.equal(db.calls.find((call) => call.step === 'advance_order_lines')?.args.p_to, 'dispatched');
   assert.equal(await pickUpRun('b', runCode('b')), false, 'the seller had already sent it');
   db.tables.orders[0].order_status = 'placed';
   await assert.rejects(pickUpRun('a', runCode('a')), /not packed/);
-  assert.equal(db.calls.length, 1);
+  assert.equal(db.calls.filter((call) => call.step === 'advance_order_lines').length, 1);
+});
+
+/** A wrong code that is not this order's, in the right shape. */
+const wrongFor = (id: string, i = 0) => {
+  for (let n = i; ; n += 1) {
+    const guess = String(100000 + n);
+    if (guess !== runCode(id)) return guess;
+  }
+};
+
+test('wrong codes for one order add up in the database and lock it, whichever server sees them', async () => {
+  for (let i = 0; i < RIDER_CODE_LIMIT.maxMisses - 1; i += 1) {
+    assert.deepEqual(await listRiderRuns([{ order: A, code: wrongFor('a', i) }]), []);
+  }
+  assert.equal(db.tables.orders[0].rider_code_misses, RIDER_CODE_LIMIT.maxMisses - 1);
+  assert.equal(isRunLocked(db.tables.orders[0].rider_code_locked_until), false);
+  await assert.rejects(pickUpRun('a', wrongFor('a', 99)), /link does not work/);
+  assert.equal(isRunLocked(db.tables.orders[0].rider_code_locked_until), true, 'the last wrong code locks it');
+  // Locked, even the right code opens nothing, so guessing on learns nothing.
+  assert.deepEqual(await listRiderRuns([{ order: A, code: runCode('a') }]), []);
+  await assert.rejects(requireRun('a', runCode('a')), /Too many wrong codes/);
+  assert.equal(await runCodeFits('a', runCode('a')), false);
+  // The other order is not touched.
+  assert.equal((await listRiderRuns([{ order: B, code: runCode('b') }])).length, 1);
+  // Once the time is up, the right code works again.
+  db.tables.orders[0].rider_code_locked_until = new Date(Date.now() - 1000).toISOString();
+  assert.equal((await listRiderRuns([{ order: A, code: runCode('a') }])).length, 1);
+  assert.equal(await runCodeFits('a', runCode('a')), true);
+});
+
+test('a right code clears earlier slips, and a code of the wrong shape is not counted', async () => {
+  await listRiderRuns([{ order: A, code: wrongFor('a') }]);
+  await listRiderRuns([{ order: A, code: wrongFor('a', 1) }]);
+  assert.equal(db.tables.orders[0].rider_code_misses, 2);
+  assert.equal((await listRiderRuns([{ order: A, code: runCode('a') }])).length, 1);
+  assert.equal(db.tables.orders[0].rider_code_misses, 0);
+  for (const slip of ['12345', 'abcdef', '', undefined]) {
+    await listRiderRuns([{ order: A, code: slip }]);
+    assert.equal(await runCodeFits('a', slip), false);
+  }
+  assert.equal(db.tables.orders[0].rider_code_misses || 0, 0);
+  assert.equal(db.calls.filter((call) => call.step === 'note_rider_code_miss').length, 2);
+});
+
+test('the lock reads only a time still to come', () => {
+  const now = Date.parse('2026-12-30T12:00:00Z');
+  assert.equal(isRunLocked(null, now), false);
+  assert.equal(isRunLocked('', now), false);
+  assert.equal(isRunLocked('not a date', now), false);
+  assert.equal(isRunLocked('2026-12-30T11:59:59Z', now), false);
+  assert.equal(isRunLocked('2026-12-30T12:15:00Z', now), true);
 });
 
 test('staff can name a rider only while the order is open', async () => {
