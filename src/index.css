@@ -459,9 +459,14 @@ html.dark .abu-section-title::before {
   /* A button label that breaks onto two lines reads as two buttons, so labels stay
      on one line. Buttons that hold a block of text (a category tile, a card, a row
      with a title and a note) keep wrapping, and any utility (truncate,
-     whitespace-normal) still wins because this sits in the base layer. */
-  :where(button, [role='button'], a[class*='inline-flex']):not(:has(p, div, ul, ol, h1, h2, h3, h4, h5, h6, img, picture, span + span, .block)) {
-    white-space: nowrap;
+     whitespace-normal) still wins because this sits in the base layer.
+     Phones are left out: on a 320-375px screen, or with the phone's text size
+     turned up (the Android app follows it), a label that cannot wrap spills out
+     past its button's edge. There a label wraps, and only when it has no room. */
+  @media (min-width: 640px) {
+    :where(button, [role='button'], a[class*='inline-flex']):not(:has(p, div, ul, ol, h1, h2, h3, h4, h5, h6, img, picture, span + span, .block)) {
+      white-space: nowrap;
+    }
   }
 
   /* Codes and numbers in monospace use slashed zeros, so 0 never reads as O. */
