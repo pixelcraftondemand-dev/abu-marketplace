@@ -121,7 +121,7 @@ import {
   listOrdersForOperations,
   type FulfillmentStatus,
 } from './server/merchant.js';
-import { assignRider, isRunCode, listRiderRuns, pickUpRun, requireRun } from './server/riderRuns.js';
+import { assignRider, listRiderRuns, pickUpRun, requireRun, runCodeFits } from './server/riderRuns.js';
 import { OrderRequestError, placeOrder, sellableCatalog, toApiOrder, type StoredOrderItemRow, type StoredOrderRow } from './server/orders.js';
 import { honestListing, shopOrder, withProductPreview } from './server/listings.js';
 import { buildSitemap } from './server/sitemap.js';
@@ -1652,7 +1652,7 @@ app.post('/api/orders/:orderId/verify-delivery-key', async (req: Request, res: R
   }
 
   const isBuyer = Boolean(authUser && order.buyer_id && order.buyer_id === authUser.id);
-  const isRider = !isBuyer && isRunCode(orderId, req.body?.riderCode);
+  const isRider = !isBuyer && (await runCodeFits(orderId, req.body?.riderCode));
   let isSeller = false;
   if (!isBuyer && !isRider && authUser) {
     try {

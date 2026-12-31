@@ -14,6 +14,40 @@ import { currencyOf, destinationCountry, type CurrencyCode } from '../src/lib/we
 
 const CLOSED = ['delivered', 'completed', 'cancelled', 'refunded'];
 const NO_LINK = 'This delivery link does not work. Ask the seller or ABU to send it again.';
+const LOCKED = 'Too many wrong codes were tried for this delivery. Try again in a few minutes, or ask the seller or ABU.';
+
+/**
+ * Six digits are easy to guess when tries are free, so each order counts its own wrong codes in
+ * the database (every server instance sees the same count). After this many it refuses every code,
+ * the right one too, for a while.
+ */
+export const RIDER_CODE_LIMIT = { maxMisses: 10, lockMinutes: 15 } as const;
+
+/** True while an order refuses every code because too many wrong ones were tried. */
+export function isRunLocked(lockedUntil: unknown, now = Date.now()): boolean {
+  if (!lockedUntil) return false;
+  const until = new Date(String(lockedUntil)).getTime();
+  return Number.isFinite(until) && until > now;
+}
+
+/** A code that looks like one but is wrong: count it against the order. */
+async function noteMiss(orderId: string): Promise<void> {
+  const { error } = await supabaseAdmin.rpc('note_rider_code_miss', {
+    p_order_id: orderId,
+    p_max_misses: RIDER_CODE_LIMIT.maxMisses,
+    p_lock_minutes: RIDER_CODE_LIMIT.lockMinutes,
+  });
+  if (error) console.error('[rider] could not count a wrong code:', error.message);
+}
+
+/** A right code clears the count of wrong ones, so a rider's typing slips do not add up. */
+async function clearMisses(orderId: string): Promise<void> {
+  const { error } = await supabaseAdmin.from('orders').update({ rider_code_misses: 0 }).eq('id', orderId).gt('rider_code_misses', 0);
+  if (error) console.error('[rider] could not clear wrong codes:', error.message);
+}
+
+/** Looks like a code at all. Anything else is a typing slip, not a guess, and is not counted. */
+const looksLikeCode = (code: unknown): code is string => typeof code === 'string' && /^\d{6}$/.test(code);
 
 /** Worked out from the order rather than stored, so only the server can tell it. */
 export function runCode(orderId: string): string {
@@ -25,7 +59,7 @@ export function runCode(orderId: string): string {
 }
 
 export function isRunCode(orderId: string, code: unknown): boolean {
-  if (!isSupabaseConfigured() || typeof code !== 'string' || !/^\d{6}$/.test(code)) return false;
+  if (!isSupabaseConfigured() || !looksLikeCode(code)) return false;
   return crypto.timingSafeEqual(Buffer.from(code), Buffer.from(runCode(orderId)));
 }
 
@@ -71,15 +105,25 @@ export async function listRiderRuns(wanted: unknown): Promise<RiderRun[]> {
     .from('orders')
     .select(
       'id, tracking_number, recipient_name, phone, destination_id, street_address, landmark, order_status, payment_method, ' +
-        'total_sle, delivery_key_hash, delivery_key_salt, dispatched_at, delivered_at, created_at',
+        'total_sle, delivery_key_hash, delivery_key_salt, dispatched_at, delivered_at, created_at, ' +
+        'rider_code_misses, rider_code_locked_until',
     )
     .eq('kind', 'goods')
     .in('tracking_number', [...codes.keys()])
     .order('created_at', { ascending: false });
   if (error) throw new Error(`Could not load your deliveries: ${error.message}`);
-  const orders = ((data || []) as unknown as Array<Record<string, any>>).filter((order) =>
-    isRunCode(order.id, codes.get(order.tracking_number)),
-  );
+  const orders: Array<Record<string, any>> = [];
+  for (const order of (data || []) as unknown as Array<Record<string, any>>) {
+    // A locked order opens for nobody, so guesses made while it is locked learn nothing.
+    if (isRunLocked(order.rider_code_locked_until)) continue;
+    const code = codes.get(order.tracking_number);
+    if (isRunCode(order.id, code)) {
+      orders.push(order);
+      if (Number(order.rider_code_misses) > 0) await clearMisses(order.id);
+    } else if (looksLikeCode(code)) {
+      await noteMiss(order.id);
+    }
+  }
   if (!orders.length) return [];
 
   const { data: items, error: itemsError } = await supabaseAdmin
@@ -125,15 +169,35 @@ export async function listRiderRuns(wanted: unknown): Promise<RiderRun[]> {
 
 /** The delivery a rider is acting on, once its code fits. */
 export async function requireRun(orderId: string, code: unknown): Promise<{ status: string; needsKey: boolean }> {
-  if (!isRunCode(orderId, code)) throw new Error(NO_LINK);
+  if (!isSupabaseConfigured() || !looksLikeCode(code)) throw new Error(NO_LINK);
   const { data: order, error } = await supabaseAdmin
     .from('orders')
-    .select('order_status, delivery_key_hash')
+    .select('order_status, delivery_key_hash, rider_code_misses, rider_code_locked_until')
     .eq('id', orderId)
     .maybeSingle();
   if (error) throw new Error(`Could not load the delivery: ${error.message}`);
   if (!order) throw new Error(NO_LINK);
+  if (isRunLocked(order.rider_code_locked_until)) throw new Error(LOCKED);
+  if (!isRunCode(orderId, code)) {
+    await noteMiss(orderId);
+    throw new Error(NO_LINK);
+  }
+  if (Number(order.rider_code_misses) > 0) await clearMisses(orderId);
   return { status: order.order_status, needsKey: Boolean(order.delivery_key_hash) };
+}
+
+/**
+ * True when this code opens this delivery. Wrong codes count against the order and a locked order
+ * opens for nobody, as with every other way a rider's code is checked.
+ */
+export async function runCodeFits(orderId: string, code: unknown): Promise<boolean> {
+  if (!looksLikeCode(code)) return false;
+  try {
+    await requireRun(orderId, code);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
