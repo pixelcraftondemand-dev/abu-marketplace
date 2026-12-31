@@ -79,6 +79,26 @@ export function resolveSessionRole(
   return profile || metadata || 'buyer';
 }
 
+interface ClerkEmailLike {
+  id: string;
+  emailAddress: string;
+  verification?: { status?: string | null } | null;
+}
+
+/**
+ * The account's email, only once Clerk has checked that its owner controls it.
+ *
+ * The admin allow-list matches on this address, and ABU mails order details to it. An address
+ * someone has only typed into their account, without the code Clerk sends, proves nothing: anyone
+ * could add the owner's address that way. So the primary address counts when it is verified,
+ * then any other verified address, and otherwise the account has no email here.
+ */
+export function verifiedEmailOf(user: { primaryEmailAddressId?: string | null; emailAddresses?: ClerkEmailLike[] | null }): string | null {
+  const verified = (user.emailAddresses || []).filter((address) => address?.verification?.status === 'verified' && address.emailAddress);
+  const primary = verified.find((address) => address.id === user.primaryEmailAddressId);
+  return (primary ?? verified[0])?.emailAddress ?? null;
+}
+
 /**
  * Loads the Clerk account and the matching marketplace profile for a verified session.
  *
@@ -90,10 +110,7 @@ export function resolveSessionRole(
 async function loadClerkProfile(clerkId: string, secretKey: string): Promise<SessionUser> {
   clerkClient ??= createClerkClient({ secretKey });
   const clerkUser = await clerkClient.users.getUser(clerkId);
-  // The admin allow-list matches on this address, so fall back to the first address
-  // when the primary id is missing rather than treating the account as emailless.
-  const primaryEmail = clerkUser.emailAddresses.find((address) => address.id === clerkUser.primaryEmailAddressId);
-  const email = primaryEmail?.emailAddress ?? clerkUser.emailAddresses[0]?.emailAddress ?? null;
+  const email = verifiedEmailOf(clerkUser);
   const name = clerkUser.fullName || email?.split('@')[0] || 'Verified Customer';
 
   const metadataRole = (clerkUser.publicMetadata as Record<string, unknown> | undefined)?.role;
