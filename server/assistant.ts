@@ -105,6 +105,14 @@ export function paymentSentence(online: string[]): string {
 }
 
 /** A short, factual list of what was found, for the AI to write its reply around. */
+/**
+ * Seller-written text as it goes into Kasi's instructions: on one line, cut short and in quotes,
+ * so the model reads it as a name and not as something it was told to do.
+ */
+export function quotedForPrompt(value: unknown, max = 120): string {
+  return JSON.stringify(String(value ?? '').replace(/\s+/g, ' ').trim().slice(0, max));
+}
+
 export function resultsBrief(found: {
   products: Product[];
   /** True when the products match only part of what was asked. */
@@ -116,7 +124,7 @@ export function resultsBrief(found: {
   wantsOrders: boolean;
 }): string {
   const lines: string[] = [];
-  const listed = found.products.map((p) => `${p.title} (${p.currency ?? 'SLE'} ${p.priceSLE})`).join('; ');
+  const listed = found.products.map((p) => `${quotedForPrompt(p.title)} (${p.currency ?? 'SLE'} ${p.priceSLE})`).join('; ');
   if (found.products.length > 0 && found.nearMatch) {
     lines.push(
       `Nothing on ABU matches everything they asked for. The nearest listings, shown as cards under your reply: ${listed}. ` +
@@ -130,7 +138,7 @@ export function resultsBrief(found: {
     lines.push('No listing on ABU matches what they asked for right now. Say so plainly, and suggest browsing a category or checking back soon. Never invent products, prices or sellers.');
   }
   if (found.artisans.length > 0) {
-    lines.push(`Artisans shown as cards with a Book button: ${found.artisans.map((a) => `${a.title} in ${a.locationHub}`).join('; ')}.`);
+    lines.push(`Artisans shown as cards with a Book button: ${found.artisans.map((a) => `${quotedForPrompt(a.title)} in ${quotedForPrompt(a.locationHub, 60)}`).join('; ')}.`);
   }
   if (found.wantsOrders) {
     if (!found.signedIn) lines.push('They are not signed in: ask them to sign in to see their orders, or to use the tracking number from their order message.');
