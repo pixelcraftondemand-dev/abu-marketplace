@@ -27,6 +27,9 @@ export function approvedShare(application: StoreSubmission): InboxMessage['share
   return undefined;
 }
 
+/** server/listingManager.ts writes this on what its owner took down, so it does not read as turned down by ABU. */
+const TAKEN_DOWN_BY_OWNER = 'Taken down by you.';
+
 const storageKey = (userId: string) => `abu.application-inbox.read.v1.${userId}`;
 
 /** Reads the ids this account has already seen; storage failures simply mean "nothing read". */
@@ -85,14 +88,24 @@ export function buildApplicationInbox(
       const decisionId = `${application.id}:decision:${application.status}:${application.reviewed_at}:${application.updated_at}`;
       const approved = application.status === 'approved';
       const note = application.review_note?.trim();
+      const takenDown = !approved && note === TAKEN_DOWN_BY_OWNER;
+      const isStore = application.kind === 'store';
       messages.push({
         id: decisionId,
         kind: 'application',
         applicationId: application.id,
         applicationKind: application.kind,
         status: application.status,
-        title: approved ? 'Application approved' : 'Application rejected',
-        body: approved
+        title: approved
+          ? 'Application approved'
+          : takenDown
+            ? isStore ? 'Store deleted' : 'Listing taken down'
+            : 'Application rejected',
+        body: takenDown
+          ? isStore
+            ? `You deleted your store “${application.name}”. You can open a new one at any time.`
+            : `You took down your ${noun} “${application.name}”.`
+          : approved
           ? `Your ${noun} “${application.name}” was approved and is now live in the marketplace.${note ? ` Review team note: ${note}` : ''}`
           : `Your ${noun} application for “${application.name}” was not approved.${note ? ` Reason: ${note}` : ''} You are welcome to address the feedback and submit a new application.`,
         date: application.reviewed_at,

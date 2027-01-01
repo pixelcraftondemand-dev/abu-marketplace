@@ -3,7 +3,6 @@ import {
   MERCHANT_ACTIONS,
   buildTrackingTimeline,
   checkMerchantAdvance,
-  checkStoreDeletion,
   normalizeStatus,
   type FulfillmentStatus,
   type TrackingTimeline,
@@ -16,7 +15,6 @@ import type { Product } from '../src/types.js';
 import { orderStep, refusal } from './orderFlow.js';
 import { runCode } from './riderRuns.js';
 import { deliveryKeyLength } from './escrow.js';
-import { defaultWalletStore, moneyStillInWallet } from './sellerWallet.js';
 import type { StoredOrderItemRow, StoredOrderRow } from './orders.js';
 
 /**
@@ -915,63 +913,6 @@ export async function merchantOrderInbox(sellerId: string | string[]): Promise<M
   return [...byId.values()]
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     .slice(0, 30);
-}
-
-export interface StoreDeletionResult {
-  storeName: string;
-  productsRemoved: number;
-}
-
-/**
- * Deletes the merchant's own live store and its catalog.
- *
- * The order history keeps its line items: `order_items.store_id` is a plain text column,
- * and every line already carries the title and price it sold for, so past orders and
- * disputes stay readable after the store is gone. What cannot survive is an order still
- * in flight, hence the guard.
- */
-export async function deleteMerchantStore(ownerId: string, confirmation: string): Promise<StoreDeletionResult> {
-  if (!isSupabaseConfigured()) unavailable();
-  const store = await approvedStoreForOwner(ownerId);
-  if (!store) throw new Error('You do not have a live store to delete');
-  const storeId = store.created_store_id || `store-${store.id.slice(0, 8)}`;
-
-  const { data: open, error: openError } = await supabaseAdmin
-    .from('order_items')
-    .select('id')
-    .eq('store_id', storeId)
-    .in('fulfillment_status', ['placed', 'packed', 'dispatched']);
-  if (openError) throw new Error(`Could not check your open orders: ${openError.message}`);
-
-  const check = checkStoreDeletion({
-    storeName: store.name,
-    confirmation,
-    openOrders: open?.length || 0,
-    // The wallet's sales are filed under the store, so its money has to leave first.
-    walletSLE: await moneyStillInWallet(defaultWalletStore(), ownerId, [storeId]),
-  });
-  if (!check.allowed) throw new Error(check.error);
-
-  // Products reference vendor_stores, so the catalog goes before the mirror row.
-  const { data: removed, error: productsError } = await supabaseAdmin
-    .from('products')
-    .delete()
-    .eq('store_id', storeId)
-    .select('id');
-  if (productsError) throw new Error(`Could not remove your products: ${productsError.message}`);
-
-  const { error: mirrorError } = await supabaseAdmin.from('vendor_stores').delete().eq('id', storeId);
-  if (mirrorError) console.error('[merchant] could not remove the store mirror:', mirrorError.message);
-
-  const { error: storeError } = await supabaseAdmin
-    .from('store_submissions')
-    .delete()
-    .eq('id', store.id)
-    .eq('owner_id', ownerId)
-    .eq('status', 'approved');
-  if (storeError) throw new Error(`Could not delete your store: ${storeError.message}`);
-
-  return { storeName: store.name, productsRemoved: removed?.length || 0 };
 }
 
 export interface OrderTracking {

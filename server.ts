@@ -115,7 +115,6 @@ import {
   updateMerchantProduct,
   updateMerchantStore,
   updateOrderFulfillment,
-  deleteMerchantStore,
   getOrderTracking,
   reportDeliveryIssue,
   listOrdersForOperations,
@@ -161,6 +160,7 @@ import {
 } from './server/mailer.js';
 import { productRatings, productReviewFeed, recordOrderRating, storeRatings, storeReviewFeed } from './server/reviews.js';
 import { deleteAccount, findDeletionBlockers } from './server/accountDeletion.js';
+import { StoreDeletionError, deleteStore, findStoreDeletionBlockers } from './server/storeDeletion.js';
 import { installBookingRoutes } from './server/bookingRoutes.js';
 import { installBulkOrderRoutes } from './server/bulkOrderRoutes.js';
 import { installPushRoutes } from './server/pushRoutes.js';
@@ -2611,24 +2611,45 @@ app.patch('/api/merchant/store', async (req: Request, res: Response) => {
   }
 });
 
-// Merchant: close and delete their own store. The typed name is the confirmation, and the
-// data layer refuses while an order is still placed, packed or in transit.
+// Merchant: delete their own store. GET says what must be finished first; DELETE removes the store
+// once its name is typed, or answers 409 with the same list. server/storeDeletion.ts decides what
+// goes and what stays on record.
+app.get('/api/merchant/store/deletion', async (req: Request, res: Response) => {
+  if (!rateLimit(req, res, 'store-deletion-check', 30, 10 * 60 * 1000)) return;
+  try {
+    const live = await requireLiveStore(req, res);
+    if (!live) return;
+    res.json({ success: true, blockers: await findStoreDeletionBlockers(live.actor.id) });
+  } catch (err) {
+    console.error('[merchant] store deletion check failed:', err);
+    res.status(500).json({ success: false, error: 'We could not check your store. Please try again.' });
+  }
+});
+
 app.delete('/api/merchant/store', async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'merchant-write', 40, 10 * 60 * 1000)) return;
   try {
     const live = await requireLiveStore(req, res);
     if (!live) return;
-    const result = await deleteMerchantStore(live.actor.id, String(req.body?.confirmName || ''));
+    const result = await deleteStore(live.actor.id, String(req.body?.confirmName || ''));
+    if (!result.ok) {
+      return res.status(409).json({
+        success: false,
+        error: 'Your store cannot be deleted yet. Finish its orders and take out your money first.',
+        blockers: result.blockers,
+      });
+    }
     invalidateApprovedCache('store');
     console.warn('[merchant] store deleted:', result.storeName, 'products removed:', result.productsRemoved);
     res.json({
       success: true,
       message: `${result.storeName} has been deleted`,
-      data: result,
+      data: { storeName: result.storeName, productsRemoved: result.productsRemoved, emailed: result.emailed },
     });
   } catch (err) {
+    if (err instanceof StoreDeletionError) return res.status(err.status).json({ success: false, error: err.message });
     console.error('[merchant] store deletion failed:', err);
-    res.status(400).json({ success: false, error: err instanceof Error ? err.message : 'Could not delete your store' });
+    res.status(500).json({ success: false, error: 'We could not delete your store. Please try again.' });
   }
 });
 
