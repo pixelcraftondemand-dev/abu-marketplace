@@ -2,6 +2,7 @@ import { Product, LocationNode, Order, MobileMoneyProvider, OrderPaymentView, Pa
 import { SITE_CONTACT } from '../lib/contact';
 import { wantsToSell } from '../lib/sellIntent';
 import type { DeletionBlocker } from '../lib/accountDeletion';
+import type { StoreDeletionBlocker } from '../lib/storeDeletion';
 import type { RunKey } from '../lib/riderRuns';
 import type { CountryCode, CurrencyCode, ExchangeRates } from '../lib/westAfrica';
 import { bulkQuery, type BulkAction, type BulkOrderFilter, type BulkOrderPage, type BulkSummary } from '../lib/bulkOrders';
@@ -1523,20 +1524,33 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not assign the rider');
   },
 
+  /** Merchant: what must be finished before their store can be deleted. Empty means it can go now. */
+  async storeDeletionBlockers(): Promise<StoreDeletionBlocker[]> {
+    const res = await authFetch('/api/merchant/store/deletion');
+    if (!res.ok) return throwApiError(res, 'We could not check your store. Please try again.');
+    const data = await res.json();
+    return (data.blockers || []) as StoreDeletionBlocker[];
+  },
+
   /**
-   * Merchant: delete their own store. The name must match exactly, and the server refuses
-   * while any order for the store is still in flight.
+   * Merchant: delete their own store; its name must be typed. Resolves with the blockers instead
+   * when something must be finished first (the server answers 409 and changes nothing).
    */
-  async deleteMerchantStore(confirmName: string): Promise<{ storeName: string; productsRemoved: number }> {
+  async deleteMerchantStore(
+    confirmName: string,
+  ): Promise<{ deleted: true; emailed: boolean } | { deleted: false; blockers: StoreDeletionBlocker[] }> {
     const res = await authFetch('/api/merchant/store', {
       method: 'DELETE',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ confirmName }),
     });
-    if (!res.ok) return throwApiError(res, 'Could not delete your store');
+    if (res.status === 409) {
+      const data = await res.json().catch(() => ({}));
+      return { deleted: false, blockers: (data.blockers || []) as StoreDeletionBlocker[] };
+    }
+    if (!res.ok) return throwApiError(res, 'We could not delete your store. Please try again.');
     const data = await res.json();
-    if (!data.success) throw new Error(data.error || 'Could not delete your store');
-    return data.data as { storeName: string; productsRemoved: number };
+    return { deleted: true, emailed: Boolean(data.data?.emailed) };
   },
 
   /** What must be finished before this account can be deleted. Empty means it can go now. */

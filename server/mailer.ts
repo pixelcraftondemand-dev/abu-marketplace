@@ -36,6 +36,7 @@ export type StoreMailKind =
   | 'store_submitted'
   | 'store_approved'
   | 'store_rejected'
+  | 'store_deleted'
   | 'listing_submitted'
   | 'listing_approved'
   | 'listing_rejected'
@@ -424,6 +425,47 @@ export async function sendStoreRejected(input: StoreMailInput): Promise<MailResu
     `Reason: ${reason}\n\nYou are welcome to address this and submit a new application at any time.\n`;
 
   return deliver(input.to, subject, 'store_rejected', html, text);
+}
+
+export interface StoreDeletedMailInput {
+  to: string;
+  ownerName?: string | null;
+  storeName: string;
+  productsRemoved: number;
+}
+
+/** What a store owner gets once their store is gone: what went, what stays, and who to call if it was a mistake. */
+export function buildStoreDeletedEmail(input: StoreDeletedMailInput): { subject: string; html: string; text: string } {
+  const who = input.ownerName || 'there';
+  const products =
+    input.productsRemoved === 0 ? '' : input.productsRemoved === 1 ? ' and its 1 product' : ` and its ${input.productsRemoved} products`;
+  const subject = `Your store has been deleted: ${input.storeName}`;
+  const html = layout(
+    'Your store has been deleted',
+    `<p style="margin:0 0 12px;font-size:14px;line-height:1.6">Hello ${escapeHtml(who)},</p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       <strong>${escapeHtml(input.storeName)}</strong>${products} are no longer on ${BRAND}, as you asked.
+     </p>
+     <p style="margin:0 0 12px;font-size:14px;line-height:1.6">
+       Your past sales stay on record with your store name and contact details, in case a buyer needs
+       help with an order. Your ABU account still works, and you can open a new store at any time.
+     </p>
+     <p style="margin:0;font-size:14px;line-height:1.6">
+       If you did not do this, call or WhatsApp us straight away on ${SUPPORT_PHONE}.
+     </p>`,
+    'You are receiving this because your store was deleted from your account.',
+  );
+  const text =
+    `Hello ${who},\n\n${input.storeName}${products} are no longer on ${BRAND}, as you asked.\n\n` +
+    'Your past sales stay on record with your store name and contact details, in case a buyer needs help with an order. ' +
+    'Your ABU account still works, and you can open a new store at any time.\n\n' +
+    `If you did not do this, call or WhatsApp us straight away on ${SUPPORT_PHONE}.\n`;
+  return { subject, html, text };
+}
+
+export async function sendStoreDeleted(input: StoreDeletedMailInput): Promise<MailResult> {
+  const { subject, html, text } = buildStoreDeletedEmail(input);
+  return deliver(input.to, subject, 'store_deleted', html, text);
 }
 
 export type ListingKind = 'product' | 'service';

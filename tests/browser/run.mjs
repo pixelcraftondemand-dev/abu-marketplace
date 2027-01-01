@@ -2407,6 +2407,136 @@ async function openAccountDeletion(viewport, label) {
   }
 }
 
+/**
+ * A seller deleting their store: what is unfinished is listed with a way to it, what goes and
+ * what stays is said before anything is asked, and the store's name has to be typed.
+ */
+async function openStoreDeletion(viewport, label) {
+  const mock = merchantApiMock();
+  const phone = viewport.width < 768;
+  const context = await browser.newContext({ serviceWorkers: 'block', viewport, isMobile: phone, hasTouch: phone, reducedMotion: 'reduce' });
+  const page = await context.newPage();
+  page.setDefaultTimeout(20000);
+  await page.addInitScript(() => {
+    localStorage.setItem('abu_visitor_intent', 'seller');
+    window.__ABU_BROWSER_USER__ = {
+      id: 'user_browser_merchant',
+      fullName: 'Browser Merchant',
+      primaryEmailAddress: { emailAddress: 'browser.merchant@example.test' },
+      imageUrl: '/abu-logo.svg',
+      createdAt: new Date(),
+    };
+  });
+  await mock.install(page);
+  const all = [
+    { code: 'SALE_IN_PROGRESS', count: 2 },
+    { code: 'REPORT_OPEN', count: 1 },
+    { code: 'MONEY_IN_WALLET', count: 1 },
+  ];
+  const state = { blockers: all, typed: null, checkFails: false };
+  await page.route('**/api/merchant/store/deletion', (route) =>
+    state.checkFails
+      ? route.fulfill({ status: 500, json: { success: false, error: 'no' } })
+      : route.fulfill({ json: { success: true, blockers: state.blockers } }),
+  );
+  await page.route('**/api/merchant/store', (route) => {
+    if (route.request().method() !== 'DELETE') return route.fallback();
+    if (state.blockers.length) return route.fulfill({ status: 409, json: { success: false, blockers: state.blockers } });
+    state.typed = JSON.parse(route.request().postData() || '{}').confirmName;
+    return route.fulfill({ json: { success: true, data: { storeName: 'Browser Merchant Store', productsRemoved: 1, emailed: true } } });
+  });
+  await page.route('**/api/merchant/wallet', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: { availableSLE: 120, onHoldSLE: 0, earnedSLE: 120, pendingSLE: 0, withdrawnSLE: 0, minWithdrawalSLE: 10, anbarrLink: null, credits: [], withdrawals: [] },
+      },
+    }),
+  );
+  await page.route('**/api/merchant/wallet/stream', (route) => route.abort());
+  page.on('pageerror', (err) => consoleErrors.push(`${label} pageerror: ${err.message}`));
+  const shot = (name) => page.screenshot({ path: `${OUT}/${label}-${name}.png` });
+  // On phones the sections sit in a bar along the bottom, with shorter names.
+  const settings = () => page.getByRole('button', { name: phone ? 'Settings' : 'Store settings', exact: true }).filter({ visible: true }).first().click();
+  const start = () => page.getByRole('button', { name: /^Delete this store/ }).click();
+  const heading = (name) => page.getByRole('heading', { name, exact: true });
+  try {
+    await page.goto(BASE, { waitUntil: 'domcontentloaded' });
+    await openHeaderMenu(page);
+    await page.getByRole('dialog', { name: 'Menu' }).getByRole('button', { name: /My store|Sell on ABU/ }).click();
+    await settings();
+    const row = page.getByRole('button', { name: /^Delete this store/ });
+    await row.scrollIntoViewIfNeeded();
+    await shot('settings');
+
+    state.checkFails = true;
+    await start();
+    await page.getByText('We could not check your store. Please try again.').waitFor({ state: 'visible' });
+    check(`${label}: a check that fails offers another try, and no way to delete`, !(await visible(page, page.getByRole('button', { name: 'Delete permanently' }))));
+    state.checkFails = false;
+    await page.getByRole('button', { name: 'Try again', exact: true }).click();
+
+    await heading('Finish these first').waitFor({ state: 'visible' });
+    check(`${label}: unfinished orders are counted`, await visible(page, page.getByText('2 orders are not finished yet')));
+    check(`${label}: an open report is named`, await visible(page, page.getByText('A buyer reported a problem with an order')));
+    check(`${label}: and so is money in the wallet`, await visible(page, page.getByText('You still have money in your ABU wallet')));
+    check(`${label}: no delete button while something is unfinished`, !(await visible(page, page.getByRole('button', { name: 'Delete permanently' }))));
+    const fits = await overflow(page);
+    check(`${label}: the list fits the screen`, fits.scrollWidth <= fits.innerWidth + 1, `${fits.scrollWidth} > ${fits.innerWidth}`);
+    await shot('blocked');
+    await page.getByRole('button', { name: 'Open your wallet' }).click();
+    await heading('Finish these first').waitFor({ state: 'hidden' });
+    check(`${label}: "Open your wallet" leads to the wallet`, await page.getByText(/120/).first().waitFor({ state: 'visible' }).then(() => true, () => false));
+
+    await settings();
+    await start();
+    await page.getByRole('button', { name: 'See your orders' }).click();
+    await heading('Finish these first').waitFor({ state: 'hidden' });
+    check(`${label}: "See your orders" leads to the orders`, await page.getByText('ABU-BROWSER-0001').first().waitFor({ state: 'visible' }).then(() => true, () => false));
+    await shot('orders');
+
+    // Everything is finished; then an order comes in while the owner is reading.
+    await settings();
+    state.blockers = [];
+    await start();
+    await heading('What is deleted').waitFor({ state: 'visible' }); // the title is already there while it checks
+    check(`${label}: it says what is deleted and what stays`, await visible(page, heading('What stays')));
+    const remove = page.getByRole('button', { name: 'Delete permanently' });
+    const name = page.getByLabel(/to confirm/);
+    await name.fill('Browser');
+    check(`${label}: deleting waits for the whole store name`, await remove.isDisabled());
+    await name.fill('browser merchant store');
+    const inReach = await remove.evaluate((button) => {
+      const box = button.getBoundingClientRect();
+      return button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2));
+    });
+    check(`${label}: the name box and the button are clear of the bottom bar`, inReach);
+    await shot('confirm');
+    state.blockers = [{ code: 'SALE_IN_PROGRESS', count: 1 }];
+    await remove.click();
+    await page.getByText('One order is not finished yet').waitFor({ state: 'visible' });
+    check(`${label}: an order that came in meanwhile stops it`, state.typed === null);
+
+    state.blockers = [];
+    await page.getByRole('button', { name: 'Check again' }).click();
+    await heading('What is deleted').waitFor({ state: 'visible' }); // the title is already there while it checks
+    check(`${label}: the typed name is kept after checking again`, (await name.inputValue()) === 'browser merchant store');
+    await page.getByRole('button', { name: 'Keep my store' }).click();
+    check(`${label}: "Keep my store" goes back to the settings`, await visible(page, page.getByRole('button', { name: /^Delete this store/ })));
+    await start();
+    await page.getByLabel(/to confirm/).fill('Browser Merchant Store');
+    await remove.click();
+    await page.getByText('We sent a confirmation to your email.').waitFor({ state: 'visible' });
+    check(`${label}: the store is deleted and the owner is told`, state.typed === 'Browser Merchant Store', String(state.typed));
+    await shot('deleted');
+  } catch (err) {
+    check(`${label} flow completed without throwing`, false, err.message);
+    await shot('failure').catch(() => {});
+  } finally {
+    await context.close();
+  }
+}
+
 /** Hiring an artisan from the home page: what is missing, what was refused, what was sent. */
 async function openServiceBooking(viewport, label) {
   const state = { attempts: 0, body: null };
@@ -3365,6 +3495,8 @@ try {
   await openMovableAssistant({ width: 1440, height: 900 }, 'assistant-desktop');
   await openAccountDeletion({ width: 390, height: 844 }, 'account-deletion-phone');
   await openAccountDeletion({ width: 1440, height: 900 }, 'account-deletion-desktop');
+  await openStoreDeletion({ width: 390, height: 844 }, 'store-deletion-phone');
+  await openStoreDeletion({ width: 1440, height: 900 }, 'store-deletion-desktop');
   await openServicesForms({ width: 390, height: 844 }, 'services-phone');
   await openServicesForms({ width: 1440, height: 900 }, 'services-desktop');
   await openHiring({ width: 390, height: 844 }, 'hiring-phone');

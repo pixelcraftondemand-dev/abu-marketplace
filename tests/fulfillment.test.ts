@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   buildTrackingTimeline,
   checkMerchantAdvance,
-  checkStoreDeletion,
   estimateDeliveryWindow,
   nextMerchantAction,
   normalizeStatus,
@@ -177,33 +176,4 @@ test('a failed delivery attempt is an exception, not a completed stage', () => {
   assert.equal(timeline.status, 'dispatched');
   assert.deepEqual(timeline.completed, ['placed', 'packed', 'dispatched']);
   assert.equal(timeline.next?.status, 'delivered');
-});
-
-test('a store cannot be deleted while an order is still in flight', () => {
-  const blocked = checkStoreDeletion({ storeName: 'Kissy Electronics', confirmation: 'Kissy Electronics', openOrders: 2 });
-  assert.equal(blocked.allowed, false);
-  assert.match(blocked.error || '', /2 orders/);
-
-  const one = checkStoreDeletion({ storeName: 'Kissy Electronics', confirmation: 'Kissy Electronics', openOrders: 1 });
-  assert.match(one.error || '', /1 order/);
-});
-
-test('deleting a store needs the exact store name typed', () => {
-  const wrong = checkStoreDeletion({ storeName: 'Kissy Electronics', confirmation: 'kissy', openOrders: 0 });
-  assert.equal(wrong.allowed, false);
-  assert.match(wrong.error || '', /Type "Kissy Electronics"/);
-
-  const blank = checkStoreDeletion({ storeName: 'Kissy Electronics', confirmation: '   ', openOrders: 0 });
-  assert.equal(blank.allowed, false);
-
-  const right = checkStoreDeletion({ storeName: 'Kissy Electronics', confirmation: '  kissy electronics ', openOrders: 0 });
-  assert.deepEqual(right, { allowed: true });
-});
-
-test('a store with money still in its wallet cannot be deleted', () => {
-  const store = { storeName: 'Kissy Electronics', confirmation: 'Kissy Electronics', openOrders: 0 };
-  const blocked = checkStoreDeletion({ ...store, walletSLE: 0.5 });
-  assert.equal(blocked.allowed, false);
-  assert.match(blocked.error || '', /Take it all out first/);
-  assert.deepEqual(checkStoreDeletion({ ...store, walletSLE: 0 }), { allowed: true });
 });

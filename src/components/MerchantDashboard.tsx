@@ -47,6 +47,7 @@ import { ImageField } from './ImageField';
 import { ShareOnWhatsApp, WhatsAppMark } from './ShareOnWhatsApp';
 import { SaleStatus, SaleTracking, type SaleChanged } from './SaleTracking';
 import { BulkOrders } from './BulkOrders';
+import { DeleteStoreFlow } from './DeleteStoreFlow';
 import { SellerWalletPanel } from './SellerWalletPanel';
 import { JobsStrip, SetupChecklist, WalletCard, setupSteps } from './StoreHomeCards';
 import { currencyOf, formatMoney, type CurrencyCode } from '../lib/westAfrica';
@@ -128,7 +129,7 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
   const [orderFilter, setOrderFilter] = useState<'recent' | 'awaiting'>('recent');
   // Which row has its tracking timeline open, and whether the store was just deleted.
   const [trackedOrder, setTrackedOrder] = useState<string | null>(null);
-  const [storeDeleted, setStoreDeleted] = useState(false);
+  const [storeDeleted, setStoreDeleted] = useState<{ emailed: boolean } | null>(null);
   // Many orders at once: select, filter, pack, send out, export or print.
   const [bulkOpen, setBulkOpen] = useState(false);
 
@@ -243,6 +244,9 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
         <p className="text-slate-600 dark:text-slate-300">
           {t('The storefront, its products and payout details are gone. Your past orders and reviews stay on record for buyers. You can apply for a new store whenever you are ready.')}
         </p>
+        {storeDeleted.emailed && (
+          <p className="text-slate-600 dark:text-slate-300">{t('We sent a confirmation to your email.')}</p>
+        )}
       </div>
     );
   }
@@ -553,7 +557,12 @@ export const MerchantDashboard: React.FC<MerchantDashboardProps> = ({
             flash(message);
             await load();
           }}
-          onDeleted={() => setStoreDeleted(true)}
+          onOpenOrders={() => {
+            setTab('overview');
+            openAwaiting();
+          }}
+          onOpenWallet={() => setTab('wallet')}
+          onDeleted={(emailed) => setStoreDeleted({ emailed })}
         />
       )}
 
@@ -1042,17 +1051,16 @@ const ProductsPanel: React.FC<{
 const StoreSettingsPanel: React.FC<{
   store: MerchantStoreProfile;
   onSaved: (message: string) => Promise<void>;
-  onDeleted: () => void;
-}> = ({ store, onSaved, onDeleted }) => {
+  onOpenOrders: () => void;
+  onOpenWallet: () => void;
+  onDeleted: (emailed: boolean) => void;
+}> = ({ store, onSaved, onOpenOrders, onOpenWallet, onDeleted }) => {
   const [draft, setDraft] = useState<MerchantStoreProfile>(store);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [copied, setCopied] = useState(false);
-  // Deleting takes two deliberate steps: open the panel, then type the store's name.
+  // The steps for deleting the store take the place of the form; what was typed in it is kept.
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [confirmName, setConfirmName] = useState('');
-  const [deleting, setDeleting] = useState(false);
-  const [deleteError, setDeleteError] = useState('');
 
   useEffect(() => setDraft(store), [store]);
 
@@ -1082,19 +1090,6 @@ const StoreSettingsPanel: React.FC<{
     }
   };
 
-  const removeStore = async () => {
-    setDeleteError('');
-    setDeleting(true);
-    try {
-      await api.deleteMerchantStore(confirmName);
-      onDeleted();
-    } catch (err) {
-      setDeleteError(describeFailure(err, i18nKey('delete your store')));
-    } finally {
-      setDeleting(false);
-    }
-  };
-
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(`${window.location.origin}/stores/${store.slug}`);
@@ -1104,6 +1099,18 @@ const StoreSettingsPanel: React.FC<{
       // Clipboard access can be blocked; the URL is still visible on screen.
     }
   };
+
+  if (deleteOpen) {
+    return (
+      <DeleteStoreFlow
+        storeName={store.name}
+        onBack={() => setDeleteOpen(false)}
+        onOpenOrders={onOpenOrders}
+        onOpenWallet={onOpenWallet}
+        onDeleted={onDeleted}
+      />
+    );
+  }
 
   return (
     <form onSubmit={save} className="space-y-3">
@@ -1218,70 +1225,20 @@ const StoreSettingsPanel: React.FC<{
         {busy ? t('Saving…') : dirty ? t('Save store profile') : t('All changes saved')}
       </button>
 
-      <div className="space-y-2 rounded border border-rose-300 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-950/30">
-        <p className="flex items-center gap-1.5 font-bold text-rose-800 dark:text-rose-200">
-          <Trash2 className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-          {t('Delete this store')}
-        </p>
-        <p className="text-[11px] text-rose-800 dark:text-rose-200">
-          {t('This removes your storefront, every product and your payout details. Orders that are still packed or with a courier must be completed first. This cannot be undone.')}
-        </p>
-        {deleteError && (
-          <p className="font-bold text-rose-800 dark:text-rose-200">{deleteError}</p>
-        )}
-        {!deleteOpen ? (
-          <button
-            type="button"
-            onClick={() => {
-              setDeleteError('');
-              setConfirmName('');
-              setDeleteOpen(true);
-            }}
-            className="inline-flex h-8 items-center gap-1.5 rounded border border-rose-400 bg-white px-3 font-bold text-rose-700 hover:bg-rose-100 dark:border-rose-700 dark:bg-transparent dark:text-rose-200 dark:hover:bg-rose-900/40"
-          >
-            <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
-            {t('Delete store…')}
-          </button>
-        ) : (
-          <div className="space-y-1.5">
-            <label className="block font-bold text-rose-800 dark:text-rose-200">
-              {t('Type')}{' '}<span className="underline">{store.name}</span>{' '}{t('to confirm')}
-            </label>
-            <div className="flex flex-wrap items-center gap-1.5">
-              <input
-                value={confirmName}
-                onChange={(event) => setConfirmName(event.target.value)}
-                aria-label={t('Type {name} to confirm deletion', { name: store.name })}
-                placeholder={store.name}
-                className="h-8 min-w-0 flex-1 rounded border border-rose-300 bg-white px-2 text-[11px] dark:border-rose-700 dark:bg-[#0E1720] dark:text-slate-100"
-              />
-              <button
-                type="button"
-                disabled={
-                  deleting ||
-                  !confirmName.trim() ||
-                  confirmName.trim().toLowerCase() !== store.name.trim().toLowerCase()
-                }
-                onClick={() => void removeStore()}
-                className="inline-flex h-8 items-center gap-1.5 rounded bg-rose-600 px-3 font-bold text-white hover:bg-rose-700 disabled:opacity-50"
-              >
-                {deleting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Trash2 className="h-3.5 w-3.5" />}
-                {deleting ? t('Deleting…') : t('Delete permanently')}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setDeleteOpen(false);
-                  setConfirmName('');
-                }}
-                className="h-8 rounded px-2 font-bold text-rose-700 hover:bg-rose-100 dark:text-rose-200 dark:hover:bg-rose-900/40"
-              >
-                {t('Cancel')}
-              </button>
-            </div>
-          </div>
-        )}
-      </div>
+      <button
+        type="button"
+        onClick={() => setDeleteOpen(true)}
+        className="flex w-full items-center gap-2.5 rounded border border-rose-300 p-3 text-left hover:bg-rose-50 dark:border-rose-800 dark:hover:bg-rose-950/30"
+      >
+        <Trash2 className="h-4 w-4 shrink-0 text-rose-700 dark:text-rose-300" aria-hidden="true" />
+        <span className="min-w-0 flex-1">
+          <span className="block font-bold text-rose-800 dark:text-rose-200">{t('Delete this store')}</span>
+          <span className="block text-[11px] text-slate-600 dark:text-slate-300">
+            {t('See what to finish first, what is deleted and what stays.')}
+          </span>
+        </span>
+        <ChevronRight className="h-4 w-4 shrink-0 text-slate-500 dark:text-slate-400" aria-hidden="true" />
+      </button>
     </form>
   );
 };
