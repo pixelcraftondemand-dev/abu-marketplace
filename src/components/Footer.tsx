@@ -302,7 +302,7 @@ export const Footer: React.FC<FooterProps> = ({
       {/* Copyright & Legal Bar */}
       <div className="max-w-[1440px] mx-auto px-4 sm:px-6 pt-5 border-t border-[#144b77] flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-[#7ba7cf]">
         <div className="flex items-center gap-4 flex-wrap">
-          <span>{t('© 2026 ABU Marketplace SL Ltd. All rights reserved.')}</span>
+          <span>{t('© {year} ABU Marketplace SL Ltd. All rights reserved.', { year: new Date().getFullYear() })}</span>
           <span className="hidden sm:inline">•</span>
           <button 
             onClick={() => onOpenLegal && onOpenLegal('terms-of-service')}

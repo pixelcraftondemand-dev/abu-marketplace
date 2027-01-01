@@ -448,7 +448,7 @@ export const DICTIONARY: Record<string, string> = {
  "Call or order by phone": "Kɔl o ɔda na fon",
  "Visit the studio": "Kam na di studio",
  "Chat on WhatsApp": "Chat na WhatsApp",
- "© 2026 ABU Marketplace SL Ltd. All rights reserved.": "© 2026 ABU Marketplace SL Ltd. Al raits rihɛv.",
+ "© {year} ABU Marketplace SL Ltd. All rights reserved.": "© {year} ABU Marketplace SL Ltd. Al raits rihɛv.",
  "Terms of Service": "Tɛms di Sɛvis",
  "Privacy Policy": "Prayvasi Polisi",
  "Merchant Seller Agreement": "Machant Sɛla Agens",

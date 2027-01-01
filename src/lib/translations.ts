@@ -464,7 +464,7 @@ export const TRANSLATIONS: ReadonlyArray<readonly [string, string, string]> = [
   ["Call or order by phone", "Appeler ou commander par téléphone", "Ligar ou encomendar por telefone"],
   ["Visit the studio", "Visiter le studio", "Visitar o estúdio"],
   ["Chat on WhatsApp", "Discuter sur WhatsApp", "Conversar no WhatsApp"],
-  ["© 2026 ABU Marketplace SL Ltd. All rights reserved.", "© 2026 ABU Marketplace SL Ltd. Tous droits réservés.", "© 2026 ABU Marketplace SL Ltd. Todos os direitos reservados."],
+  ["© {year} ABU Marketplace SL Ltd. All rights reserved.", "© {year} ABU Marketplace SL Ltd. Tous droits réservés.", "© {year} ABU Marketplace SL Ltd. Todos os direitos reservados."],
   ["Terms of Service", "Conditions d’utilisation", "Termos de serviço"],
   ["Privacy Policy", "Politique de confidentialité", "Política de privacidade"],
   ["Merchant Seller Agreement", "Contrat vendeur", "Contrato de vendedor"],
