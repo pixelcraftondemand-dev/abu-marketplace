@@ -415,6 +415,7 @@ const orderFlow = createOrderFlow({
   sendReceipt: sendStoredOrderReceipt,
   sendDelivered: (orderId) => notifyBuyerOfOrderStatus(orderId, 'delivered'),
   tellJob,
+  transitTimeOf: (destinationId) => ORDER_DESTINATIONS.find((place) => place.id === destinationId)?.transitTime,
   emailSellers: emailSellersOfStoredOrder,
   emailPackReminder: async (sale) => {
     if (!sale.seller.email) return;
@@ -2160,9 +2161,9 @@ app.post('/api/orders/:orderId/cancel', requireSupabaseForBearer, async (req: Re
 });
 
 /**
- * The buyer's parcel has not arrived and the wait after paying is over (two hours unless
- * ABU_BUYER_REFUND_AFTER_MINUTES says otherwise): everything DealGuard holds goes back. Never once
- * the delivery key was given; the database refuses that, and every other case, itself.
+ * The buyer's parcel has not arrived and the delivery time promised for it is over
+ * (server/dealGuard.ts `buyerRefundOpensAt`): everything DealGuard holds goes back. Never once the
+ * delivery key was given; the database refuses that, and every other case, itself.
  */
 app.post('/api/orders/:orderId/refund-undelivered', requireSupabaseForBearer, async (req: Request, res: Response) => {
   if (!rateLimit(req, res, 'order-refund-undelivered', 10, 10 * 60 * 1000)) return;

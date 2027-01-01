@@ -1,6 +1,13 @@
 import { ONLINE_METHODS, isOnlineMethod, toMinorUnits, type AnbarrClient } from './anbarrPay.js';
 import { afterReply } from './background.js';
-import { anbarrHoldId, autoReleaseDecision, buyerRefundWaitMinutes, checkoutIdFromHold, isAnbarrHold } from './dealGuard.js';
+import {
+  anbarrHoldId,
+  autoReleaseDecision,
+  buyerRefundOpensAt,
+  buyerRefundWaitMinutes,
+  checkoutIdFromHold,
+  isAnbarrHold,
+} from './dealGuard.js';
 import { planDisputeClose, type DisputeAction } from './disputes.js';
 import { findDeliveryKeyInText, generateDeliveryKey, generateSalt, hashDeliveryKey } from './escrow.js';
 import { createNotification, notificationHistory, notifyBuyerOfMilestone, type NotificationType } from './notifications.js';
@@ -105,12 +112,15 @@ export interface FlowOrder {
   delivery_key_hash: string | null;
   delivery_key_salt: string | null;
   delivery_key_used_at: string | null;
+  created_at: string;
+  escrow_held_at: string | null;
+  dispatched_at: string | null;
 }
 
 const ORDER_COLUMNS =
   'id, kind, buyer_id, tracking_number, destination_id, order_status, payment_method, payment_status, subtotal_sle, ' +
   'total_sle, refunded_amount, refund_due, escrow_hold_id, escrow_status, delivery_key_hash, delivery_key_salt, ' +
-  'delivery_key_used_at';
+  'delivery_key_used_at, created_at, escrow_held_at, dispatched_at';
 
 export async function loadFlowOrder(orderId: string): Promise<FlowOrder | null> {
   const { data, error } = await supabaseAdmin.from('orders').select(ORDER_COLUMNS).eq('id', orderId).maybeSingle();
@@ -163,8 +173,8 @@ export interface OrderFlowDeps {
   sendDelivered?: (orderId: string) => Promise<unknown>;
   tellJob?: (event: JobEvent, order: FlowOrder, details: SaleDetails) => Promise<unknown>;
   now?: () => number;
-  /** How long after paying a buyer can refund a parcel that has not arrived (ABU_BUYER_REFUND_AFTER_MINUTES). */
-  refundWaitMinutes?: number;
+  /** The delivery time promised for a destination, e.g. "48–72 hrs": a refund for a late parcel waits for it. */
+  transitTimeOf?: (destinationId: string | null) => string | undefined;
 }
 
 /** One seller nudged about an order they have not packed. */
@@ -615,7 +625,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
   }
 
   /** The sellers still due to send something, and what each is sending. */
-  async function activeLines(orderId: string): Promise<Array<{ store_id: string | null; title: string; quantity: number }>> {
+  async function activeLines(orderId: string): Promise<Array<{ store_id: string | null; title: string; quantity: number; fulfillment_status: string }>> {
     const { data, error } = await supabaseAdmin
       .from('order_items')
       .select('store_id, title, quantity, fulfillment_status')
@@ -671,7 +681,7 @@ export function createOrderFlow(deps: OrderFlowDeps) {
   }
 
   /**
-   * The parcel has not arrived and the wait after paying is over: the buyer takes back everything
+   * The parcel has not arrived and its promised delivery time is over: the buyer takes back everything
    * DealGuard holds, the order closes, its stock goes back on sale and the sellers are told not to
    * hand it over. Refused once the delivery key was given, once any part arrived, once the sellers
    * were paid, while a report is open, and for Pay on Delivery. Pressing it twice gives the same
@@ -696,12 +706,34 @@ export function createOrderFlow(deps: OrderFlowDeps) {
     if (earlier) return earlier;
 
     const lines = await activeLines(orderId);
+    const heldAt = order.escrow_held_at || order.created_at;
+    let waitMinutes = buyerRefundWaitMinutes(deps.transitTimeOf?.(order.destination_id));
+    const opensAt = buyerRefundOpensAt(
+      {
+        kind: order.kind,
+        paymentMethod: order.payment_method,
+        orderStatus: order.order_status,
+        escrowStatus: order.escrow_status,
+        escrowHoldId: order.escrow_hold_id,
+        heldAt,
+        dispatchedAt: order.dispatched_at,
+        deliveryKeyUsedAt: order.delivery_key_used_at,
+        partDelivered: lines.some((line) => line.fulfillment_status === 'delivered'),
+      },
+      waitMinutes,
+    );
+    // No time at all means it may not be refunded; the database step below says why.
+    if (opensAt) {
+      if (Date.parse(opensAt) > now()) throw refusal('TOO_SOON');
+      // The step counts from the payment, so the time before the parcel left is part of its wait.
+      waitMinutes = Math.floor((Date.parse(opensAt) - Date.parse(heldAt)) / MINUTE_MS);
+    }
     let result: { amount: number };
     try {
       result = await orderStep<{ amount: number }>('refund_undelivered_order', {
         p_order_id: orderId,
         p_buyer_id: buyerId,
-        p_wait_minutes: deps.refundWaitMinutes ?? buyerRefundWaitMinutes(),
+        p_wait_minutes: waitMinutes,
         p_message: 'Not delivered in time: the buyer took their money back',
       });
     } catch (err) {

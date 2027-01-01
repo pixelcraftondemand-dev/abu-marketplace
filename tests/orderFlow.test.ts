@@ -149,6 +149,9 @@ let emailed: string[];
 let packEmails: Array<{ owner: string; number: number; total: number; to: string }>;
 let sellerNudges: Array<{ kind: string; ownerId: string }>;
 let flow: ReturnType<typeof createOrderFlow>;
+/** What the shop promises: up to 4 hours in central Freetown, up to 72 in the farthest district. */
+const transitTimeOf = (id: string | null) =>
+  (({ 'freetown-central': 'Same-Day (2–4 hrs)', far: '48–72 hrs' }) as Record<string, string>)[id ?? ''];
 
 const inbox = (user: string) => db.tables.notifications.filter((row) => row.user_id === user);
 const refused = (code: string) => (error: unknown) => error instanceof OrderFlowError && error.code === code;
@@ -179,7 +182,7 @@ beforeEach(() => {
     emailSellers: async (_id, sales) => emailed.push(...sales.map(({ seller }) => seller.ownerId)),
     emailPackReminder: async (sale) =>
       packEmails.push({ owner: sale.seller.ownerId, number: sale.reminderNumber, total: sale.totalReminders, to: sale.seller.email }),
-    packReminderMinutes: [30, 90, 24 * 60] });
+    packReminderMinutes: [30, 90, 24 * 60], transitTimeOf });
 });
 
 /** An order for 100 from store a and 60 from store b, with 15 delivery. */
@@ -615,10 +618,10 @@ test('a message that cannot be sent never undoes what happened to the order', as
   assert.ok(quietErrors.mock.callCount() > 0, 'and it is written in the log');
 });
 
-test('the buyer gets everything back for a parcel that never came, but only after the wait', async () => {
+test('the buyer gets everything back for a parcel that never came, but only after its promised time', async () => {
   await paid();
   sent();
-  clock += 119 * 60_000;
+  clock += 239 * 60_000;
   await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
   await assert.rejects(flow.refundUndelivered('ord', 'seller-a'), refused('ORDER_NOT_FOUND'));
   clock += 60_000;
@@ -647,15 +650,56 @@ test('the buyer gets everything back for a parcel that never came, but only afte
   assert.deepEqual(moves, ['refund 17500']);
 });
 
-test('the wait can be set, and it counts from the payment, not from placing the order', async () => {
-  flow = createOrderFlow({ gateway, payments, now: () => clock, refundWaitMinutes: 60 });
+test('the wait counts from the payment, not from placing the order', async () => {
   await placed();
   clock += 3 * 60 * 60_000; // the buyer paid three hours after ordering
   buyerPays();
   await flow.settle('ord', 0);
-  clock += 59 * 60_000;
+  clock += 239 * 60_000;
   await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
   clock += 60_000;
+  assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
+});
+
+test('a parcel for a far district cannot be refunded while it may still be on its way', async () => {
+  await paid();
+  orderOf('ord').destination_id = 'far';
+  sent();
+  for (const hours of [2, 22, 47]) {
+    clock += hours * 60 * MINUTE; // 2, 24 and 71 hours after paying
+    await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
+  }
+  assert.deepEqual([moves, orderOf('ord').order_status], [[], 'in_transit']);
+  clock += 60 * MINUTE;
+  assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
+  assert.deepEqual(moves, ['refund 17500']);
+});
+
+test('a place with no readable promise waits three days', async () => {
+  await paid();
+  orderOf('ord').destination_id = 'somewhere-else';
+  clock += 3 * DAY - MINUTE;
+  await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
+  clock += MINUTE;
+  assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
+});
+
+test('the promised time starts again when the parcel leaves the seller', async () => {
+  await paid();
+  clock += 3 * 60 * MINUTE;
+  sent();
+  orderOf('ord').dispatched_at = new Date(clock).toISOString();
+  clock += 239 * MINUTE; // almost seven hours after paying, but not yet four on the road
+  await assert.rejects(flow.refundUndelivered('ord', 'buyer'), refused('TOO_SOON'));
+  clock += MINUTE;
+  assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
+  assert.deepEqual(moves, ['refund 17500']);
+});
+
+test('a seller who never sends the parcel cannot keep the buyer waiting', async () => {
+  await paid();
+  orderOf('ord').order_status = 'packed';
+  clock += 240 * MINUTE;
   assert.equal((await flow.refundUndelivered('ord', 'buyer')).refund, 'returned');
 });
 

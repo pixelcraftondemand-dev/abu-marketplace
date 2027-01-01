@@ -282,7 +282,7 @@ const TrackedOrder: React.FC<{
       reached === 2 ||
       (delivered && !(Date.now() - Date.parse(order.deliveredAt || '') > REPORT_WITHIN_MS)));
   const late = underWay && !unpaid && scheduleState(order.eta, now) === 'late';
-  // The parcel has not arrived and the wait after paying is over: the buyer can take the money back.
+  // The parcel has not arrived and its promised delivery time is over: the buyer can take the money back.
   const refundOpen = Boolean(order.refundOpensAt && now >= Date.parse(order.refundOpensAt));
 
   return (
@@ -601,7 +601,7 @@ const CancelOrder: React.FC<{ order: Order; onChanged: () => Promise<void> }> = 
   </div>
 );
 
-/** Money back for a parcel that has not arrived: shown from the start, usable once the wait is over. */
+/** Money back for a parcel that has not arrived: shown from the start, usable once its promised time is over. */
 const RefundUndelivered: React.FC<{ order: Order; open: boolean; onChanged: () => Promise<void> }> = ({ order, open, onChanged }) => (
   <div className={`${CARD} space-y-2`}>
     {open ? (

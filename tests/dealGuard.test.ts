@@ -9,6 +9,7 @@ import {
   checkoutIdFromHold,
   isAnbarrHold,
 } from '../server/dealGuard.ts';
+import { estimateDeliveryWindow } from '../server/fulfillment.ts';
 
 test('a hold names the Anbarr Pay checkout that keeps the money, and nothing else counts as one', () => {
   assert.equal(anbarrHoldId('chk_9'), 'anbarr:chk_9');
@@ -44,17 +45,31 @@ test('the sweep pays the seller once the buyer confirmed, or their three days ar
   assert.equal(autoReleaseDecision({ ...base, deliveredAt: null }, now), 'wait');
 });
 
-test('a buyer can refund an undelivered parcel two hours after paying, unless the setting says otherwise', () => {
-  assert.equal(buyerRefundWaitMinutes({}), 120);
-  assert.equal(buyerRefundWaitMinutes({ ABU_BUYER_REFUND_AFTER_MINUTES: '60' }), 60);
-  for (const bad of ['', 'soon', '-5', '1.5']) assert.equal(buyerRefundWaitMinutes({ ABU_BUYER_REFUND_AFTER_MINUTES: bad }), 120);
+test('the wait for a refund is the longest time promised for the place', () => {
+  assert.equal(buyerRefundWaitMinutes('Same-Day (2–4 hrs)', {}), 4 * 60);
+  assert.equal(buyerRefundWaitMinutes('Next-Day (24 hrs)', {}), 24 * 60);
+  assert.equal(buyerRefundWaitMinutes('48–72 hrs', {}), 72 * 60);
+  // A promise that is missing or cannot be read waits as long as the longest one.
+  for (const unknown of [undefined, null, '', 'Agreed with the seller']) assert.equal(buyerRefundWaitMinutes(unknown, {}), 72 * 60);
+  // The setting makes it longer, never shorter, and nonsense is ignored.
+  const setting = (value: string) => buyerRefundWaitMinutes('24–48 hrs', { ABU_BUYER_REFUND_AFTER_MINUTES: value });
+  assert.equal(setting('5760'), 5760);
+  for (const ignored of ['120', '0', '', 'soon', '-5', '1.5']) assert.equal(setting(ignored), 48 * 60, ignored);
+  assert.equal(setting('9999999'), 30 * 24 * 60, 'thirty days at most');
+});
 
+test('a buyer can refund an undelivered parcel once its promised time is over', () => {
   const held = {
     kind: 'goods', paymentMethod: 'anbarr', orderStatus: 'in_transit', escrowStatus: 'held', escrowHoldId: anbarrHoldId('chk'),
-    heldAt: '2026-12-26T10:00:00.000Z', deliveryKeyUsedAt: null, partDelivered: false,
+    heldAt: '2026-12-26T10:00:00.000Z', dispatchedAt: null, deliveryKeyUsedAt: null, partDelivered: false,
   };
   assert.equal(buyerRefundOpensAt(held, 120), '2026-12-26T12:00:00.000Z');
   assert.equal(buyerRefundOpensAt({ ...held, orderStatus: 'placed' }, 60), '2026-12-26T11:00:00.000Z');
+  // The time starts again when the parcel leaves the seller, exactly as the arrival time on the order page does.
+  const dispatchedAt = '2026-12-26T15:30:00.000Z';
+  assert.equal(buyerRefundOpensAt({ ...held, dispatchedAt }, 240), '2026-12-26T19:30:00.000Z');
+  assert.equal(buyerRefundOpensAt({ ...held, dispatchedAt }, 240), estimateDeliveryWindow('Same-Day (2–4 hrs)', dispatchedAt)?.to);
+  assert.equal(buyerRefundOpensAt({ ...held, dispatchedAt: 'not a date' }, 240), '2026-12-26T14:00:00.000Z');
   for (const closed of [
     { paymentMethod: 'cash' },
     { kind: 'service' },

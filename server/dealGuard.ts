@@ -12,6 +12,7 @@
  *
  * The steps themselves are in server/orderFlow.ts and the migration it names.
  */
+import { transitHours } from './fulfillment.js';
 
 export const ANBARR_HOLD_PREFIX = 'anbarr:';
 
@@ -56,18 +57,24 @@ export function autoReleaseDecision(input: AutoReleaseInput, now: number = Date.
   return now - delivered >= AUTO_RELEASE_AFTER_MS ? 'release' : 'wait';
 }
 
-/** How long after paying a buyer waits before they can take their money back themselves. */
-export const DEFAULT_BUYER_REFUND_WAIT_MINUTES = 120;
+/** The longest delivery ABU promises: the wait for an order whose own promise cannot be read. */
+export const LONGEST_PROMISED_DELIVERY_MINUTES = 72 * 60;
 const MAX_BUYER_REFUND_WAIT_MINUTES = 30 * 24 * 60;
 
 /**
- * The wait before a buyer whose parcel has not arrived can refund it themselves, in minutes.
- * One setting, ABU_BUYER_REFUND_AFTER_MINUTES; two hours when it is missing or not a number.
+ * The wait before a buyer whose parcel has not arrived can refund it themselves, in minutes: the
+ * longest time promised for the place it goes to ("48–72 hrs" is 72 hours).
+ * ABU_BUYER_REFUND_AFTER_MINUTES can make every wait longer, never shorter than the promise.
  */
-export function buyerRefundWaitMinutes(env: Record<string, string | undefined> = process.env): number {
+export function buyerRefundWaitMinutes(
+  transitTime: string | null | undefined,
+  env: Record<string, string | undefined> = process.env,
+): number {
+  const hours = transitHours(transitTime)?.max;
+  const promised = hours ? hours * 60 : LONGEST_PROMISED_DELIVERY_MINUTES;
   const raw = String(env.ABU_BUYER_REFUND_AFTER_MINUTES ?? '').trim();
-  if (!/^\d+$/.test(raw)) return DEFAULT_BUYER_REFUND_WAIT_MINUTES;
-  return Math.min(Number(raw), MAX_BUYER_REFUND_WAIT_MINUTES);
+  const asked = /^\d+$/.test(raw) ? Number(raw) : 0;
+  return Math.min(Math.max(promised, asked), MAX_BUYER_REFUND_WAIT_MINUTES);
 }
 
 export interface BuyerRefundInput {
@@ -78,6 +85,8 @@ export interface BuyerRefundInput {
   escrowHoldId: string | null;
   /** When DealGuard started holding the money (the order's creation for orders from before this was kept). */
   heldAt: string | null;
+  /** When the parcel last left a seller, or null while nothing has left. */
+  dispatchedAt: string | null;
   deliveryKeyUsedAt: string | null;
   /** True when any part of the order was handed over. */
   partDelivered: boolean;
@@ -86,9 +95,13 @@ export interface BuyerRefundInput {
 /**
  * When the buyer of an undelivered parcel may take their money back themselves, or null when
  * they may not at all: not paid through DealGuard, already handed over (the key was given or a
- * part arrived), released, reported, or closed. The database checks the same rules again.
+ * part arrived), released, reported, or closed. The database checks those rules again.
+ *
+ * The wait runs from the payment, and again from when the parcel leaves the seller. That is how
+ * the order page works out when it arrives (`estimateDeliveryWindow`), so a refund never opens
+ * while the page still says the parcel is on time.
  */
-export function buyerRefundOpensAt(input: BuyerRefundInput, waitMinutes = buyerRefundWaitMinutes()): string | null {
+export function buyerRefundOpensAt(input: BuyerRefundInput, waitMinutes: number): string | null {
   if ((input.kind ?? 'goods') !== 'goods') return null;
   if (!input.paymentMethod || input.paymentMethod === 'cash') return null;
   if (input.escrowStatus !== 'held' || !isAnbarrHold(input.escrowHoldId)) return null;
@@ -96,5 +109,7 @@ export function buyerRefundOpensAt(input: BuyerRefundInput, waitMinutes = buyerR
   if (input.deliveryKeyUsedAt || input.partDelivered) return null;
   const held = Date.parse(input.heldAt || '');
   if (!Number.isFinite(held)) return null;
-  return new Date(held + waitMinutes * 60 * 1000).toISOString();
+  const dispatched = Date.parse(input.dispatchedAt || '');
+  const from = Number.isFinite(dispatched) ? Math.max(held, dispatched) : held;
+  return new Date(from + waitMinutes * 60 * 1000).toISOString();
 }

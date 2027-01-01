@@ -415,6 +415,25 @@ test('a stored order says what was turned down, held and given back', () => {
   assert.equal(order.orderStatus, 'in_transit', 'an older word for the same stage');
 });
 
+test('a held order says when its buyer may take the money back: when its promised time is over', () => {
+  const row: StoredOrderRow = {
+    id: 'ord-3', tracking_number: 'ABU-SL-ABCD-2346', buyer_id: 'user_1', recipient_name: 'Fatmata Bangura', phone: '076 123 456',
+    destination_id: 'bo-city', street_address: '24 Campbell Street', landmark: null, payment_method: 'anbarr', payment_status: 'paid',
+    order_status: 'packed', escrow_status: 'held', escrow_hold_id: 'anbarr:chk', escrow_held_at: '2026-12-01T10:20:00.000Z',
+    subtotal_sle: '240', delivery_fee_sle: '40', total_sle: '280', created_at: '2026-12-01T10:00:00.000Z',
+  };
+  const opensAt = (change: Partial<StoredOrderRow> = {}) => toApiOrder({ ...row, ...change }, [], LOCATIONS).refundOpensAt;
+  assert.equal(opensAt(), '2026-12-03T10:20:00.000Z', 'Bo is promised within 48 hours');
+  assert.equal(opensAt({ destination_id: 'freetown-central' }), '2026-12-01T14:20:00.000Z', 'central Freetown within 4');
+  assert.equal(
+    opensAt({ order_status: 'in_transit', dispatched_at: '2026-12-02T09:00:00.000Z' }),
+    '2026-12-04T09:00:00.000Z',
+    'and again from when it left the seller',
+  );
+  assert.equal(opensAt({ destination_id: 'a-place-we-no-longer-serve' }), '2026-12-04T10:20:00.000Z', 'three days when unknown');
+  assert.equal(opensAt({ payment_method: 'cash' }), undefined);
+});
+
 test('rider details appear in public tracking view', () => {
   const row: StoredOrderRow = {
     id: 'ord-rider-1',

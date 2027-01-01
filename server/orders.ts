@@ -15,7 +15,7 @@ import { createHash, randomInt } from 'node:crypto';
 import type { LocationNode, Order, OrderStatus, Product } from '../src/types.js';
 import { hasDeliveryErrors, validateDeliveryDetails } from '../src/lib/checkoutValidation.js';
 import { sanitizeLongText, sanitizeNumber, sanitizePhone, sanitizeText } from './security.js';
-import { buyerRefundOpensAt } from './dealGuard.js';
+import { buyerRefundOpensAt, buyerRefundWaitMinutes } from './dealGuard.js';
 import {
   countryName,
   currencyOf,
@@ -222,22 +222,26 @@ export function toApiOrder(
   itemRows: StoredOrderItemRow[],
   locations: LocationNode[],
 ): Order {
-  const destination =
-    locations.find((location) => location.id === row.destination_id) || locations[0];
+  const knownDestination = locations.find((location) => location.id === row.destination_id);
+  const destination = knownDestination || locations[0];
   const placedAt = new Date(row.created_at);
   // The destination says which country the order is delivered in, and so its currency.
   const country = destinationCountry(row.destination_id);
   // When the buyer may take back the money for a parcel that has not arrived.
-  const refundOpensAt = buyerRefundOpensAt({
-    kind: row.kind,
-    paymentMethod: row.payment_method,
-    orderStatus: row.order_status,
-    escrowStatus: row.escrow_status ?? null,
-    escrowHoldId: row.escrow_hold_id ?? null,
-    heldAt: row.escrow_held_at || row.created_at,
-    deliveryKeyUsedAt: row.delivery_key_used_at ?? null,
-    partDelivered: itemRows.some((item) => item.fulfillment_status === 'delivered'),
-  });
+  const refundOpensAt = buyerRefundOpensAt(
+    {
+      kind: row.kind,
+      paymentMethod: row.payment_method,
+      orderStatus: row.order_status,
+      escrowStatus: row.escrow_status ?? null,
+      escrowHoldId: row.escrow_hold_id ?? null,
+      heldAt: row.escrow_held_at || row.created_at,
+      dispatchedAt: row.dispatched_at ?? null,
+      deliveryKeyUsedAt: row.delivery_key_used_at ?? null,
+      partDelivered: itemRows.some((item) => item.fulfillment_status === 'delivered'),
+    },
+    buyerRefundWaitMinutes(knownDestination?.transitTime),
+  );
   return {
     id: row.id,
     trackingNumber: row.tracking_number,
