@@ -3,8 +3,8 @@
  * they arrive, whether the order is still on schedule, and how old the last GPS fix is.
  *
  * Kept pure (every function takes `now`) so the tracker and its tests agree on the
- * numbers. The destination is a delivery area's hub, not the buyer's door (Sierra Leone
- * street addresses do not geocode reliably), so distances are worded as "to your area".
+ * numbers. The destination is a delivery area's hub (Sierra Leone street addresses do not
+ * geocode reliably), unless the buyer chose to show their own place on the map.
  */
 import { DELIVERY_HUB_COORDINATES, distanceKm } from './deliveryLocation';
 
@@ -17,6 +17,8 @@ const HIGHWAY_SPEED_KMH = 45;
 const HIGHWAY_FROM_KM = 30;
 /** Inside this, the rider is in the neighbourhood and a minute count would be noise. */
 const ARRIVING_KM = 0.6;
+/** The same, when the buyer's own place is known. */
+const AT_THE_DOOR_KM = 0.1;
 /** A phone that has not reported for this long has probably lost signal or data. */
 export const STALE_FIX_MS = 5 * 60 * 1000;
 
@@ -28,23 +30,29 @@ export interface CourierEta {
   arriving: boolean;
 }
 
-/** Distance and arrival range from the courier's last fix to the destination area. */
+/** Distance and arrival range from the courier's last fix to an area, or to an exact place. */
 export function courierEta(
   position: { latitude: number; longitude: number } | null | undefined,
-  destinationId: string | null | undefined,
+  destination: string | { lat: number; lon: number } | null | undefined,
 ): CourierEta | null {
-  if (!position || !destinationId) return null;
-  const hub = DELIVERY_HUB_COORDINATES[destinationId];
+  if (!position || !destination) return null;
+  const exact = typeof destination !== 'string';
+  const hub = typeof destination === 'string' ? DELIVERY_HUB_COORDINATES[destination] : destination;
   if (!hub || !Number.isFinite(position.latitude) || !Number.isFinite(position.longitude)) return null;
   const straight = distanceKm({ lat: position.latitude, lon: position.longitude }, hub);
   const roadKm = Math.round(straight * ROAD_FACTOR * 10) / 10;
-  if (straight <= ARRIVING_KM) return { roadKm, minutes: null, arriving: true };
+  if (straight <= (exact ? AT_THE_DOOR_KM : ARRIVING_KM)) return { roadKm, minutes: null, arriving: true };
   const speed = roadKm >= HIGHWAY_FROM_KM ? HIGHWAY_SPEED_KMH : CITY_SPEED_KMH;
   const central = (roadKm / speed) * 60;
   // Traffic, stops and finding the house: give a range rather than a false precision.
   const min = Math.max(1, Math.round(central * 0.8));
   const max = Math.max(min + 2, Math.round(central * 1.3));
   return { roadKm, minutes: { min, max }, arriving: false };
+}
+
+/** "450 m", "1.2 km". */
+export function formatRoad(km: number): string {
+  return km < 1 ? `${Math.max(50, Math.round(km * 20) * 50)} m` : `${km} km`;
 }
 
 /** "3 min", "1 hr 10 min", "2 hr". */

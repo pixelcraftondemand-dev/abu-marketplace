@@ -103,18 +103,19 @@ export async function getLatestRiderPosition(orderId: string): Promise<RiderLoca
   return data as RiderLocation | null;
 }
 
-/** Get recent rider position history for an order (for route trail). */
+/**
+ * Get recent rider position history for an order (for route trail). With `since`, only the
+ * places after it, so a buyer watching the map downloads each place once.
+ */
 export async function getRiderPositionHistory(
   orderId: string,
-  limit = 50
+  limit = 50,
+  since?: string | null
 ): Promise<RiderLocation[]> {
   if (!isSupabaseConfigured()) return [];
-  const { data, error } = await supabaseAdmin
-    .from('rider_locations')
-    .select('*')
-    .eq('order_id', orderId)
-    .order('timestamp', { ascending: false })
-    .limit(limit);
+  let query = supabaseAdmin.from('rider_locations').select('*').eq('order_id', orderId);
+  if (since) query = query.gt('timestamp', since);
+  const { data, error } = await query.order('timestamp', { ascending: false }).limit(limit);
   if (error) {
     console.error('[riderTracking] could not get position history:', error.message);
     return [];

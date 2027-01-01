@@ -711,6 +711,22 @@ html {
   scroll-behavior: smooth;
 }
 
+/* The rider on the buyer's map. */
+.abu-rider-bike {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border: 3px solid #00875a;
+  border-radius: 9999px;
+  background: #fff;
+  box-shadow: 0 3px 10px rgb(0 37 65 / 0.35);
+}
+
+.abu-rider-marker.is-west .abu-rider-bike svg {
+  transform: scaleX(-1);
+}
+
 /* Respect the OS motion preference for every transition, not just the doodles. */
 @media (prefers-reduced-motion: reduce) {
   html {

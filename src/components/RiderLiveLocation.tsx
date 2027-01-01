@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { AlertTriangle, CheckCircle2, Loader2, MapPin, Radio, ShieldCheck, Square, Truck, X } from 'lucide-react';
+import { distanceKm } from '../lib/deliveryLocation';
 import { api, type RiderRun } from '../services/api';
 
 interface RiderLiveLocationProps {
@@ -9,8 +10,11 @@ interface RiderLiveLocationProps {
   onShowToast?: (message: string) => void;
 }
 
-/** How often a fresh fix is pushed while sharing. */
-const SEND_INTERVAL_MS = 10_000;
+/** How often a fresh fix is pushed while the rider moves. */
+const SEND_INTERVAL_MS = 5_000;
+/** Standing still, now and then is enough to show the phone is still there. */
+const STANDING_INTERVAL_MS = 20_000;
+const MOVED_KM = 0.01;
 
 interface Fix {
   latitude: number;
@@ -30,7 +34,7 @@ function when(iso: string | null): string {
  * The rider's live location page.
  *
  * While sharing, the phone's GPS fix is posted to every parcel this rider has out for
- * delivery, roughly every ten seconds. A failed upload keeps the latest fix in memory and
+ * delivery, every few seconds. A failed upload keeps the latest fix in memory and
  * retries on the next tick, so a weak connection on the road does not stop the map.
  */
 export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
@@ -50,6 +54,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
   const watchRef = useRef<number | null>(null);
   const latestFixRef = useRef<Fix | null>(null);
   const lastSentRef = useRef(0);
+  const lastSentFixRef = useRef<Fix | null>(null);
   const sendingRef = useRef(false);
   const activeRunsRef = useRef<RiderRun[]>(activeRuns);
   const flushRef = useRef<() => Promise<void>>(async () => undefined);
@@ -72,6 +77,9 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
     const fix = latestFixRef.current;
     const targets = activeRunsRef.current;
     if (!fix || targets.length === 0 || sendingRef.current) return;
+    const sent = lastSentFixRef.current;
+    const moved = !sent || distanceKm({ lat: sent.latitude, lon: sent.longitude }, { lat: fix.latitude, lon: fix.longitude }) >= MOVED_KM;
+    if (!moved && Date.now() - lastSentRef.current < STANDING_INTERVAL_MS) return;
 
     sendingRef.current = true;
     try {
@@ -87,6 +95,7 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
         ),
       );
       lastSentRef.current = Date.now();
+      lastSentFixRef.current = fix;
       setLastSentAt(new Date().toISOString());
       setError('');
     } catch (err) {
@@ -157,7 +166,23 @@ export const RiderLiveLocation: React.FC<RiderLiveLocationProps> = ({
   useEffect(() => {
     if (!isSharing) return;
     const timer = window.setInterval(() => void flushRef.current(), SEND_INTERVAL_MS);
-    return () => window.clearInterval(timer);
+    // A phone that locks itself stops sending, so the screen is asked to stay on.
+    let lock: WakeLockSentinel | null = null;
+    let over = false;
+    const keepOn = async () => {
+      if (document.visibilityState !== 'visible' || !('wakeLock' in navigator)) return;
+      const got = await navigator.wakeLock.request('screen').catch(() => null);
+      if (over) void got?.release();
+      else lock = got;
+    };
+    void keepOn();
+    document.addEventListener('visibilitychange', keepOn);
+    return () => {
+      over = true;
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', keepOn);
+      void lock?.release().catch(() => undefined);
+    };
   }, [isSharing]);
 
   useEffect(() => {

@@ -253,3 +253,12 @@ test('a failed clear is reported as false so the caller can retry', async () => 
   respond = () => ({ status: 500, body: { message: 'delete failed' } });
   assert.equal(await clearRiderPositionHistory('ord-1'), false);
 });
+
+test('a page already showing the trail downloads only what came after', async () => {
+  respond = () => ({ body: [] });
+  requests.length = 0;
+  await getRiderPositionHistory('ORD-1', 120, '2027-01-01T10:00:00+00:00');
+  assert.equal(requests[0].query.get('timestamp'), 'gt.2027-01-01T10:00:00+00:00');
+  await getRiderPositionHistory('ORD-1', 120);
+  assert.equal(requests[1].query.get('timestamp'), null);
+});
