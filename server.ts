@@ -1590,9 +1590,12 @@ app.get('/api/orders/:orderId/rider-location', requireSupabaseForBearer, async (
     return res.status(403).json({ success: false, error: 'Not authorized to follow this delivery' });
   }
 
+  // A page already showing the trail asks only for what came after its last place.
+  const asked = Date.parse(String(req.query.since ?? ''));
+  const since = Number.isFinite(asked) ? String(req.query.since) : null;
   const [latest, history] = await Promise.all([
     getLatestRiderPosition(orderId),
-    getRiderPositionHistory(orderId, 50),
+    getRiderPositionHistory(orderId, 120, since),
   ]);
 
   res.json({

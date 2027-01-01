@@ -4,7 +4,8 @@ import type { Order, UserProfile } from '../types';
 import { api, type RiderLocationSnapshot } from '../services/api';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { SITE_CONTACT } from '../lib/contact';
-import { courierEta, formatAge, formatDeliveryWindow, formatMinutes, isStaleFix, scheduleState } from '../lib/liveEta';
+import { courierEta, formatAge, formatDeliveryWindow, formatMinutes, formatRoad, isStaleFix, scheduleState } from '../lib/liveEta';
+import { DELIVERY_HUB_COORDINATES } from '../lib/deliveryLocation';
 import { i18nKey, t } from '../lib/i18n';
 import { closedReason, orderReached, orderStatusLabel, orderStopped } from '../lib/orderMilestones';
 import { isOnlineMethod, isWaitingForPayment, paymentMethodLabel } from '../lib/paymentMethods';
@@ -658,25 +659,42 @@ const ReportProblem: React.FC<{ orderId: string; onChanged: () => Promise<void> 
   );
 };
 
+/** How often the map looks for the rider's next place. */
+const MAP_LOOK_MS = 5_000;
+
 /** Where the rider is, while there is a rider on the road (and, after, where it was handed over). */
 const CourierMap: React.FC<{ order: Order; now: number; signedIn: boolean }> = ({ order, now, signedIn }) => {
   const [track, setTrack] = useState<RiderLocationSnapshot | null>(null);
+  // The buyer's own place stays in this page: it is never sent to ABU, the seller or the rider.
+  const [myPlace, setMyPlace] = useState<{ lat: number; lon: number } | null>(null);
+  const [placeState, setPlaceState] = useState<'idle' | 'looking' | 'failed'>('idle');
   const live = order.orderStatus === 'in_transit';
   const past = order.orderStatus === 'delivered';
 
   useEffect(() => {
     if (!signedIn || (!live && !past)) return;
     let cancelled = false;
+    let busy = false;
+    let last: string | undefined;
     const load = async () => {
+      if (busy || document.visibilityState === 'hidden') return;
+      busy = true;
       // A courier's last position is a nicety: a failed read keeps the one already shown.
-      const snapshot = await api.getRiderLocation(order.id).catch(() => null);
-      if (!cancelled && snapshot) setTrack(snapshot);
+      const fresh = await api.getRiderLocation(order.id, last).catch(() => null);
+      busy = false;
+      if (cancelled || !fresh) return;
+      const since = last;
+      last = fresh.latest?.timestamp ?? last;
+      setTrack((before) => ({ ...fresh, history: [...((since && before?.history) || []), ...fresh.history].slice(-300) }));
     };
     void load();
-    const timer = live ? window.setInterval(() => void load(), 15_000) : 0;
+    const timer = live ? window.setInterval(() => void load(), MAP_LOOK_MS) : 0;
+    const onShow = () => void load();
+    document.addEventListener('visibilitychange', onShow);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onShow);
     };
   }, [signedIn, live, past, order.id]);
 
@@ -684,7 +702,18 @@ const CourierMap: React.FC<{ order: Order; now: number; signedIn: boolean }> = (
   if (!live && !(past && latest)) return null;
 
   const stale = latest ? isStaleFix(latest.timestamp, now) : false;
-  const eta = latest && live ? courierEta(latest, order.destination?.id) : null;
+  const eta = latest && live ? courierEta(latest, myPlace ?? order.destination?.id) : null;
+  const showMyPlace = () => {
+    setPlaceState('looking');
+    navigator.geolocation.getCurrentPosition(
+      ({ coords }) => {
+        setMyPlace({ lat: coords.latitude, lon: coords.longitude });
+        setPlaceState('idle');
+      },
+      () => setPlaceState('failed'),
+      { enableHighAccuracy: true, timeout: 15_000, maximumAge: 60_000 },
+    );
+  };
   return (
     <div className="overflow-hidden rounded border border-[#DCE1E5] text-xs dark:border-[#1E2E3D]">
       <p className="flex items-center gap-1.5 bg-[#F4F6F8] px-3 py-2 font-semibold text-[#0B3B60] dark:bg-[#0E1720] dark:text-[#38BDF8]">
@@ -703,12 +732,22 @@ const CourierMap: React.FC<{ order: Order; now: number; signedIn: boolean }> = (
             <LiveTrackingMap
               positions={track!.history.length > 0 ? track!.history : [latest]}
               riderName={track!.riderName || order.riderName}
+              destination={myPlace ?? DELIVERY_HUB_COORDINATES[order.destination?.id ?? ''] ?? null}
+              live={live && !stale}
             />
           </DeferredView>
           {eta && !stale && (
-            <p className="px-3 pt-2 font-bold text-[#0B3B60] dark:text-[#38BDF8]">
+            <p className="px-3 pt-2 text-sm font-bold text-[#0B3B60] dark:text-[#38BDF8]" aria-live="polite">
               {eta.arriving
-                ? t('Your courier is in your area now. Keep your phone close.')
+                ? myPlace
+                  ? t('Your rider is almost with you. Keep your delivery key ready.')
+                  : t('Your courier is in your area now. Keep your phone close.')
+                : myPlace
+                ? t('{distance} from you · arriving in roughly {min}–{max}', {
+                    distance: formatRoad(eta.roadKm),
+                    min: formatMinutes(eta.minutes!.min),
+                    max: formatMinutes(eta.minutes!.max),
+                  })
                 : t('About {roadKm} km from {name} · arriving in roughly {2}–{3}', {
                     roadKm: eta.roadKm,
                     name: order.destination.name,
@@ -716,6 +755,16 @@ const CourierMap: React.FC<{ order: Order; now: number; signedIn: boolean }> = (
                     '3': formatMinutes(eta.minutes!.max),
                   })}
             </p>
+          )}
+          {live && !myPlace && 'geolocation' in navigator && (
+            <div className="space-y-1 px-3 pt-2">
+              <button type="button" onClick={showMyPlace} disabled={placeState === 'looking'} className={actionButton('quiet')}>
+                {placeState === 'looking' ? t('Finding you…') : t('Show how far the rider is from me')}
+              </button>
+              {placeState === 'failed' && (
+                <p className={MUTED} role="alert">{t('Your phone did not share where you are. Turn on location and try again.')}</p>
+              )}
+            </div>
           )}
           {live && stale && (
             <p className="px-3 pt-2 font-semibold text-amber-700 dark:text-amber-300">

@@ -957,9 +957,10 @@ export const api = {
     if (!res.ok) await throwApiError(res, 'Could not upload rider position');
   },
 
-  /** Buyer, vendor or admin: the courier's latest position and recent trail. */
-  async getRiderLocation(orderId: string): Promise<RiderLocationSnapshot> {
-    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/rider-location`);
+  /** Buyer, vendor or admin: the courier's latest position and recent trail (after `since`, if given). */
+  async getRiderLocation(orderId: string, since?: string): Promise<RiderLocationSnapshot> {
+    const query = since ? `?since=${encodeURIComponent(since)}` : '';
+    const res = await authFetch(`/api/orders/${encodeURIComponent(orderId)}/rider-location${query}`);
     if (!res.ok) await throwApiError(res, 'Could not load the courier map');
     const data = await res.json();
     return data.data as RiderLocationSnapshot;
