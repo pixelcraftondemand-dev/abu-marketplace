@@ -50,7 +50,7 @@ The rule is `autoReleaseDecision` in `server/dealGuard.ts`. A rider cannot close
 
 ## Refund when the parcel does not arrive
 
-Two hours after paying (`ABU_BUYER_REFUND_AFTER_MINUTES`, default 120), the buyer of a parcel that has not arrived sees **Request refund** on their order page. Pressing it cancels the order, puts the stock back, gives the full amount back through Anbarr Pay's escrow refund, and tells each seller not to hand the parcel over.
+Once the delivery time promised for the buyer's area is over (the longer end of it: 4 hours for central Freetown, 72 for the farthest districts), the buyer of a parcel that has not arrived sees **Request refund** on their order page. The time runs from the payment, and again from when the parcel leaves the seller, which is how the order page works out the arrival time, so the two never disagree. `ABU_BUYER_REFUND_AFTER_MINUTES` can make the wait longer for every area, never shorter. The rule is `buyerRefundOpensAt` in `server/dealGuard.ts`. Pressing it cancels the order, puts the stock back, gives the full amount back through Anbarr Pay's escrow refund, and tells each seller not to hand the parcel over.
 
 The step `refund_undelivered_order` (`supabase/migrations/20261226160000_buyer_refund_undelivered.sql`) locks the order and refuses once the delivery key was confirmed or any part was delivered, once the money was paid out, for Pay on Delivery, during an open report, or before the wait is over. Delivery confirmation locks the same row, so whichever comes second is refused. A second press finds the order already refunded and moves no more money, and the sweep never releases a cancelled order.
 
