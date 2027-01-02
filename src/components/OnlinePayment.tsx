@@ -60,8 +60,9 @@ export const AnbarrFrame: React.FC<{
       ref={frame}
       src={src}
       title={t('Pay with Anbarr Pay')}
-      allow="publickey-credentials-get"
-      sandbox="allow-scripts allow-same-origin allow-forms"
+      // "Dial it now" opens the phone's own dialler from inside the frame, and "Copy" copies the code.
+      allow="publickey-credentials-get; clipboard-write"
+      sandbox="allow-scripts allow-same-origin allow-forms allow-top-navigation-to-custom-protocols"
       referrerPolicy="strict-origin-when-cross-origin"
       style={{ height }}
       className="w-full rounded border border-[#DCE1E5] bg-white dark:border-[#1E2E3D]"
