@@ -71,7 +71,6 @@ export const ListingArtwork: React.FC<ListingArtworkProps> = ({
 
 export const artworkBadgeFor = (listing: PropertyListing): string => {
   if (listing.kind === 'airbnb') return 'Short stay';
-  if (listing.kind === 'land') return 'Titled land';
   return LISTING_KIND_LABELS[listing.kind];
 };
 

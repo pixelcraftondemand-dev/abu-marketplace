@@ -1357,17 +1357,22 @@ export default function App() {
   const [emptyStoreBannerHidden, setEmptyStoreBannerHidden] = useState(false);
   const storeIsEmpty = Boolean(userStore) && (ownStoreOnSale ?? userStore?.productCount ?? 1) === 0;
 
-  /** Opens the store dashboard on a new product form, from a reminder or the banner. */
-  const openAddProduct = () => {
+  /** Opens the seller tools from any page: switches to Selling, and signs in first when needed. */
+  const openSellerTools = (tab: 'single_product' | 'dashboard') => {
     if (intent !== 'seller') handleChooseIntent('seller');
-    setStartAddingProduct(true);
-    setMerchantHubTab('dashboard');
+    setMerchantHubTab(tab);
     if (!activeUser) {
       setPendingMerchantHub(true);
       handleOpenAuth('login');
       return;
     }
     setIsMerchantHubOpen(true);
+  };
+
+  /** Opens the store dashboard on a new product form, from a reminder or the banner. */
+  const openAddProduct = () => {
+    setStartAddingProduct(true);
+    openSellerTools('dashboard');
   };
 
   // The empty-store reminder email links here with ?add-product=1.
@@ -1872,9 +1877,13 @@ export default function App() {
       )}
 
       {/* VIEW: PROPERTY, LAND & VEHICLES */}
-      {activeView === 'property' && <DeferredView><PropertyVehiclesView onOpenCredits={() => setActiveView('credits')} /></DeferredView>}
+      {activeView === 'property' && (
+        <DeferredView>
+          <PropertyVehiclesView onOpenCredits={() => setActiveView('credits')} onSellVehicle={() => openSellerTools('single_product')} />
+        </DeferredView>
+      )}
 
-      {/* VIEW: PHOTOGRAPHY CREDITS (licences behind the seeded listing photos) */}
+      {/* VIEW: PHOTOGRAPHY CREDITS (licences behind openly licensed listing photos) */}
       {activeView === 'credits' && <DeferredView><PhotographyCreditsView onBack={() => setActiveView('property')} /></DeferredView>}
 
       {/* VIEW: PRIVACY POLICY AND ACCOUNT DELETION (the pages the app store listings link to) */}

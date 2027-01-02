@@ -11,6 +11,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { Category, ViewMode } from '../types';
+import { PROPERTY_LISTINGS } from '../data/propertyListings';
 import { t } from '../lib/i18n';
 
 interface MobileBottomBarProps {
@@ -121,6 +122,9 @@ export const MobileBottomBar: React.FC<MobileBottomBarProps> = ({
                 <button type="button" className={row} onClick={() => go('property')}>
                   <LandPlot className="h-5 w-5 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
                   <span className="flex-1">{t('Property, land and vehicles')}</span>
+                  {PROPERTY_LISTINGS.length === 0 && (
+                    <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">{t('Coming soon')}</span>
+                  )}
                   <ChevronRight className="h-4 w-4 text-slate-400" aria-hidden="true" />
                 </button>
                 <button type="button" className={row} onClick={() => go('stores')} aria-label={t('Stores and Showrooms')}>

@@ -32,9 +32,6 @@ BOOK TRUSTED ARTISANS
 Find electricians, plumbers, tailors, mechanics and other skilled people near you, and book them
 in a few taps.
 
-PROPERTY, VEHICLES AND STAYS
-Look at homes, land, cars and places to stay, with photos and prices.
-
 SELL ON ABU
 Open your own store, add your products with photos from your phone, and reach buyers across
 Sierra Leone.

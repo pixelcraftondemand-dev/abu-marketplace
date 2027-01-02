@@ -45,9 +45,9 @@ export const PAGE_META: Record<PublicPage, PageMeta> = {
   property: {
     path: '/property',
     aliases: ['/properties', '/real-estate', '/vehicles', '/land', '/stays'],
-    title: 'Property, land and vehicles in Sierra Leone | ABU Marketplace',
+    title: 'Property, land and vehicles, coming soon | ABU Marketplace',
     description:
-      'Homes, land, short stays and vehicles for sale or rent in Sierra Leone, with prices in Leones and the owner or agent named. ABU Marketplace is launching soon.',
+      'Homes, land and places to stay in Sierra Leone are coming soon to ABU Marketplace. Nothing is listed on this page yet.',
   },
   credits: {
     path: '/credits',

@@ -41,6 +41,15 @@ const PhotographyCreditsView: React.FC<PhotographyCreditsViewProps> = ({ onBack 
 
   const photographerCount = new Set(credits.map((row) => row.image.credit)).size;
 
+  if (credits.length === 0) {
+    return (
+      <div className="max-w-[1100px] mx-auto px-3 sm:px-6 py-10 w-full">
+        <h1 className="text-lg sm:text-2xl font-extrabold text-[#1A242D] dark:text-white">Photography credits</h1>
+        <p className="mt-2 text-sm text-[#5B6773] dark:text-slate-400">There are no credited pictures on this site at the moment.</p>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-[1100px] mx-auto px-3 sm:px-6 py-5 w-full">
       <button
