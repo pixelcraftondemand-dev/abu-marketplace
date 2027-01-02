@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import React from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { honestListing, productShareUrl, withProductPreview } from '../server/listings.ts';
+import PhotographyCreditsView from '../src/components/PhotographyCreditsView.tsx';
+import { PropertyVehiclesView } from '../src/components/PropertyVehiclesView.tsx';
+import { LISTING_IMAGES } from '../src/data/listingImages.ts';
 import { PROPERTY_LISTINGS } from '../src/data/propertyListings.ts';
-import type { Product } from '../src/types.ts';
+import type { Product, PropertyListing } from '../src/types.ts';
 
 /**
  * Shoppers decide on what a listing tells them, so it must be true: no invented "was"
@@ -78,10 +83,40 @@ test('a listing without a photo previews the ABU card, and titles are escaped', 
   assert.equal(productShareUrl('https://abumarketplace.shop/', 'a b'), 'https://abumarketplace.shop/p/a%20b');
 });
 
-test('property and vehicle listings carry no stars or reviews nobody gave', () => {
-  assert.ok(PROPERTY_LISTINGS.length > 0);
-  for (const listing of PROPERTY_LISTINGS) {
-    assert.equal(listing.rating, 0, `${listing.id} shows a made-up score`);
-    assert.equal(listing.reviews, 0, `${listing.id} shows made-up reviews`);
-  }
+/**
+ * The property page once opened with 19 homes, plots and vehicles that nobody had sent in, with
+ * phone numbers and papers "verified" by public offices. When a real owner sends the first one,
+ * add it with only what they gave ABU, and name it in this test.
+ */
+test('no property or vehicle is listed that no owner sent in', () => {
+  assert.deepEqual(PROPERTY_LISTINGS.map((home) => home.id), []);
+  assert.deepEqual(Object.keys(LISTING_IMAGES), [], 'nor stock photos for it');
+});
+
+const propertyPage = (props: React.ComponentProps<typeof PropertyVehiclesView> = {}) =>
+  renderToStaticMarkup(React.createElement(PropertyVehiclesView, props));
+
+test('the property page says that nothing is listed, and how a vehicle can be sold now', () => {
+  const html = propertyPage({ onOpenCredits() {}, onSellVehicle() {} });
+  assert.match(html, /Nothing is listed here yet\. Homes, land and places to stay are coming soon\./);
+  assert.match(html, /List it in the shop, under Vehicles &amp; E-Bikes\./);
+  assert.match(html, /<button[^>]*>.*Sell a vehicle<\/button>/);
+  assert.doesNotMatch(html, /verified|documents|papers|SLE|tel:|wa\.me|\+232|<img/i, 'no papers, badges, prices, phone numbers or photos');
+  assert.doesNotMatch(html, /<input|<select|Photo credits/, 'and nothing to search or to credit');
+
+  const credits = renderToStaticMarkup(React.createElement(PhotographyCreditsView));
+  assert.match(credits, /There are no credited pictures on this site at the moment\./);
+  assert.doesNotMatch(credits, /Wikimedia|photographers/);
+});
+
+test('a listing its owner did send in is shown, with nothing added to it', () => {
+  const plot: PropertyListing = {
+    id: 'real-1', kind: 'land', title: 'Plot at Waterloo', subtitle: 'Flat, by the road', district: 'Waterloo', area: 'Waterloo', province: 'Western Area',
+    priceSLE: 90000, priceUnit: 'total', negotiable: true, highlights: {}, sizeLabel: '1 town lot', capacityLabel: 'One house', documents: [], features: [],
+    description: 'A plot.', ownerName: 'Its owner', ownerType: 'owner', phone: '+23276000000', rating: 0, reviews: 0, isVerified: false, availableNow: true, listedAt: '2027-01-02',
+  };
+  const html = propertyPage({ listings: [plot], onSellVehicle() {} });
+  assert.match(html, /Plot at Waterloo/);
+  assert.doesNotMatch(html, /Nothing is listed here yet/);
+  assert.doesNotMatch(html, /titled land|owner identity verified|contact details verified|ownership documents listed|airbnb-style/i);
 });

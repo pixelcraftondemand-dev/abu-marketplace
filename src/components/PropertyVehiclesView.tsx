@@ -13,7 +13,6 @@ import {
   Phone,
   Search,
   ShieldAlert,
-  ShieldCheck,
   SlidersHorizontal,
   Star,
   X,
@@ -30,6 +29,8 @@ interface PropertyVehiclesViewProps {
   listings?: PropertyListing[];
   /** Opens the photography credits page that carries the full photo attribution. */
   onOpenCredits?: () => void;
+  /** Opens the form for selling one item in the shop, which is where vehicles are sold. */
+  onSellVehicle?: () => void;
 }
 
 type KindFilter = 'all' | ListingKind;
@@ -391,7 +392,37 @@ const ListingDetailModal: React.FC<{
   );
 };
 
-export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ listings = PROPERTY_LISTINGS, onOpenCredits }) => {
+/** What the page says until an owner asks ABU to list something. */
+const NothingListed: React.FC<{ onSellVehicle?: () => void }> = ({ onSellVehicle }) => (
+  <section className="mx-auto w-full max-w-xl px-3 py-8 sm:py-14">
+    <div className="rounded-lg border border-[#DCE1E5] bg-white p-6 text-center shadow-2xs dark:border-[#1E2E3D] dark:bg-[#111D27] sm:p-10">
+      <LandPlot className="mx-auto h-10 w-10 text-[#00875A] dark:text-[#8df7c1]" aria-hidden="true" />
+      <h2 className="mt-3 text-lg font-extrabold leading-tight text-[#1A242D] dark:text-white sm:text-2xl">
+        {t('Property, land and vehicles')}
+      </h2>
+      <p className="mt-2 text-balance text-sm leading-relaxed text-[#5B6773] dark:text-slate-300 sm:text-base">
+        {t('Nothing is listed here yet. Homes, land and places to stay are coming soon.')}
+      </p>
+      {onSellVehicle && (
+        <div className="mt-6 border-t border-[#DCE1E5] pt-6 dark:border-[#1E2E3D]">
+          <p className="text-balance text-sm leading-relaxed text-[#1A242D] dark:text-slate-200 sm:text-base">
+            {t('Selling a car, motorbike or kekeh? List it in the shop, under {category}.', { category: t('Vehicles & E-Bikes') })}
+          </p>
+          <button
+            type="button"
+            onClick={onSellVehicle}
+            className="mt-4 inline-flex min-h-11 items-center justify-center gap-2 rounded bg-[#00875A] px-5 py-2 text-sm font-bold text-white transition-colors hover:bg-[#00704a] cursor-pointer"
+          >
+            <Car className="h-4 w-4" aria-hidden="true" />
+            {t('Sell a vehicle')}
+          </button>
+        </div>
+      )}
+    </div>
+  </section>
+);
+
+export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ listings = PROPERTY_LISTINGS, onOpenCredits, onSellVehicle }) => {
   const [kind, setKind] = useState<KindFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [district, setDistrict] = useState('All');
@@ -440,29 +471,17 @@ export const PropertyVehiclesView: React.FC<PropertyVehiclesViewProps> = ({ list
     tab === 'all' ? listings.length : listings.filter((listing) => listing.kind === tab).length;
   const verifiedListingCount = listings.filter(allDocsVerified).length;
 
+  if (listings.length === 0) return <NothingListed onSellVehicle={onSellVehicle} />;
+
   return (
     <div className="max-w-[1440px] mx-auto px-3 sm:px-6 py-4 w-full max-w-full overflow-hidden">
       {/* Hero strip */}
       <div className="bg-gradient-to-r from-[#002541] to-[#0B3B60] text-white p-4 sm:p-6 rounded-lg mb-5 border border-[#144b77] shadow-sm w-full">
-        <div className="flex items-center gap-2 mb-1 flex-wrap">
-          <span className="bg-[#00875A] text-white text-[10px] uppercase font-extrabold px-2 py-0.5 rounded tracking-wider">
-            {t('Property, Land & Vehicles')}
-          </span>
-          <span className="text-xs text-[#8df7c1] font-semibold">· {verifiedListingCount}{' '}{t('listings with complete papers')}</span>
-        </div>
-        <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">
-          {t('Short stays, estates, titled land and vehicles across Sierra Leone')}
-        </h2>
-        <p className="text-xs sm:text-sm text-[#cce6fe] mt-1 max-w-3xl leading-relaxed">
-          {t('Browse Airbnb-style short lets, family estates, surveyed land portions with their supporting documents, and vehicles from kekeh to 40ft trailer — each with the owner\'s papers listed and contact details verified.')}
+        <h2 className="text-lg sm:text-2xl font-extrabold text-white leading-tight">{t('Property, land and vehicles')}</h2>
+        <p className="text-xs sm:text-sm text-[#8df7c1] font-semibold mt-1">
+          {verifiedListingCount}{' '}{t('listings with complete papers')}
         </p>
         <div className="flex flex-wrap gap-2 mt-3 text-[11px] font-semibold">
-          <span className="flex items-center gap-1 bg-[#082d49] border border-[#144b77] px-2 py-1 rounded">
-            <ShieldCheck className="w-3.5 h-3.5 text-[#8df7c1]" />{' '}{t('Ownership documents listed')}
-          </span>
-          <span className="flex items-center gap-1 bg-[#082d49] border border-[#144b77] px-2 py-1 rounded">
-            <MapPin className="w-3.5 h-3.5 text-[#8df7c1]" />{' '}{t('Freetown · Bo · Makeni · Kenema')}
-          </span>
           {onOpenCredits && (
             <button
               type="button"

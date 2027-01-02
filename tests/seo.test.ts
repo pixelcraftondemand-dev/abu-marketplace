@@ -5,6 +5,7 @@ import path from 'node:path';
 import type { Product, VendorStore } from '../src/types.ts';
 import { PAGE_META, PRIVATE_PATHS, isPrivatePath, pageUrl } from '../src/lib/pageMeta.ts';
 import { imageSrcSet, sizedImage } from '../src/lib/imageUrl.ts';
+import { PROPERTY_LISTINGS } from '../src/data/propertyListings.ts';
 import { buildSitemap } from '../server/sitemap.ts';
 import { withProductPreview } from '../server/listings.ts';
 
@@ -94,6 +95,15 @@ test('the sitemap lists the pages, stores and products, escaped', () => {
   assert.match(xml, /<loc>https:\/\/www\.abumarketplace\.shop\/p\/prod-merchant-1<\/loc>/);
   assert.match(xml, /\/p\/a%26b<\/loc>/);
   assert.doesNotMatch(xml, /\/admin|\/login/);
+});
+
+test('a page with nothing on it yet is not offered to search engines, and does not promise more', () => {
+  assert.equal(PROPERTY_LISTINGS.length, 0);
+  const xml = buildSitemap('https://www.abumarketplace.shop', [], []);
+  for (const page of [PAGE_META.property, PAGE_META.credits]) assert.ok(!xml.includes(`<loc>${pageUrl(page.path)}</loc>`), page.path);
+  assert.match(xml, /<loc>https:\/\/www\.abumarketplace\.shop\/stores<\/loc>/);
+  assert.match(PAGE_META.property.title, /coming soon/);
+  assert.doesNotMatch(PAGE_META.property.description, /for sale|for rent|prices|owner/i);
 });
 
 test('a shared product page carries Product data with its price, currency and stock', () => {

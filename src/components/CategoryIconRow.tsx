@@ -18,6 +18,7 @@ import {
   LandPlot
 } from 'lucide-react';
 import { Category, ViewMode } from '../types';
+import { PROPERTY_LISTINGS } from '../data/propertyListings';
 import { i18nKey, t } from '../lib/i18n';
 
 interface CategoryIconRowProps {
@@ -230,7 +231,7 @@ export const CategoryIconRow: React.FC<CategoryIconRowProps> = ({
     },
     {
       label: i18nKey('Property'),
-      sublabel: i18nKey('Stays · Land · Autos'),
+      sublabel: PROPERTY_LISTINGS.length === 0 ? i18nKey('Coming soon') : i18nKey('Stays · Land · Autos'),
       icon: LandPlot,
       color: '#0B3B60',
       bgColor: 'bg-sky-50 dark:bg-sky-950/40',
